@@ -170,6 +170,8 @@ internal sealed class Uninstaller
         "Syntra.exe", "Uninstall.exe", "Uninstall.bat", "install_manifest.txt",
         "desktop_app.py", "syntra_headless.py", "tray_launcher.py", "requirements.txt",
         "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "VERSION",
+        "Install_Syntra.bat", "Uninstall_Syntra.bat", "Start_Syntra.bat", "Start_Syntra_Silent.vbs", "Start_Syntra_Server.bat",
+        "Install_Syntra.exe", "Uninstall_Syntra.exe", "Start_Syntra.exe", "Start_Syntra_Server.exe",
         "一鍵安裝_Syntra.bat", "解除安裝_Syntra.bat", "開啟_Syntra_星樞.bat", "開啟_Syntra_星樞.vbs", "開啟_Syntra_無介面伺服器.bat",
         "一鍵安裝_Syntra.exe", "解除安裝_Syntra.exe", "開啟_Syntra_星樞.exe", "開啟_Syntra_無介面伺服器.exe"
     };
@@ -376,7 +378,8 @@ internal sealed class Uninstaller
         if (!Directory.Exists(dir)) return;
         int self = Process.GetCurrentProcess().Id;
         string selfStage1 = Path.Combine(dir, "Uninstall.exe");
-        string selfStage1Portable = Path.Combine(dir, "解除安裝_Syntra.exe");
+        string selfStage1Portable = Path.Combine(dir, "Uninstall_Syntra.exe");
+        string selfStage1Legacy = Path.Combine(dir, "解除安裝_Syntra.exe");
         bool hubGoing = !OtherSyntraCopyAlive();
         var pids = new List<int>();
         try
@@ -391,7 +394,7 @@ internal sealed class Uninstaller
                         int pid = Convert.ToInt32(mo["ProcessId"]);
                         string exe = Convert.ToString(mo["ExecutablePath"]);
                         string cmd = Convert.ToString(mo["CommandLine"]);
-                        if (pid == self || SamePath(exe, selfStage1) || SamePath(exe, selfStage1Portable)) continue;
+                        if (pid == self || SamePath(exe, selfStage1) || SamePath(exe, selfStage1Portable) || SamePath(exe, selfStage1Legacy)) continue;
                         bool ours = !string.IsNullOrEmpty(exe) && IsInside(exe, dir);
                         string name = Path.GetFileName(exe ?? "").ToLowerInvariant();
                         if (!ours && Array.IndexOf(PythonHosts, name) >= 0)
@@ -411,7 +414,7 @@ internal sealed class Uninstaller
                 try
                 {
                     string exe = p.MainModule.FileName;
-                    if (p.Id != self && IsInside(exe, dir) && !SamePath(exe, selfStage1) && !SamePath(exe, selfStage1Portable)) pids.Add(p.Id);
+                    if (p.Id != self && IsInside(exe, dir) && !SamePath(exe, selfStage1) && !SamePath(exe, selfStage1Portable) && !SamePath(exe, selfStage1Legacy)) pids.Add(p.Id);
                 }
                 catch { }
                 finally { p.Dispose(); }
@@ -1251,9 +1254,12 @@ internal static class UninstallProgram
             {
                 string ue = Path.Combine(dir, "Uninstall.exe");
                 cmds.Add("for /l %i in (1,1,15) do @if exist \"" + ue + "\" (del /f /q \"" + ue + "\" 2>nul & ping -n 2 127.0.0.1 >nul)");
-                string pe = Path.Combine(dir, "解除安裝_Syntra.exe");
-                if (File.Exists(pe))
-                    cmds.Add("for /l %i in (1,1,15) do @if exist \"" + pe + "\" (del /f /q \"" + pe + "\" 2>nul & ping -n 2 127.0.0.1 >nul)");
+                foreach (string pname in new[] { "Uninstall_Syntra.exe", "解除安裝_Syntra.exe" })
+                {
+                    string pe = Path.Combine(dir, pname);
+                    if (File.Exists(pe))
+                        cmds.Add("for /l %i in (1,1,15) do @if exist \"" + pe + "\" (del /f /q \"" + pe + "\" 2>nul & ping -n 2 127.0.0.1 >nul)");
+                }
                 cmds.Add("rmdir \"" + dir + "\" 2>nul");
             }
         }

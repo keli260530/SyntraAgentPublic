@@ -1,5 +1,5 @@
-// Syntra 星樞 一鍵安裝程式（一鍵安裝_Syntra.exe）
-// 對應 一鍵安裝_Syntra.bat 的原生執行檔版本，放在原始碼專案根目錄雙擊即可安裝並啟動。
+// Syntra 星樞 一鍵安裝程式（Install_Syntra.exe）
+// 對應 Install_Syntra.bat 的原生執行檔版本，放在原始碼專案根目錄雙擊即可安裝並啟動。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;
 using System.Collections.Generic;
@@ -160,7 +160,7 @@ internal static class SyntraOneClickInstall
         Console.WriteLine();
         Console.WriteLine("==============================================================");
         Console.WriteLine("  安裝完成！桌面已建立單一「Syntra」捷徑，正在啟動 Syntra...");
-        Console.WriteLine("  日後要移除：Windows「設定 → 應用程式」或雙擊 解除安裝_Syntra.exe");
+        Console.WriteLine("  日後要移除：Windows「設定 → 應用程式」或雙擊 Uninstall_Syntra.exe");
         Console.WriteLine("==============================================================");
 
         string appScript = Path.Combine(root, "desktop_app.py");
@@ -205,8 +205,8 @@ internal static class SyntraOneClickInstall
     {
         try
         {
-            string uninstExe = Path.Combine(root, "解除安裝_Syntra.exe");
-            string uninstBat = Path.Combine(root, "解除安裝_Syntra.bat");
+            string uninstExe = Path.Combine(root, "Uninstall_Syntra.exe");
+            string uninstBat = Path.Combine(root, "Uninstall_Syntra.bat");
             string uninstTarget = File.Exists(uninstExe) ? uninstExe : uninstBat;
             string iconPath = Path.Combine(root, "assets", "syntra_icon.ico");
 
@@ -385,6 +385,8 @@ internal static class SyntraOneClickInstall
             };
             psi.EnvironmentVariables["PYTHONUTF8"] = "1";
             psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            psi.EnvironmentVariables["LC_ALL"] = "C.UTF-8";
+            psi.EnvironmentVariables["LANG"] = "C.UTF-8";
             using (Process p = Process.Start(psi))
             {
                 if (p == null) return 1;
@@ -415,6 +417,8 @@ internal static class SyntraOneClickInstall
             };
             psi.EnvironmentVariables["PYTHONUTF8"] = "1";
             psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            psi.EnvironmentVariables["LC_ALL"] = "C.UTF-8";
+            psi.EnvironmentVariables["LANG"] = "C.UTF-8";
             Process.Start(psi);
         }
         catch (Exception ex)

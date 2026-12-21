@@ -1,5 +1,5 @@
-// Syntra 星樞 無介面伺服器啟動器（開啟_Syntra_無介面伺服器.exe）
-// 對應 開啟_Syntra_無介面伺服器.bat，啟動 syntra_headless.py serve 並轉發所有參數。
+// Syntra 星樞 無介面伺服器啟動器（Start_Syntra_Server.exe）
+// 對應 Start_Syntra_Server.bat，啟動 syntra_headless.py serve 並轉發所有參數。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;
 using System.Collections.Generic;
@@ -54,7 +54,7 @@ internal static class SyntraHeadlessLauncher
         string[] py = FindPython(root);
         if (py == null)
         {
-            Console.WriteLine("[錯誤] 找不到 Python 3.9 以上版本。請先執行「一鍵安裝_Syntra.exe」或安裝 Python 3.11+。");
+            Console.WriteLine("[錯誤] 找不到 Python 3.9 以上版本。請先執行「Install_Syntra.exe」或安裝 Python 3.11+。");
             return 2;
         }
 
@@ -78,6 +78,8 @@ internal static class SyntraHeadlessLauncher
         };
         psi.EnvironmentVariables["PYTHONUTF8"] = "1";
         psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+        psi.EnvironmentVariables["LC_ALL"] = "C.UTF-8";
+        psi.EnvironmentVariables["LANG"] = "C.UTF-8";
 
         try
         {

@@ -161,12 +161,12 @@ def scan_secrets(root: Path, files: List[Path]) -> List[str]:
 
 
 PORTABLE_EXE_SPECS: List[Tuple[str, str, str, Tuple[str, ...]]] = [
-    ("一鍵安裝_Syntra.exe", "installer/launcher/SyntraOneClickInstall.cs", "exe", ("System.dll",)),
-    ("解除安裝_Syntra.exe", "installer/launcher/SyntraUninstaller.cs", "winexe", (
+    ("Install_Syntra.exe", "installer/launcher/SyntraOneClickInstall.cs", "exe", ("System.dll",)),
+    ("Uninstall_Syntra.exe", "installer/launcher/SyntraUninstaller.cs", "winexe", (
         "System.Windows.Forms.dll", "System.Drawing.dll", "Microsoft.CSharp.dll", "System.Management.dll",
     )),
-    ("開啟_Syntra_星樞.exe", "installer/launcher/SyntraQuickLaunch.cs", "winexe", ("System.Windows.Forms.dll",)),
-    ("開啟_Syntra_無介面伺服器.exe", "installer/launcher/SyntraHeadlessLauncher.cs", "exe", ("System.dll",)),
+    ("Start_Syntra.exe", "installer/launcher/SyntraQuickLaunch.cs", "winexe", ("System.Windows.Forms.dll",)),
+    ("Start_Syntra_Server.exe", "installer/launcher/SyntraHeadlessLauncher.cs", "exe", ("System.dll",)),
 ]
 
 

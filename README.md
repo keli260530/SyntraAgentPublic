@@ -48,7 +48,7 @@
   ```powershell
   git clone https://github.com/keli260530/SyntraAgentPoblic.git
   cd SyntraAgentPoblic
-  # 雙擊「一鍵安裝_Syntra.bat」，或手動執行：
+  # 雙擊「Install_Syntra.exe」或「Install_Syntra.bat」，或手動執行：
   pip install -r requirements.txt
   python desktop_app.py
   ```
@@ -91,7 +91,7 @@
   ```powershell
   git clone https://github.com/keli260530/SyntraAgentPoblic.git
   cd SyntraAgentPoblic
-  # Double-click "一鍵安裝_Syntra.bat", or install manually:
+  # Double-click "Install_Syntra.exe" or "Install_Syntra.bat", or install manually:
   pip install -r requirements.txt
   python desktop_app.py
   ```

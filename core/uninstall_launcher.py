@@ -6,7 +6,7 @@
 （installer/launcher/SyntraUninstaller.cs 編出來的那一支），由它確認、關閉 Syntra、清除，並問要不要保留個人資料。
 
 - 安裝版：程式資料夾裡有 Uninstall.exe＋runtime\\Syntra.exe → 直接開 Uninstall.exe。
-- 一鍵安裝版：有 解除安裝_Syntra.bat → 開它（它用 Windows 內建的 .NET 編譯器編出解除安裝程式再開）。
+- 一鍵安裝版：優先開 Uninstall_Syntra.exe（或 Uninstall_Syntra.bat / 舊版中文腳本）。
 - 都沒有：回報找不到，並說明可改用 Windows「設定 → 應用程式」。
 """
 from __future__ import annotations
@@ -17,8 +17,10 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
-EXE_NAME = "解除安裝_Syntra.exe"
-BAT_NAME = "解除安裝_Syntra.bat"
+EXE_NAME = "Uninstall_Syntra.exe"
+BAT_NAME = "Uninstall_Syntra.bat"
+LEGACY_EXE_NAMES = ("解除安裝_Syntra.exe",)
+LEGACY_BAT_NAMES = ("解除安裝_Syntra.bat",)
 
 
 def find_uninstaller(root: Optional[Path] = None) -> Dict[str, Any]:
@@ -28,12 +30,15 @@ def find_uninstaller(root: Optional[Path] = None) -> Dict[str, Any]:
     dev = (root / ".git").exists()
     if exe.is_file() and (root / "runtime" / "Syntra.exe").is_file():
         return {"kind": "installed", "path": str(exe), "dev_checkout": dev}
-    oneclick_exe = root / EXE_NAME
-    if oneclick_exe.is_file():
-        return {"kind": "oneclick", "path": str(oneclick_exe), "dev_checkout": dev}
-    bat = root / BAT_NAME
-    if bat.is_file() and (root / "installer" / "launcher" / "SyntraUninstaller.cs").is_file():
-        return {"kind": "oneclick", "path": str(bat), "dev_checkout": dev}
+    for name in (EXE_NAME, *LEGACY_EXE_NAMES):
+        cand = root / name
+        if cand.is_file():
+            return {"kind": "oneclick", "path": str(cand), "dev_checkout": dev}
+    if (root / "installer" / "launcher" / "SyntraUninstaller.cs").is_file():
+        for name in (BAT_NAME, *LEGACY_BAT_NAMES):
+            bat = root / name
+            if bat.is_file():
+                return {"kind": "oneclick", "path": str(bat), "dev_checkout": dev}
     return {"kind": "none", "path": "", "dev_checkout": dev}
 
 
