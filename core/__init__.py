@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 # Syntra 星樞 Agent Core Package
 #
 # 注意：這裡刻意不匯入任何子模組。

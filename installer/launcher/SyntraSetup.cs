@@ -1,4 +1,4 @@
-// Syntra 星樞 一鍵安裝啟動器
+﻿// Syntra 星樞 一鍵安裝啟動器
 // 放在專案根目錄（與 installer\ 資料夾同層），雙擊即可啟動安裝程式。
 // 它只負責：找到電腦上的 Python → 執行 `python -m installer [參數]`。
 // 不含任何安裝邏輯，參數會原封不動轉給 installer（例如 --recommended --dry-run）。

@@ -1,4 +1,4 @@
-// Syntra 星樞 真正獨立自解壓安裝程式 (Self-Extracting Standalone Installer)
+﻿// Syntra 星樞 真正獨立自解壓安裝程式 (Self-Extracting Standalone Installer)
 // 內嵌乾淨核心 ZIP 資源，使用者下載後在任何路徑雙擊即可解壓並安裝，無需預先存在專案目錄！
 using System;
 using System.Diagnostics;

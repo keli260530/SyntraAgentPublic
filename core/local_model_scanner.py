@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 本地模型自動偵測器 (Local Model Scanner)
 

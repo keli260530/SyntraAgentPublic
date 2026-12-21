@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 Syntra 客戶端離線授權驗章核心 (Ed25519 Public-Key Only)
 僅內建官方發行商公鑰，絕不包含私鑰。

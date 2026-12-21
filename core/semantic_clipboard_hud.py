@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 core/semantic_clipboard_hud.py
 ==============================

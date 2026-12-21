@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 core/episodic_timeline_memory.py
 ================================

@@ -1,4 +1,4 @@
-# Syntra 解除安裝：移除 Windows 修復畫面裡的「Syntra 救援」與 ProgramData\Syntra\Rescue。
+﻿# Syntra 解除安裝：移除 Windows 修復畫面裡的「Syntra 救援」與 ProgramData\Syntra\Rescue。
 # 由解除安裝程式以系統管理員身分執行。來救不是來傷：修改修復環境前先備份，失敗就放回原本的映像並重新啟用。
 param([string]$ResultFile = "")
 $ErrorActionPreference = "Stop"

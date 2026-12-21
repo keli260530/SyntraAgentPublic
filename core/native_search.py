@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """網路搜尋第一層：用模型服務商自己的搜尋功能（Gemini 的 Google 搜尋、OpenAI 的 web_search、Claude 的 web_search）。
 
 為什麼：直接去抓搜尋引擎網頁的方式，現在幾乎都被當成機器人擋掉（沒有結果或結果不相關），

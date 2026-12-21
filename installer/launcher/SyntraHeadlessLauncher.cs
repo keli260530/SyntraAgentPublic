@@ -1,4 +1,4 @@
-// Syntra 星樞 無介面伺服器啟動器（Start_Syntra_Server.exe）
+﻿// Syntra 星樞 無介面伺服器啟動器（Start_Syntra_Server.exe）
 // 對應 Start_Syntra_Server.bat，啟動 syntra_headless.py serve 並轉發所有參數。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;
