@@ -1178,6 +1178,15 @@ class DesktopController:
             )
             self._running_procs.add(popen)
             try:
+                from core import ai_activity
+                def _stop_this(p=popen):
+                    p._syntra_killed = True
+                    _kill_tree(p.pid)
+                _act = ai_activity.command_started(command, kind="Linux 指令" if is_linux else "背景指令",
+                                                   pid=popen.pid, stop_fn=_stop_this)
+            except Exception:
+                ai_activity, _act = None, 0
+            try:
                 stdout, stderr = popen.communicate(timeout=timeout)
             except subprocess.TimeoutExpired:
                 _kill_tree(popen.pid)
@@ -1185,6 +1194,8 @@ class DesktopController:
                 raise
             finally:
                 self._running_procs.discard(popen)
+                if ai_activity is not None:
+                    ai_activity.command_finished(_act, popen.returncode)
             if getattr(popen, "_syntra_killed", False):
                 return {"ok": False, "exit_code": -9, "output": "🛑 指令已被緊急停止中斷。"}
             proc = subprocess.CompletedProcess(popen.args, popen.returncode, stdout, stderr)

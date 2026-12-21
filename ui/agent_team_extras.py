@@ -19,9 +19,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import QPoint, QPointF, QTimer
-from PyQt5.QtWidgets import (QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton,
-                             QVBoxLayout, QWidget)
+from PyQt5.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer
+from PyQt5.QtGui import QCursor, QDrag
+from PyQt5.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
+                             QPushButton, QVBoxLayout, QWidget)
+
+from ui.agent_canvas import CANVAS_ITEM_MIME, CARD_H, CARD_W, TOOL_H, TOOL_W
 
 from core.agent_team import team
 from core.agent_terminal import terminal_manager
@@ -46,6 +49,40 @@ _BAR_STYLE = """
 """
 
 
+class _DragButton(QPushButton):
+    """畫布工具列按鈕：點一下照舊新增在畫面中央；按住拖到畫布上放開，就新增在放開的位置。"""
+
+    def __init__(self, text: str, drag_kind: str, parent=None):
+        super().__init__(text, parent)
+        self.drag_kind = drag_kind
+        self._press_pos: Optional[QPoint] = None
+        self.setCursor(Qt.OpenHandCursor)
+
+    def mousePressEvent(self, e):
+        if e.button() == Qt.LeftButton:
+            self._press_pos = e.pos()
+        super().mousePressEvent(e)
+
+    def mouseMoveEvent(self, e):
+        if (self._press_pos is None or not (e.buttons() & Qt.LeftButton)
+                or (e.pos() - self._press_pos).manhattanLength() < QApplication.startDragDistance()):
+            return super().mouseMoveEvent(e)
+        self._press_pos = None
+        self.setDown(False)          # 拖曳就不算點擊，放開後不會再觸發 clicked
+        md = QMimeData()
+        md.setData(CANVAS_ITEM_MIME, self.drag_kind.encode("utf-8"))
+        drag = QDrag(self)
+        drag.setMimeData(md)
+        pm = self.grab()
+        drag.setPixmap(pm)
+        drag.setHotSpot(QPoint(pm.width() // 2, pm.height() // 2))
+        drag.exec_(Qt.CopyAction)
+
+    def mouseReleaseEvent(self, e):
+        self._press_pos = None
+        super().mouseReleaseEvent(e)
+
+
 class AgentTeamExtrasMixin:
     # ================================================================ 畫布外框＋工具列
     def _team_build_canvas_box(self, canvas) -> QWidget:
@@ -60,24 +97,50 @@ class AgentTeamExtrasMixin:
         bl.setContentsMargins(8, 4, 8, 4)
         bl.setSpacing(6)
 
-        def btn(text, tip, fn):
-            b = QPushButton(text)
-            b.setToolTip(tip)
+        def btn(text, tip, fn, drag_kind):
+            b = _DragButton(text, drag_kind)
+            b.setToolTip(tip + "\n（也可以按住拖到畫布上，放在想要的位置）")
             b.clicked.connect(lambda _: fn())
             bl.addWidget(b)
             return b
 
-        btn("＋ 主代理", "新增一個主代理", lambda: self._new_agent_from_bar())
+        btn("＋ 主代理", "新增一個主代理", lambda: self._new_agent_from_bar(), "agent")
         if ToolNode is not None:
             for kind, (icon, label) in TOOL_KINDS.items():
                 btn(f"{icon} {label}", f"在畫布上新增「{label}」工具，拖線連給代理就能使用",
-                    lambda k=kind: self._team_add_tool(k, None))
-        btn("🔍 全部顯示", "把所有卡片縮放到畫面內", lambda: canvas.fit_all())
+                    lambda k=kind: self._team_add_tool(k, None), kind)
+        btn("🔍 全部顯示", "把所有卡片縮放到畫面內",
+            lambda: canvas.fit_all(), "fit")
         bl.addStretch(1)
-        bl.addWidget(QLabel("從卡片四邊的 ● 拖線連接 · 線上按右鍵可斷開"))
+        bl.addWidget(QLabel("按鈕可拖到畫布上 · 從卡片四邊的 ● 拖線連接 · 線上按右鍵可斷開"))
         lay.addWidget(bar)
         lay.addWidget(canvas, 1)
         return box
+
+    def _team_canvas_drop(self, kind: str, scene_pos: QPointF):
+        """工具列按鈕拖到畫布放開：在放開的位置（卡片中心對齊游標）新增。"""
+        canvas = self.agent_canvas
+        if kind == "agent":
+            slot = self._new_agent_from_bar()
+            aid = getattr(slot, "agent_id", None)
+            if not aid:
+                return
+            card = canvas.cards.get(aid)
+            if card is not None:
+                r = card.boundingRect()
+                w, h = r.width(), r.height()
+            else:
+                w, h = CARD_W, CARD_H
+            pos = scene_pos - QPointF(w / 2, h / 2)
+            canvas.positions[aid] = pos
+            if card is not None:
+                card.setPos(pos)
+            canvas.refresh()
+            self._team_schedule_save()
+        elif kind == "fit":
+            canvas.fit_all()
+        elif ToolNode is not None and kind in TOOL_KINDS:
+            self._team_add_tool(kind, scene_pos - QPointF(TOOL_W / 2, TOOL_H / 2))
 
     # ================================================================ 工具節點
     def _team_tool_nodes(self) -> List[dict]:
@@ -446,17 +509,54 @@ class AgentTeamExtrasMixin:
         self._team_schedule_save()
 
     # ================================================================ 代理右鍵選單（畫布與分頁共用）
+    _SCROLL_MENU_STYLE = "QMenu { menu-scrollable: 1; }"
+
+    def _team_fill_model_menu(self, agent_id: str, cur: Optional[str], m_model: QMenu,
+                              handlers: Dict[Any, Callable[[], None]]):
+        m_model.setStyleSheet(self._SCROLL_MENU_STYLE)
+        a = m_model.addAction("✓ 跟隨全域設定" if not cur else "跟隨全域設定")
+        handlers[a] = lambda: self.set_agent_model(agent_id, None)
+
+        groups: Dict[str, List[tuple]] = {}
+        for full, text in self._team_models():
+            if full == "auto_router":
+                act = m_model.addAction(("✓ " if full == cur else "") + text)
+                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+                continue
+            prov, sep, name = text.rpartition("·")
+            prov = prov.strip() if sep else "其他"
+            prov = prov.lstrip("🟢⚪🔴🟡 ").strip() or "其他"
+            groups.setdefault(prov, []).append((full, (name if sep else text).strip(), text))
+
+        if groups:
+            m_model.addSeparator()
+        for prov, items in groups.items():
+            has_cur = any(f == cur for f, _, _ in items)
+            dot = "⚪ " if all("⚪" in t for _, _, t in items) else "🟢 "
+            sub = m_model.addMenu(("✓ " if has_cur else dot) + f"{prov}（{len(items)}）")
+            sub.setStyleSheet(self._SCROLL_MENU_STYLE)
+            for full, name, _t in items:
+                act = sub.addAction(("✓ " if full == cur else "") + name)
+                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+
+        m_model.addSeparator()
+        a = m_model.addAction("🔍 搜尋全部模型…")
+
+        # 等右鍵選單完全關掉再開（兩個都是 Qt.Popup，同時開會讓新彈窗一出現就被關掉）
+        def _open_picker():
+            pos = QCursor.pos()
+            QTimer.singleShot(80, lambda: self._team_pick_model(agent_id, pos))
+        handlers[a] = _open_picker
+
     def _team_agent_menu_extra(self, agent_id: str, menu: QMenu) -> Callable[[Any], bool]:
         handlers: Dict[Any, Callable[[], None]] = {}
         slot = self.agent_slots.get(agent_id)
         cur = getattr(slot, "model_id", None) if slot else None
 
+        # 模型可能有上百個：子選單照供應商分一層，每層可捲動（menu-scrollable），
+        # 不會像以前一樣攤成整個螢幕寬、超出畫面。最下面另有「搜尋全部模型…」。
         m_model = menu.addMenu("🧠 模型")
-        a = m_model.addAction("✓ 跟隨全域設定" if not cur else "跟隨全域設定")
-        handlers[a] = lambda: self.set_agent_model(agent_id, None)
-        for full, text in self._team_models():
-            act = m_model.addAction(("✓ " if full == cur else "") + text)
-            handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+        self._team_fill_model_menu(agent_id, cur, m_model, handlers)
 
         if team.peer_team(agent_id):   # 畫布團隊：使用者指定組長（優先於 ⭐ 主控）
             lead, how = team.team_leader_info(agent_id)

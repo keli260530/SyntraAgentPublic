@@ -149,6 +149,7 @@ class ModelCapabilityIntrospector:
         extra_fast_seeds: Sequence[str] = (),
         local_profile: Optional[Dict[str, Any]] = None,
         known_no_native_tools: bool = False,
+        api_meta: Optional[Dict[str, Any]] = None,
     ) -> CapabilityVector:
         raw = (model_id or "").strip().lower()
         # 移除 provider 前綴（如 ollama: / google/）只分析模型本體與家族
@@ -220,7 +221,21 @@ class ModelCapabilityIntrospector:
 
         tool_use = 0.30 if known_no_native_tools else 0.80
 
-        # 7. 若有本機 Ollama /api/show 實測能力，以實測事實覆寫推論值！
+        # 7. 服務商抓模型清單時附的官方資訊（任何一家，見 core/model_meta.py）優先於名稱推估
+        if isinstance(api_meta, dict):
+            if api_meta.get("vision") is True:
+                vision = max(vision, 0.92)
+            elif api_meta.get("vision") is False:
+                vision = 0.0
+            if api_meta.get("tools") is True and not known_no_native_tools:
+                tool_use = 0.90
+            elif api_meta.get("tools") is False:
+                tool_use = 0.05
+            if api_meta.get("reasoning") is True:
+                reasoning = max(reasoning, 0.88)
+                coding = max(coding, 0.82)
+
+        # 8. 若有本機 Ollama /api/show 實測能力，以實測事實覆寫推論值！
         if isinstance(local_profile, dict):
             if local_profile.get("vision") is True:
                 vision = 0.92
@@ -375,6 +390,12 @@ class ModelRouter:
             no_tools = bool(full_id and full_id in llm_client.no_native_tools)
         except Exception:
             pass
+        api_meta = None
+        try:  # 各家抓模型清單時附的官方資訊（不只 OpenRouter）
+            from core import model_meta
+            api_meta = model_meta.lookup(model_id, base_url)
+        except Exception:
+            api_meta = None
         vec = ModelCapabilityIntrospector.inspect(
             model_id,
             extra_vision_seeds=self.VISION_KEYWORDS,
@@ -383,8 +404,11 @@ class ModelRouter:
             extra_fast_seeds=self.FAST_KEYWORDS,
             local_profile=local_prof,
             known_no_native_tools=no_tools,
+            api_meta=api_meta,
         )
         vec.is_chat = ModelCapabilityIntrospector.is_chat_model(model_id)
+        if isinstance(api_meta, dict) and isinstance(api_meta.get("chat"), bool):
+            vec.is_chat = api_meta["chat"]
         try:  # AI 評過的實力與「是不是對話模型」優先於名稱推估
             from core import model_tier_book
             rated = model_tier_book.lookup(model_id)
@@ -411,6 +435,14 @@ class ModelRouter:
                         vec.tool_use = min(vec.tool_use, 0.05)
         except Exception:
             pass
+        # 服務商官方資訊明說的「能不能看圖／呼叫工具」優先於 AI 的印象
+        if isinstance(api_meta, dict):
+            if api_meta.get("vision") is False:
+                vec.vision = 0.0
+            elif api_meta.get("vision") is True:
+                vec.vision = max(vec.vision, 0.7)
+            if api_meta.get("tools") is False:
+                vec.tool_use = min(vec.tool_use, 0.05)
         # 實測事實（本機 /api/show、實際呼叫回報不支援工具）優先於 AI 的印象
         if isinstance(local_prof, dict):
             if local_prof.get("vision") is True:

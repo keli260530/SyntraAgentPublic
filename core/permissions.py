@@ -564,6 +564,7 @@ ANTIVIRUS_DLC_TOOLS: Tuple[str, ...] = (
     "audit_system_security",
     "kill_threat_process",
     "block_malicious_ip",
+    "propose_guardian_fix",
     "threat_hunter_annihilate",
     "counter_strike_retaliate",
     "execute_os_cpr",

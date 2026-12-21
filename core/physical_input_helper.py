@@ -21,6 +21,9 @@
   0 最後真人輸入  8 真人輸入次數  16 心跳                    ← 小幫手寫
  24 上膛時間      32 上膛有效期限                             ← Syntra 寫（0＝沒上膛）
  40 已攔下的模擬輸入數  48 使用者接手時間  56 接手方式（1 滑鼠、2 鍵盤） ← 小幫手寫
+ 64 外來模擬輸入次數  72 最後一次外來模擬輸入時間                     ← 小幫手寫（80 位元組版才有）
+「外來模擬輸入」＝Syntra 沒上膛時出現的模擬滑鼠鍵盤（不是使用者、也不是 Syntra），
+例如遠端控制軟體正在操控這台電腦。只計數，不攔、不改任何輸入；給 Guardian 當失控訊號之一。
 """
 import ctypes
 import mmap
@@ -39,7 +42,8 @@ INJ_MOUSE = 0x01 | 0x02     # LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED
 INJ_KEY = 0x10 | 0x02       # LLKHF_INJECTED | LLKHF_LOWER_IL_INJECTED
 LLKHF_EXTENDED = 0x01
 MAGIC = 0x53594E54          # 小幫手自己補送／放開的輸入帶這個標記，防火牆放行、也不算使用者
-SIZE = 64
+SIZE = 80                   # 含外來模擬輸入計數；開不了就退回舊版 64 位元組（見 main）
+SIZE_OLD = 64
 HEAD = struct.Struct("<QQQ")
 PAIR = struct.Struct("<QQ")
 U64 = struct.Struct("<Q")
@@ -120,6 +124,22 @@ class Firewall:
         self.releasing_until = 0
         self.lock = threading.Lock()
         self.wake = threading.Event()
+        self.foreign = 0             # Syntra 沒上膛時出現的模擬輸入（可能是遠端操控）
+        try:
+            self.ext = len(shm) >= SIZE
+        except Exception:
+            self.ext = False
+
+    def _note_foreign(self, now):
+        """只計數、不影響放行或攔截；任何錯誤都吞掉（掛勾回呼絕不能出事）。"""
+        try:
+            if self.armed_at(now):
+                return               # 上膛中＝Syntra 自己在操作
+            self.foreign += 1
+            if self.ext:
+                PAIR.pack_into(self.shm, 64, self.foreign, now)
+        except Exception:
+            pass
 
     # ---- 共用記憶體
     def armed_at(self, now):
@@ -155,6 +175,8 @@ class Firewall:
         if ms.flags & INJ_MOUSE and not (self.test_user_tag and ms.dwExtraInfo == self.test_user_tag):
             if ms.dwExtraInfo == MAGIC:
                 return False
+            if not (btn and not btn[1]):
+                self._note_foreign(now)
             if btn and not btn[1]:                         # 放開一律放行
                 self.held_btns.discard(btn[0])
                 return False
@@ -185,6 +207,8 @@ class Firewall:
         if kb.flags & INJ_KEY and not (self.test_user_tag and kb.dwExtraInfo == self.test_user_tag):
             if kb.dwExtraInfo == MAGIC:
                 return False
+            if not up:
+                self._note_foreign(now)
             if up:
                 self.held_keys.pop(kb.vkCode, None)
                 return False
@@ -265,7 +289,10 @@ def send_inputs(events):
 
 def main() -> int:
     ppid, name = int(sys.argv[1]), sys.argv[2]
-    shm = mmap.mmap(-1, SIZE, tagname=name)
+    try:
+        shm = mmap.mmap(-1, SIZE, tagname=name)
+    except (OSError, ValueError):
+        shm = mmap.mmap(-1, SIZE_OLD, tagname=name)   # 對方建的是舊版大小：照樣運作，只是沒有外來輸入計數
     fw = Firewall(shm, test_user_tag=int(sys.argv[3]) if len(sys.argv) > 3 else 0)
     parent = k32.OpenProcess(0x00100000, False, ppid)   # SYNCHRONIZE
     tid = k32.GetCurrentThreadId()

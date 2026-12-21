@@ -115,6 +115,13 @@ def context_limit(model_full_id: str) -> int:
         n = _ollama_runtime_ctx(name)
         if n:
             return n
+    try:  # 服務商抓模型清單時給的官方上下文長度（任何一家）
+        from core import model_meta
+        meta = model_meta.lookup(name)
+        if meta and int(meta.get("context") or 0) > 0:
+            return int(meta["context"])
+    except Exception:
+        pass
     model = name.lower()  # 只比對模型名稱（「ollama」本身含有 llama，不能拿來比）
     for key, n in _CTX_BY_NAME:
         if key in model:

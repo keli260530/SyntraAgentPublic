@@ -49,7 +49,7 @@ REM 3. 建立專案隔離虛擬環境 .venv（不污染使用者全域 Python）
 set "VENV_PY=%~dp0.venv\Scripts\python.exe"
 set "VENV_PYW=%~dp0.venv\Scripts\pythonw.exe"
 if not exist "%VENV_PY%" (
-    echo [2/4] 正在建立獨立隔離環境 (.venv)...
+    echo [2/4] 正在建立獨立隔離環境 ^(.venv^)...
     "%PY_CMD%" %PY_ARGS% -m venv "%~dp0.venv"
     if errorlevel 1 (
         echo [錯誤] 建立虛擬環境失敗，請確認磁碟空間與目錄寫入權限。
@@ -57,7 +57,7 @@ if not exist "%VENV_PY%" (
         exit /b 3
     )
 ) else (
-    echo [2/4] 已偵測到獨立環境 (.venv)，跳過重建。
+    echo [2/4] 已偵測到獨立環境 ^(.venv^)，跳過重建。
 )
 
 REM 4. 依本機硬體環境自適應安裝相依套件
@@ -87,7 +87,9 @@ reg add "%UNREG%" /v DisplayName /t REG_SZ /d "Syntra Agent（一鍵安裝版）
 reg add "%UNREG%" /v Publisher /t REG_SZ /d "Syntra Contributors (MIT)" /f >nul 2>&1
 reg add "%UNREG%" /v InstallLocation /t REG_SZ /d "%PROJ%" /f >nul 2>&1
 reg add "%UNREG%" /v DisplayIcon /t REG_SZ /d "%PROJ%\assets\syntra_icon.ico" /f >nul 2>&1
-reg add "%UNREG%" /v UninstallString /t REG_SZ /d "\"%PROJ%\解除安裝_Syntra.bat\"" /f >nul 2>&1
+set "UNINST_TARGET=%PROJ%\解除安裝_Syntra.bat"
+if exist "%~dp0解除安裝_Syntra.exe" set "UNINST_TARGET=%PROJ%\解除安裝_Syntra.exe"
+reg add "%UNREG%" /v UninstallString /t REG_SZ /d "\"%UNINST_TARGET%\"" /f >nul 2>&1
 reg add "%UNREG%" /v NoModify /t REG_DWORD /d 1 /f >nul 2>&1
 reg add "%UNREG%" /v NoRepair /t REG_DWORD /d 1 /f >nul 2>&1
 

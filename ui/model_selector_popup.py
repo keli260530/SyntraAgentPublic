@@ -308,6 +308,13 @@ class DefaultModelMetadataResolver:
 
         cached_local = self._peek_cached_local_profile(base_url, model_id) if is_local else None
         known_no_tools = (full_id in no_tools_set) or (model_id in no_tools_set)
+        api_meta = raw.get("meta") if isinstance(raw.get("meta"), dict) else None
+        if api_meta is None and "meta" not in raw:
+            try:  # 各家抓模型清單時附的官方資訊（不只 OpenRouter）
+                from core import model_meta as _mm
+                api_meta = _mm.lookup(model_id, base_url)
+            except Exception:
+                api_meta = None
         vec = ModelCapabilityIntrospector.inspect(
             model_id,
             extra_vision_seeds=ModelRouter.VISION_KEYWORDS,
@@ -316,10 +323,19 @@ class DefaultModelMetadataResolver:
             extra_fast_seeds=ModelRouter.FAST_KEYWORDS,
             local_profile=cached_local,
             known_no_native_tools=known_no_tools,
+            api_meta=api_meta,
         )
         flags = vec.as_bool_flags()
         special_kind, warning_text = self._detect_special_modality(short_name, has_key, known_no_tools, cached_local)
-        chat_ready = special_kind not in ("embedding", "audio_only", "image_only")
+        if isinstance(api_meta, dict):
+            if api_meta.get("chat") is False and special_kind in ("", "realtime", "research"):
+                special_kind = "non_chat"
+                warning_text = "⚠️ 服務商標示這不是對話模型（嵌入／生圖／語音等），一般任務請改選對話模型。"
+            elif not warning_text and api_meta.get("tools") is False:
+                warning_text = "🔧 服務商標示此模型不支援工具呼叫，系統會自動改用文字指令相容模式。"
+            elif not warning_text and api_meta.get("deprecated"):
+                warning_text = "⏳ 服務商標示此模型即將下架，建議改用較新的型號。"
+        chat_ready = special_kind not in ("embedding", "audio_only", "image_only", "non_chat")
 
         badges = self._compose_badges(
             flags=flags,
@@ -338,6 +354,10 @@ class DefaultModelMetadataResolver:
             empirical=stats_map.get(full_id),
             cached_local=cached_local,
         )
+        official_line = self._compose_official_line(api_meta)
+        if official_line:
+            hint_body = (hint_body + " ｜ " + official_line) if hint_body else official_line
+        official_name = str((api_meta or {}).get("display_name") or "")
         brand = resolve_model_brand(
             model_id=model_id,
             is_local=is_local,
@@ -352,6 +372,8 @@ class DefaultModelMetadataResolver:
             is_local=is_local,
             special_kind=special_kind,
         )
+        if official_name:
+            search_corpus = f"{search_corpus} {official_name.lower()}"
         status_dot = "🏠" if is_local else ("🟢" if has_key else "⚪")
         return ModelOptionEntry(
             full_id=full_id,
@@ -373,11 +395,42 @@ class DefaultModelMetadataResolver:
             },
             badges=badges,
             summary_line=summary_line,
-            hint_title=f"{status_dot} {provider_name} · {model_id}",
+            hint_title=f"{status_dot} {provider_name} · {model_id}"
+                       + (f"（{official_name}）" if official_name and official_name.lower() != short_name.lower() else ""),
             hint_body=hint_body,
             warning_text=warning_text,
             search_corpus=search_corpus,
         )
+
+    @staticmethod
+    def _compose_official_line(api_meta: Optional[Dict[str, Any]]) -> str:
+        """服務商官方給的資訊（任何一家）：上下文、輸出上限、工具、思考、價格。"""
+        if not isinstance(api_meta, dict) or not api_meta:
+            return ""
+
+        def _k(n: Any) -> str:
+            n = int(n)
+            return f"{n // 1_000_000}M" if n >= 1_000_000 and n % 1_000_000 == 0 else (
+                f"{n / 1_000_000:.1f}M" if n >= 1_000_000 else f"{max(1, round(n / 1000))}K")
+
+        bits: List[str] = []
+        if api_meta.get("context"):
+            bits.append(f"上下文 {_k(api_meta['context'])}")
+        if api_meta.get("max_output"):
+            bits.append(f"輸出上限 {_k(api_meta['max_output'])}")
+        if api_meta.get("vision") is True:
+            bits.append("可看圖")
+        elif api_meta.get("vision") is False:
+            bits.append("不能看圖")
+        if api_meta.get("tools") is True:
+            bits.append("支援工具")
+        if api_meta.get("reasoning") is True:
+            bits.append("支援深度思考")
+        if api_meta.get("free"):
+            bits.append("免費")
+        elif api_meta.get("price_in") is not None and api_meta.get("price_out") is not None:
+            bits.append(f"每百萬 token ${api_meta['price_in']:g} / ${api_meta['price_out']:g}")
+        return ("📋 官方資訊：" + "、".join(bits)) if bits else ""
 
     @staticmethod
     def _detect_special_modality(
@@ -439,6 +492,9 @@ class DefaultModelMetadataResolver:
         if special_kind == "embedding":
             out.append(BadgeFactory.warning("⚠️嵌入專用"))
             return tuple(out[:3])
+        if special_kind == "non_chat":
+            out.append(BadgeFactory.warning("⚠️非對話模型"))
+            return tuple(out[:3])
         if special_kind == "audio_only":
             out.append(BadgeFactory.warning("🎵語音/音訊"))
             return tuple(out[:3])
@@ -475,6 +531,8 @@ class DefaultModelMetadataResolver:
 
         if special_kind == "embedding":
             traits.append("向量檢索嵌入專用（非對話模型）")
+        elif special_kind == "non_chat":
+            traits.append("服務商標示非對話模型")
         elif special_kind == "audio_only":
             traits.append("語音轉寫／音訊生成專用端點")
         elif special_kind == "image_only":
@@ -517,7 +575,7 @@ class DefaultModelMetadataResolver:
         if warning_text:
             parts.append(warning_text)
 
-        if special_kind not in ("embedding", "audio_only", "image_only"):
+        if special_kind not in ("embedding", "audio_only", "image_only", "non_chat"):
             strengths: List[str] = []
             if flags.get("vision"):
                 strengths.append("看圖理解")

@@ -19,6 +19,7 @@
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import threading
 import time
@@ -195,7 +196,7 @@ class PhysicalInputMonitor:
             import subprocess
             import sys
             name = f"Local\\SyntraPhysicalInput_{os.getpid()}_{int(time.time() * 1000) % 100000}"
-            self._shm = mmap.mmap(-1, 64, tagname=name)   # 版面見 physical_input_helper.py
+            self._shm = mmap.mmap(-1, 80, tagname=name)   # 版面見 physical_input_helper.py（含外來輸入計數）
             exe = sys.executable
             pyw = os.path.join(os.path.dirname(exe), "pythonw.exe")
             if os.path.isfile(pyw):
@@ -217,12 +218,71 @@ class PhysicalInputMonitor:
                     self.hook_ok = True
                     self._since_tick = _K32.GetTickCount64()
                     self._base_events = self._read_shm()[1]
+                    self._start_foreign_export()
                     return True
                 time.sleep(0.05)
         except Exception:
             pass
         self._kill_helper()
         return False
+
+    # ---- 外來模擬輸入（Syntra 沒在操作，卻有程式在模擬滑鼠鍵盤，例如遠端操控）→ 告訴 Guardian
+    FOREIGN_MIN_EVENTS = 20       # 30 秒內至少這麼多筆才算（偶發一兩下的螢幕小鍵盤、巨集不算）
+    FOREIGN_WINDOW_SEC = 30
+
+    def foreign_injection(self) -> Dict[str, Any]:
+        """回傳 {"count": 累計次數, "age_sec": 距離最後一次幾秒}；讀不到回 {}。"""
+        if self._mode != "helper" or self._shm is None:
+            return {}
+        try:
+            import struct
+            if len(self._shm) < 80:
+                return {}
+            count, last = struct.unpack_from("<QQ", self._shm, 64)
+            if not count:
+                return {"count": 0, "age_sec": None}
+            return {"count": int(count), "age_sec": max(0, int(_K32.GetTickCount64()) - int(last)) / 1000.0}
+        except Exception:
+            return {}
+
+    def _start_foreign_export(self) -> None:
+        """每 5 秒看一次；30 秒內外來模擬輸入夠多，就寫 guardian/logs/external_signals.json 給 Guardian。
+        Guardian 把它當成「失控」的弱訊號（要再配上其他訊號才會進極端模式）。"""
+        try:   # Guardian 部署後收件匣在 ProgramData\Guardian\shared；沒部署時沿用 guardian\logs
+            from core.guardian_shared import shared_dir, guardian_installed
+            logs = shared_dir()
+            installed = guardian_installed()
+        except Exception:
+            logs = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "guardian", "logs")
+            installed = os.path.isdir(os.path.dirname(logs))
+        if not installed or getattr(self, "_foreign_thread", None):
+            return
+
+        def loop():
+            hist = []                       # (monotonic, count)
+            while self._mode == "helper" and self._shm is not None:
+                info = self.foreign_injection()
+                now = time.monotonic()
+                if info:
+                    hist.append((now, info["count"]))
+                    hist[:] = [h for h in hist if now - h[0] <= self.FOREIGN_WINDOW_SEC]
+                    burst = hist[-1][1] - hist[0][1]
+                    age = info.get("age_sec")
+                    if burst >= self.FOREIGN_MIN_EVENTS and age is not None and age < 10:
+                        try:
+                            os.makedirs(logs, exist_ok=True)
+                            tmp = os.path.join(logs, "external_signals.json.tmp")
+                            with open(tmp, "w", encoding="utf-8") as f:
+                                json.dump({"injected_input": {"time": time.time(), "events": burst,
+                                                              "source": "syntra_input_helper"}}, f)
+                            os.replace(tmp, os.path.join(logs, "external_signals.json"))
+                        except Exception:
+                            pass
+                time.sleep(5.0)
+            self._foreign_thread = None
+
+        self._foreign_thread = threading.Thread(target=loop, name="syntra-foreign-input", daemon=True)
+        self._foreign_thread.start()
 
     def _kill_helper(self) -> None:
         try:
@@ -732,9 +792,11 @@ class DesktopSession:
 
     # ---- 收拾
     def restore(self, discard_unsaved: bool = False, wait: float = 10.0,
-                kill_windowless: Iterable[str] = ()) -> RestoreReport:
+                kill_windowless: Iterable[str] = (), only_pids: Optional[Iterable[int]] = None) -> RestoreReport:
         """關掉這次測試新開的視窗與分頁。discard_unsaved=True 只給題庫複本用；
-        kill_windowless：這些程式名稱若是測試期間啟動、而且沒有任何視窗（自動化留下的背景執行個體）就結束。"""
+        kill_windowless：這些程式名稱若是測試期間啟動、而且沒有任何視窗（自動化留下的背景執行個體）就結束。
+        only_pids：只關這些程序的視窗（學軟體用：其他程式這段時間跳出來的視窗——例如 Windows 更新要求重開機、
+        使用者遠端叫 AI 開的程式——一律不碰），也不關任何分頁。"""
         rep = RestoreReport()
         if not self._started:
             return rep
@@ -751,9 +813,13 @@ class DesktopSession:
                 self.first_seen.setdefault(h, t)
         close, left = plan_cleanup(self.before, now, self.first_seen, self.user_inputs, self.own_pids, self.keep)
         rep.left_open += [f"{w.title or w.proc}：{why}" for w, why in left]
+        if only_pids is not None:
+            allowed = {int(p) for p in only_pids}
+            rep.left_open += [f"{w.title or w.proc}：不是這次學習的軟體開的，不碰" for w in close if w.pid not in allowed]
+            close = [w for w in close if w.pid in allowed]
 
         # 先關分頁（原本就開著的瀏覽器／記事本／檔案總管裡多出來的）
-        if self.track_tabs:
+        if self.track_tabs and only_pids is None:
             now_tabs = {h: list_tabs(h) for h in self.before_tabs if h in now}
             for h, tabs in now_tabs.items():
                 for tb in tabs:

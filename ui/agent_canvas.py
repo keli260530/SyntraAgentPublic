@@ -59,6 +59,11 @@ class CanvasModel:
     pick_model: Callable[[str, QPoint], None] = field(default=lambda a, p: None)
     moved: Callable[[], None] = field(default=lambda: None)
     run_note: Callable[[str], None] = field(default=lambda t: None)   # 便利貼「▶ 交給團隊執行」
+    drop_item: Callable[[str, QPointF], None] = field(default=lambda kind, pos: None)  # 工具列按鈕拖到畫布放開
+
+
+# 工具列按鈕拖到畫布時用的 MIME 類型（內容＝要新增的東西：agent / note / image / link / computer / fit）
+CANVAS_ITEM_MIME = "application/x-syntra-canvas-item"
 
 
 _STATUS = {"RUNNING": ("⏳ 執行中", "#fbbf24"), "DONE": ("✅ 完成", "#4ade80"),
@@ -506,6 +511,32 @@ class AgentCanvas(QGraphicsView):
         self.sizes: Dict[str, Tuple[float, float]] = {}
         self._drag_from: Optional[_Card] = None
         self._drag_line: Optional[QGraphicsLineItem] = None
+        self.setAcceptDrops(True)
+
+    # ------------------------------------------------ 從工具列拖進來
+    @staticmethod
+    def _is_canvas_item_drag(e) -> bool:
+        md = e.mimeData()
+        return md is not None and md.hasFormat(CANVAS_ITEM_MIME)
+
+    def dragEnterEvent(self, e):
+        if self._is_canvas_item_drag(e):
+            e.acceptProposedAction()
+        else:
+            super().dragEnterEvent(e)
+
+    def dragMoveEvent(self, e):
+        if self._is_canvas_item_drag(e):
+            e.acceptProposedAction()
+        else:
+            super().dragMoveEvent(e)
+
+    def dropEvent(self, e):
+        if not self._is_canvas_item_drag(e):
+            return super().dropEvent(e)
+        kind = bytes(e.mimeData().data(CANVAS_ITEM_MIME)).decode("utf-8", "replace").strip()
+        e.acceptProposedAction()
+        self.model.drop_item(kind, self.mapToScene(e.pos()))
 
     def card(self, node_id: str) -> Optional[_Card]:
         return self.cards.get(node_id) or self.tool_cards.get(node_id)

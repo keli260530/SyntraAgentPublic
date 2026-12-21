@@ -75,7 +75,8 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             tools=self._team_tool_nodes, tool_links=self._team_tool_links, connect=self._team_connect,
             unlink_tool=self._team_unlink_tool, add_tool=self._team_add_tool, edit_tool=self._team_edit_tool,
             remove_tool=self._team_remove_tool, agent_menu_extra=self._team_agent_menu_extra,
-            moved=self._team_schedule_save, pick_model=self._team_pick_model, run_note=self._team_run_note))
+            moved=self._team_schedule_save, pick_model=self._team_pick_model, run_note=self._team_run_note,
+            drop_item=self._team_canvas_drop))
         self.agent_canvas_box = self._team_build_canvas_box(self.agent_canvas)
         self.agent_canvas_box.hide()
         view_layout.addWidget(self.agent_canvas_box)

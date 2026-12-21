@@ -253,6 +253,7 @@ class SettingsDialog(QDialog):
         target_w, target_h = 980, 680
         min_w, min_h = 720, 520
         try:
+            from PyQt5.QtWidgets import QApplication
             screen = self.screen() or QApplication.primaryScreen()
             if screen is not None:
                 avail = screen.availableGeometry()
@@ -1075,6 +1076,19 @@ class SettingsDialog(QDialog):
         apps_hint.setWordWrap(True)
         apps_hint.setStyleSheet(hint_style)
         layout.addWidget(apps_hint)
+
+        self.chk_system_tools_auto_learn = QCheckBox("允許主動學習系統程式（驅動控制台、工作排程器、工作管理員等）")
+        self.chk_system_tools_auto_learn.setToolTip(
+            "預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n"
+            "打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類程式永遠不會自動打開。\n"
+            "不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。")
+        _apps_raw = ((self.settings_manager.get_raw() or {}).get("permissions") or {}).get("apps") or {}
+        self.chk_system_tools_auto_learn.setChecked(bool(_apps_raw.get("system_tools_auto_learn")))
+        layout.addWidget(self.chk_system_tools_auto_learn)
+        _sys_hint = QLabel("系統程式不論開關，AI 做事要用到時都會先請你批准，只做任務需要的步驟，做完會告訴你怎麼做。")
+        _sys_hint.setWordWrap(True)
+        _sys_hint.setStyleSheet(hint_style)
+        layout.addWidget(_sys_hint)
 
         filter_row = QHBoxLayout()
         self.input_search_apps = QLineEdit()
@@ -1989,7 +2003,9 @@ class SettingsDialog(QDialog):
             "google_scopes": {k: c.isChecked() for k, c in self.perm_google_checks.items()},
             "agent": {k: c.currentData() for k, c in self.perm_agent_combos.items()},
             "features": {k: c.isChecked() for k, c in self.perm_feature_checks.items()},
-            "apps": {"allowed": allowed_list, "denied": denied_list},
+            "apps": {"allowed": allowed_list, "denied": denied_list,
+                     "system_tools_auto_learn": bool(getattr(self, "chk_system_tools_auto_learn", None)
+                                                     and self.chk_system_tools_auto_learn.isChecked())},
             "precedent_auto_approve": self.chk_precedent_auto.isChecked(),
         }
 

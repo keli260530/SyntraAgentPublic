@@ -183,12 +183,21 @@ class TerminalSession:
             self.busy_by = by
             self._emit("cmd", command, by)
             try:
+                from core import ai_activity
+                _act = ai_activity.command_started(command, kind="代理終端", by=by,
+                                                   pid=getattr(self.proc, "pid", 0) or 0, stop_fn=self.interrupt)
+            except Exception:
+                ai_activity, _act = None, 0
+            res = {"ok": False, "exit_code": -1, "output": "", "cwd": self.cwd}
+            try:
                 res = self._exec_raw(command, timeout=timeout, by=by)
             except Exception as e:
                 self.kill()
                 res = {"ok": False, "exit_code": -1, "output": f"終端錯誤：{type(e).__name__}: {e}", "cwd": self.cwd}
             finally:
                 self.busy_by = ""
+                if ai_activity is not None:
+                    ai_activity.command_finished(_act, res.get("exit_code"))
             self._emit("done", f"{res['exit_code']}|{res['cwd']}", by)
             return res
 

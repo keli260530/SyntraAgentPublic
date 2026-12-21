@@ -20,3 +20,5 @@ pynput==1.8.1; sys_platform == 'win32'
 PyQt5==5.15.11; sys_platform == 'win32'
 uiautomation==2.0.29; sys_platform == 'win32'
 windows-capture==2.0.1; sys_platform == 'win32'
+watchdog==7.1.1
+WMI==1.5.1; sys_platform == 'win32'

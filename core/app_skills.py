@@ -57,6 +57,20 @@ TOOL_SPECS: List[Dict[str, Any]] = [
                     "列出重新探索後新出現的按鈕與待重新驗證的舊知識。用到某軟體卻發現介面跟記得的不一樣時也呼叫。只讀本機資料。",
      "parameters": {"type": "object", "properties": {
          "app": {"type": "string", "description": "只看某個軟體（可留空看全部最近的更新）"}}}},
+    {"name": "control_app_learning",
+     "description": "停止、暫停或恢復「學軟體」（背景建圖、實測、按鈕學習），或查看目前在學什麼；管理「永遠不掃」名單。"
+                    "使用者說「停止學習／不要再學了／暫停學軟體」用 stop；「全部停下來／一鍵停止」用 stop_all；"
+                    "「繼續學軟體」用 resume；問進度用 status；「某軟體永遠不要掃／不要學」用 never_scan；"
+                    "「某軟體可以再學了」用 allow_scan。"
+                    "「永遠不掃」只擋背景自動學習：使用者親自要求學名單裡的軟體時，直接用 discover_and_map_apps"
+                    "（mode=single）照樣學，不必先移出名單，學完它仍留在名單裡。",
+     "parameters": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["stop", "stop_all", "resume", "status", "never_scan", "allow_scan"],
+                    "description": "stop=停止目前的學習並暫停之後的自動學習；stop_all=學習＋所有執行中指令一起停；"
+                                   "resume=恢復自動學習；status=查看狀態與永遠不掃名單；"
+                                   "never_scan／allow_scan=把 app 加入／移出永遠不掃名單"},
+         "app": {"type": "string", "description": "never_scan／allow_scan 時的軟體名稱"}},
+         "required": ["action"]}},
     {"name": "write_text_file",
      "description": "建立或覆寫一個文字檔（程式碼 .py/.js、筆記 .txt/.md、表格 .csv 等），並可直接用指定軟體開啟。"
                     "路徑是 .docx 時 content 寫 Markdown，會直接產生專業排版的 Word 文件：只有一個「# 標題」＋下一行副標＝封面大標題、"
@@ -2143,26 +2157,33 @@ async def _learn_buttons(brain, win: Dict[str, Any], proc: str, app: str, depth:
         max_controls = max(1, min(int(args.get("max_controls") or 24), 80))
     except Exception:
         max_controls = 24
-    busy = (lambda: app_auto_mapper._is_user_using_computer(brain)) if brain is not None else None
+    busy = ((lambda: app_auto_mapper._is_user_using_computer(brain)) if brain is not None
+            else app_auto_mapper.learning_stop_requested)
     llm = getattr(brain, "call_llm", None)
-    try:
-        res = await app_button_learner.learn_app_buttons_async(
-            win["hwnd"], proc, app_name=app, mode=depth, max_controls=max_controls,
-            call_llm_fn=llm if callable(llm) else None, user_busy_fn=busy)
-    except Exception as e:
-        return {"ok": False, "error": f"按鈕學習中斷：{e}"}
-    res.pop("button_cards_preview", None)
-    # 學完自我驗證：再讀一次確認學到的對不對（不點擊），錯的當場修正並標成待重學
-    if not res.get("user_interrupted"):
+    async with app_auto_mapper._learning_activity(f"學習「{app}」的按鈕"):
         try:
-            res["verification"] = await asyncio.to_thread(
-                app_button_learner.verify_learned_sync, win["hwnd"], proc, 10, None, busy)
+            res = await app_button_learner.learn_app_buttons_async(
+                win["hwnd"], proc, app_name=app, mode=depth, max_controls=max_controls,
+                call_llm_fn=llm if callable(llm) else None, user_busy_fn=busy)
         except Exception as e:
-            res["verification"] = {"ok": False, "error": f"驗證沒有完成：{e}"}
-        res["coverage"] = app_button_learner.coverage(proc)
+            return {"ok": False, "error": f"按鈕學習中斷：{e}"}
+        res.pop("button_cards_preview", None)
+        # 學完自我驗證：再讀一次確認學到的對不對（不點擊），錯的當場修正並標成待重學
+        if not res.get("user_interrupted"):
+            try:
+                res["verification"] = await asyncio.to_thread(
+                    app_button_learner.verify_learned_sync, win["hwnd"], proc, 10, None, busy)
+            except Exception as e:
+                res["verification"] = {"ok": False, "error": f"驗證沒有完成：{e}"}
+            res["coverage"] = app_button_learner.coverage(proc)
+        stopped = app_auto_mapper.learning_stop_requested()
     cov = res.get("coverage") or {}
     notes = []
-    if res.get("user_interrupted") or (res.get("verification") or {}).get("user_interrupted"):
+    if stopped:
+        res["stopped_by_user"] = True
+        notes.append("使用者按了「停止學習」，已停下來；已學到的按鈕有保留。不要再自動呼叫 learn_app_ui，"
+                     "直接用已知的資訊繼續任務，或問使用者要不要繼續學。")
+    elif res.get("user_interrupted") or (res.get("verification") or {}).get("user_interrupted"):
         notes.append("偵測到使用者正在用電腦，已先停下來，之後再接著學。")
     v = res.get("verification") or {}
     if v.get("ok"):
@@ -2217,6 +2238,46 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             target_app=str(args.get("app") or ""),
             ask_live_test=bool(args.get("include_live_test", True)),
         )
+
+    if name == "control_app_learning":
+        action = str(args.get("action") or "status").strip().lower()
+        if action == "stop":
+            return app_auto_mapper.request_learning_stop(pause_auto=True)
+        if action == "resume":
+            return app_auto_mapper.resume_auto_learning()
+        if action == "stop_all":
+            from . import ai_activity
+            return ai_activity.stop_everything(pause_learning=True)
+        if action in ("never_scan", "allow_scan"):
+            q = str(args.get("app") or "").strip().lower()
+            if not q:
+                return {"ok": False, "error": "請告訴我是哪個軟體。"}
+            if action == "allow_scan":
+                hits = [i["key"] for i in app_auto_mapper.never_scan_list()
+                        if q in i["name"].lower() or q in i["key"].lower()]
+                return (app_auto_mapper.remove_never_scan(hits) if hits
+                        else {"ok": False, "error": f"「永遠不掃」名單裡沒有「{args.get('app')}」。"})
+            cands: Dict[str, str] = {}
+            for e in app_auto_mapper.load_test_queue():
+                cands[str(e.get("key"))] = str(e.get("name") or e.get("key"))
+            for k, p in app_auto_mapper.load_profiles().items():
+                cands.setdefault(k, str(p.get("name") or k))
+            hits = [{"key": k, "name": n} for k, n in cands.items() if q in n.lower() or q in k.lower()]
+            if not hits:
+                hits = [{"key": a["key"], "name": a["name"]}
+                        for a in app_auto_mapper._find_matching_scanned_apps(str(args.get("app")))[:1]]
+            if not hits:
+                return {"ok": False, "error": f"找不到叫「{args.get('app')}」的軟體。"}
+            if len(hits) > 5:
+                return {"ok": False, "error": "符合的軟體太多，請說得更精確：" + "、".join(h["name"] for h in hits[:10])}
+            return app_auto_mapper.add_never_scan(hits)
+        st = app_auto_mapper.learning_status()
+        st["ok"] = True
+        st["never_scan"] = [i["name"] for i in app_auto_mapper.never_scan_list()]
+        st["message"] = ((f"正在{st['what']}" + ("（停止中）" if st["stopping"] else "") if st["active"] else "目前沒有在學軟體")
+                         + ("；自動學習已暫停" if st["auto_paused"] else "")
+                         + (f"；待實測 {st['queued_remaining']} 個" if st["queued_remaining"] else "") + "。")
+        return st
 
     if name == "app_howto":
         return {"ok": True, **howto(str(args.get("app", "")), str(args.get("task", "") or ""))}

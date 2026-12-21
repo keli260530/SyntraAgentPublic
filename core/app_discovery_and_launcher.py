@@ -1030,6 +1030,12 @@ def smart_launch_application(desktop_ctrl: Any, target: str) -> Dict[str, Any]:
             "應用程式已啟動中，請呼叫 list_windows 取得其 hwnd，再透過 inspect_accessibility_tree、ui_invoke 與 ui_type 操作。"
         )
 
+    try:   # 給「AI 活動監控」面板：AI 開了哪些軟體
+        from core import ai_activity
+        ai_activity.record_app_launch(str(result.get("resolved_name") or raw), result.get("process_name") or "",
+                                      result.get("hwnd") or 0, actual_exec)
+    except Exception:
+        pass
     return result
 
 

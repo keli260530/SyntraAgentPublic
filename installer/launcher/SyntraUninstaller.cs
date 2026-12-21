@@ -170,7 +170,8 @@ internal sealed class Uninstaller
         "Syntra.exe", "Uninstall.exe", "Uninstall.bat", "install_manifest.txt",
         "desktop_app.py", "syntra_headless.py", "tray_launcher.py", "requirements.txt",
         "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "VERSION",
-        "一鍵安裝_Syntra.bat", "開啟_Syntra_星樞.bat", "開啟_Syntra_星樞.vbs", "開啟_Syntra_無介面伺服器.bat"
+        "一鍵安裝_Syntra.bat", "解除安裝_Syntra.bat", "開啟_Syntra_星樞.bat", "開啟_Syntra_星樞.vbs", "開啟_Syntra_無介面伺服器.bat",
+        "一鍵安裝_Syntra.exe", "解除安裝_Syntra.exe", "開啟_Syntra_星樞.exe", "開啟_Syntra_無介面伺服器.exe"
     };
     private static readonly string[] OurRunValues = { "SyntraHub", "SyntraAgent", "GeminiDesktopAgent" };
     private static readonly string[] OurShortcutNames = {
@@ -334,7 +335,7 @@ internal sealed class Uninstaller
         bool sourceAlive = OtherSyntraCopyAlive();
         Step("正在清除啟動跳板、沙箱設定檔與暫存檔...", 40);
         CleanHub(sourceAlive);
-        if (!sourceAlive) { RemoveSandboxReadGrants(); DeleteSandboxProfile(); }
+        if (!sourceAlive) { RemoveSandboxReadGrants(); DeleteSandboxProfile(); RemoveRescueTools(); }
         CleanTemp();
         if (opt.Purge)
         {
@@ -375,6 +376,7 @@ internal sealed class Uninstaller
         if (!Directory.Exists(dir)) return;
         int self = Process.GetCurrentProcess().Id;
         string selfStage1 = Path.Combine(dir, "Uninstall.exe");
+        string selfStage1Portable = Path.Combine(dir, "解除安裝_Syntra.exe");
         bool hubGoing = !OtherSyntraCopyAlive();
         var pids = new List<int>();
         try
@@ -389,7 +391,7 @@ internal sealed class Uninstaller
                         int pid = Convert.ToInt32(mo["ProcessId"]);
                         string exe = Convert.ToString(mo["ExecutablePath"]);
                         string cmd = Convert.ToString(mo["CommandLine"]);
-                        if (pid == self || SamePath(exe, selfStage1)) continue;
+                        if (pid == self || SamePath(exe, selfStage1) || SamePath(exe, selfStage1Portable)) continue;
                         bool ours = !string.IsNullOrEmpty(exe) && IsInside(exe, dir);
                         string name = Path.GetFileName(exe ?? "").ToLowerInvariant();
                         if (!ours && Array.IndexOf(PythonHosts, name) >= 0)
@@ -409,7 +411,7 @@ internal sealed class Uninstaller
                 try
                 {
                     string exe = p.MainModule.FileName;
-                    if (p.Id != self && IsInside(exe, dir) && !SamePath(exe, selfStage1)) pids.Add(p.Id);
+                    if (p.Id != self && IsInside(exe, dir) && !SamePath(exe, selfStage1) && !SamePath(exe, selfStage1Portable)) pids.Add(p.Id);
                 }
                 catch { }
                 finally { p.Dispose(); }
@@ -628,6 +630,43 @@ internal sealed class Uninstaller
 
     /// <summary>審查員沙箱檢查（core/team_check.py）授權沙箱唯讀 Python 安裝資料夾；照 read_grants.txt 移除這些授權。
     /// 檔案格式：第一行沙箱 SID，之後每行一個資料夾。</summary>
+    /// <summary>開不了機用的救援工具：ProgramData\Syntra\Rescue（只有系統能改）＋ Windows 修復畫面裡的「Syntra 救援」。
+    /// 要系統管理員權限：用 assets\rescue\remove_rescue.ps1（先複製到暫存，因為等一下會刪安裝目錄）。</summary>
+    private void RemoveRescueTools()
+    {
+        string root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), @"Syntra\Rescue");
+        if (!Directory.Exists(root)) return;
+        if (sp.Test) { Done.Add("（測試模式）略過移除救援工具：" + root); return; }
+        string src = Path.Combine(dir, @"assets\rescue\remove_rescue.ps1");
+        if (!File.Exists(src)) { Kept.Add("開不了機用的救援工具（需要系統管理員才能刪）：" + root); return; }
+        string tmp = Path.Combine(Path.GetTempPath(), "syntra_remove_rescue_" + Guid.NewGuid().ToString("N") + ".ps1");
+        string result = tmp + ".txt";
+        try
+        {
+            File.Copy(src, tmp, true);
+            var psi = new ProcessStartInfo("powershell",
+                "-NoProfile -ExecutionPolicy Bypass -File \"" + tmp + "\" -ResultFile \"" + result + "\"")
+            { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden };
+            using (Process p = Process.Start(psi))
+            {
+                if (!p.WaitForExit(900000)) { Failed.Add("移除救援工具逾時"); return; }
+            }
+            string log = File.Exists(result) ? File.ReadAllText(result) : "";
+            if (!Directory.Exists(root)) Done.Add("已移除開不了機用的救援工具（含 Windows 修復畫面裡的選項）");
+            else Failed.Add("移除救援工具沒有完成：" + log);
+        }
+        catch (Exception ex)
+        {
+            // 使用者在權限詢問按了「否」也會到這裡
+            Kept.Add("開不了機用的救援工具（沒有取得系統管理員權限）：" + root + "（" + ex.Message + "）");
+        }
+        finally
+        {
+            try { File.Delete(tmp); } catch { }
+            try { File.Delete(result); } catch { }
+        }
+    }
+
     private void RemoveSandboxReadGrants()
     {
         if (sp.Test) return;
@@ -1212,6 +1251,9 @@ internal static class UninstallProgram
             {
                 string ue = Path.Combine(dir, "Uninstall.exe");
                 cmds.Add("for /l %i in (1,1,15) do @if exist \"" + ue + "\" (del /f /q \"" + ue + "\" 2>nul & ping -n 2 127.0.0.1 >nul)");
+                string pe = Path.Combine(dir, "解除安裝_Syntra.exe");
+                if (File.Exists(pe))
+                    cmds.Add("for /l %i in (1,1,15) do @if exist \"" + pe + "\" (del /f /q \"" + pe + "\" 2>nul & ping -n 2 127.0.0.1 >nul)");
                 cmds.Add("rmdir \"" + dir + "\" 2>nul");
             }
         }

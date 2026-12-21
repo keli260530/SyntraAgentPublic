@@ -33,6 +33,7 @@ CLOUD_BACKUP_FILENAME = "syntra_personal_profile.json"
 _SECRET_PATTERNS = [
     re.compile(r"sk-[A-Za-z0-9_-]{16,}"),
     re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
+    re.compile(r"\bAQ\.[0-9A-Za-z_-]{30,}"),   # Google 新版 Gemini 金鑰
     re.compile(r"DPAPI:[A-Za-z0-9+/=]+"),
 ]
 

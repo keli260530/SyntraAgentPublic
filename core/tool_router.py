@@ -24,7 +24,7 @@ import os
 import time
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 try:
     import numpy as np
@@ -62,6 +62,7 @@ ALWAYS_KEEP = (
     "open_url_for_user",  # 使用者自己要看的網頁開在他畫面上的預設瀏覽器（背景瀏覽器使用者看不到）
     "research_app_howto", "type_in_app", "read_app_document", "find_app_feature", "use_app_feature",  # 上網查操作方法；在已開啟的軟體裡輸入文字（read_app_help／save_app_knowledge 沒列出也照樣能執行）
     "declare_long_running_task", "ask_other_ai",  # 長時間任務先告知系統；自己做不到時找其他 AI 幫忙
+    "control_app_learning",  # 使用者說「停止學習」時一定要找得到（選擇器沒重訓前也要在）
 )
 # 一起用才有意義的工具家族
 FAMILIES: Dict[str, Sequence[str]] = {

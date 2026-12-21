@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
+EXE_NAME = "解除安裝_Syntra.exe"
 BAT_NAME = "解除安裝_Syntra.bat"
 
 
@@ -27,6 +28,9 @@ def find_uninstaller(root: Optional[Path] = None) -> Dict[str, Any]:
     dev = (root / ".git").exists()
     if exe.is_file() and (root / "runtime" / "Syntra.exe").is_file():
         return {"kind": "installed", "path": str(exe), "dev_checkout": dev}
+    oneclick_exe = root / EXE_NAME
+    if oneclick_exe.is_file():
+        return {"kind": "oneclick", "path": str(oneclick_exe), "dev_checkout": dev}
     bat = root / BAT_NAME
     if bat.is_file() and (root / "installer" / "launcher" / "SyntraUninstaller.cs").is_file():
         return {"kind": "oneclick", "path": str(bat), "dev_checkout": dev}
@@ -65,7 +69,7 @@ def launch(info: Dict[str, Any]) -> Dict[str, Any]:
                                          "或重新下載安裝檔後再解除安裝。")}
     flags = getattr(subprocess, "DETACHED_PROCESS", 0) | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
     try:
-        if kind == "installed":
+        if kind == "installed" or path.lower().endswith(".exe"):
             subprocess.Popen([path], cwd=str(Path(path).parent), creationflags=flags, close_fds=True)
         else:
             comspec = os.environ.get("ComSpec") or "cmd.exe"

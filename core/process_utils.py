@@ -207,3 +207,31 @@ def is_window_uipi_blocked(hwnd: int) -> bool:
         return _pid_elevated(target_pid.value) is True
     except Exception:
         return False
+
+
+# ---------------------------------------------------------------- 看門狗子行程
+# 看門狗腳本自己正常結束時，會在輸出管道印出這一行。結束代碼不能當依據：
+# 病毒用 TerminateProcess(h, 0) 強殺時可以自己指定代碼 0，但沒辦法替已經死掉的行程寫進它的輸出管道。
+WATCHDOG_CLEAN_EXIT_MARK = "SYNTRA_WATCHDOG_CLEAN_EXIT"
+
+
+def spawn_watchdog(cmd: List[str], creationflags: int = 0) -> subprocess.Popen:
+    """啟動看門狗子行程，輸出接到管道，之後用 watchdog_exited_cleanly 判斷它是不是自己正常結束。"""
+    return subprocess.Popen(cmd, creationflags=creationflags, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+
+
+def watchdog_exited_cleanly(proc: Optional[subprocess.Popen]) -> bool:
+    """行程已結束，而且有在輸出管道留下「正常結束」記號才算正常；被強殺（不管結束代碼）都回傳 False。"""
+    if proc is None or proc.poll() is None:
+        return False
+    out = b""
+    try:
+        if proc.stdout is not None:
+            out = proc.stdout.read() or b""
+            proc.stdout.close()
+    except Exception:
+        out = b""
+    if isinstance(out, bytes):
+        out = out.decode("utf-8", "replace")
+    return proc.returncode == 0 and WATCHDOG_CLEAN_EXIT_MARK in out
