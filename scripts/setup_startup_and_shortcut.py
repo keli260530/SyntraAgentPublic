@@ -251,7 +251,7 @@ def main():
         else:
             ctypes.windll.user32.MessageBoxW(
                 0,
-                "找不到 Syntra 專案目錄！\\n\\n請在搬動後的資料夾內雙擊【開啟_Syntra_星樞.bat】，即可自動修復桌面捷徑！",
+                "找不到 Syntra 專案目錄！\\n\\n請在搬動後的資料夾內雙擊【Start_Syntra.exe】或【Start_Syntra.bat】，即可自動修復桌面捷徑！",
                 "Syntra 搬移提醒",
                 48,
             )

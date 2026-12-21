@@ -1,5 +1,5 @@
-// Syntra 星樞 無黑窗快速啟動器（開啟_Syntra_星樞.exe）
-// 同時對應 開啟_Syntra_星樞.bat 與 開啟_Syntra_星樞.vbs，無主控台視窗啟動桌面版。
+// Syntra 星樞 無黑窗快速啟動器（Start_Syntra.exe）
+// 同時對應 Start_Syntra.bat 與 Start_Syntra_Silent.vbs，無主控台視窗啟動桌面版。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;
 using System.Collections.Generic;
@@ -65,7 +65,7 @@ internal static class SyntraQuickLaunch
                 return 2;
             }
             MessageBox.Show(
-                "找不到可用的 Python，無法啟動 Syntra。\n\n請先雙擊「一鍵安裝_Syntra.exe」完成安裝，再重新開啟。",
+                "找不到可用的 Python，無法啟動 Syntra。\n\n請先雙擊「Install_Syntra.exe」完成安裝，再重新開啟。",
                 "Syntra 星樞",
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Exclamation);
@@ -101,6 +101,8 @@ internal static class SyntraQuickLaunch
                 };
                 sPsi.EnvironmentVariables["PYTHONUTF8"] = "1";
                 sPsi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+                sPsi.EnvironmentVariables["LC_ALL"] = "C.UTF-8";
+                sPsi.EnvironmentVariables["LANG"] = "C.UTF-8";
                 using (Process sp = Process.Start(sPsi))
                 {
                     if (sp != null) sp.WaitForExit(3000);
@@ -227,6 +229,8 @@ internal static class SyntraQuickLaunch
             };
             psi.EnvironmentVariables["PYTHONUTF8"] = "1";
             psi.EnvironmentVariables["PYTHONIOENCODING"] = "utf-8";
+            psi.EnvironmentVariables["LC_ALL"] = "C.UTF-8";
+            psi.EnvironmentVariables["LANG"] = "C.UTF-8";
             Process.Start(psi);
             return true;
         }

@@ -40,7 +40,7 @@ APP_DIRS = ["core", "ui", "cli", "assets", "scripts", "installer"]
 APP_FILES = [
     "desktop_app.py", "syntra_headless.py", "tray_launcher.py",
     "requirements.txt", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "VERSION",
-    "一鍵安裝_Syntra.bat", "開啟_Syntra_星樞.bat", "開啟_Syntra_星樞.vbs", "開啟_Syntra_無介面伺服器.bat",
+    "Install_Syntra.bat", "Start_Syntra.bat", "Start_Syntra_Silent.vbs", "Start_Syntra_Server.bat",
 ]
 DATA_FILES: List[str] = []   # 嚴禁打包本機 data/ 憑證、模型或設定；首次啟動時自動建立預設設定
 EXCLUDE_DIRS = {
