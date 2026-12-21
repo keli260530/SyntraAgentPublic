@@ -1,4 +1,4 @@
-// Syntra 星樞 安裝版啟動器（安裝目錄裡的 Syntra.exe）
+﻿// Syntra 星樞 安裝版啟動器（安裝目錄裡的 Syntra.exe）
 // 用安裝包內建的 Python 執行環境（runtime\Syntra.exe）開啟桌面版，使用者電腦不需要安裝 Python。
 using System;
 using System.Diagnostics;

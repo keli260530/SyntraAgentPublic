@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 ECC (Error-Checking and Correction) 工具調用檢查與自癒引擎
 職責：

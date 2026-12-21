@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """輸入防火牆（Syntra 這一側）：AI 要動滑鼠鍵盤時「上膛」，使用者一碰就即時攔下 AI 的模擬輸入。
 
 真正擋輸入的是 core/physical_input_helper.py 的低階掛勾（獨立程序，在 Windows 把輸入送出去之前就決定），

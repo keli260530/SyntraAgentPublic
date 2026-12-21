@@ -1,4 +1,4 @@
-// Syntra 星樞 無黑窗快速啟動器（Start_Syntra.exe）
+﻿// Syntra 星樞 無黑窗快速啟動器（Start_Syntra.exe）
 // 同時對應 Start_Syntra.bat 與 Start_Syntra_Silent.vbs，無主控台視窗啟動桌面版。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;

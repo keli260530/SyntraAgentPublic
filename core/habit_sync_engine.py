@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 core/habit_sync_engine.py
 =========================

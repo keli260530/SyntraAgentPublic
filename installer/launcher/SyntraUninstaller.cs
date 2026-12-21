@@ -1,4 +1,4 @@
-// Syntra 解除安裝程式（安裝目錄裡的 Uninstall.exe）
+﻿// Syntra 解除安裝程式（安裝目錄裡的 Uninstall.exe）
 //
 // 把安裝程式與 Syntra 執行時放到系統上的東西全部清掉：
 //   1. 結束從安裝目錄執行中的 Syntra 程序

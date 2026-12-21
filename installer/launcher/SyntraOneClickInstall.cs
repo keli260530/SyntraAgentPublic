@@ -1,4 +1,4 @@
-// Syntra 星樞 一鍵安裝程式（Install_Syntra.exe）
+﻿// Syntra 星樞 一鍵安裝程式（Install_Syntra.exe）
 // 對應 Install_Syntra.bat 的原生執行檔版本，放在原始碼專案根目錄雙擊即可安裝並啟動。
 // 註：需以 .NET Framework 4 內建 csc（C# 5）編譯，禁用 C# 6+ 語法。
 using System;

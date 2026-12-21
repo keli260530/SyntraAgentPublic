@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """「電腦開不了機怎麼救」教學：放一份到使用者資料夾（文件\\Syntra），平常就在，
 系統急救完成後也會更新一次。教學本體在 assets/boot_rescue_guide.html。"""
 

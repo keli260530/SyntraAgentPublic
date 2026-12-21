@@ -1,4 +1,4 @@
-// Syntra 星樞 真正的桌面主程式執行檔 (Syntra.exe)
+﻿// Syntra 星樞 真正的桌面主程式執行檔 (Syntra.exe)
 using System;
 using System.Diagnostics;
 using System.IO;

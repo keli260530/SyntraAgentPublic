@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """
 core/google_workspace_suite.py
 ==============================

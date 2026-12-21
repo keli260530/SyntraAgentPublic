@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import ctypes
 from ctypes import wintypes
 import os

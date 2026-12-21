@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 """Syntra 離線救援：電腦開不了機時，在 Windows 修復畫面（WinRE）或救援隨身碟裡接手救。
 
 - prepare.py      平常 Syntra 正常時：準備救援資料（好的驅動／服務清單、備份位置）和可攜 Python。
