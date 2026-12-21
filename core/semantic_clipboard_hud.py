@@ -179,7 +179,7 @@ class SemanticClipboardListener:
         t = text.strip()
         if not t or any(c.isspace() for c in t) or len(t) > 200:
             return False
-        if re.match(r"^(sk-|ghp_|gho_|xox[bap]-|AKIA|AIza|eyJ)[A-Za-z0-9_\-\.]{8,}", t):
+        if re.match(r"^(sk-|ghp_|gho_|xox[bap]-|AKIA|AIza|AQ\.|eyJ)[A-Za-z0-9_\-\.]{8,}", t):
             return True
         classes = sum(bool(re.search(p, t)) for p in (r"[a-z]", r"[A-Z]", r"[0-9]", r"[^A-Za-z0-9]"))
         return len(t) >= 8 and classes >= 3 and not re.match(r"^https?://", t)

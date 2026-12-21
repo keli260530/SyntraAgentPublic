@@ -728,7 +728,24 @@ class ApiManagerDialog(QDialog):
             "border-radius: 7px; padding: 8px 12px; font-weight: 600; font-size: 13px;"
         )
         self.lbl_auto_detect.setWordWrap(True)
+        self.lbl_auto_detect.linkActivated.connect(self._on_pick_candidate)
         edit_layout.addWidget(self.lbl_auto_detect)
+
+        # 服務商快速選擇列：DeepSeek／千問、Kimi／OpenAI 這類 Key 格式相同時，一排按鈕直接點選
+        self.candidate_bar = QWidget()
+        self.candidate_bar.setObjectName("candidateBar")
+        self.candidate_bar.setStyleSheet(
+            "#candidateBar QLabel { color: #fbbf24; font-weight: 600; font-size: 12.5px; }"
+            "#candidateBar QPushButton { background: #1e293b; color: #e2e8f0; border: 1px solid #475569;"
+            " border-radius: 14px; padding: 5px 14px; font-size: 12.5px; font-weight: 600; }"
+            "#candidateBar QPushButton:hover { background: #334155; color: #fbbf24; border-color: #fbbf24; }"
+            "#candidateBar QPushButton:checked { background: #b45309; color: #ffffff; border-color: #fbbf24; }"
+        )
+        self._candidate_layout = QHBoxLayout(self.candidate_bar)
+        self._candidate_layout.setContentsMargins(2, 0, 2, 0)
+        self._candidate_layout.setSpacing(8)
+        self.candidate_bar.hide()
+        edit_layout.addWidget(self.candidate_bar)
 
         form_layout = QFormLayout()
         form_layout.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -1221,6 +1238,8 @@ class ApiManagerDialog(QDialog):
                 self.all_fetched_models = models
                 self.combo_available_models.set_models(models)
                 self._update_models_completer(models)
+                if res.get("base_url"):   # Key 屬於同一家公司的另一個區域端點
+                    self.input_url.setText(res["base_url"])
 
                 self.lbl_models_status.setText(f"✅ 成功取得 {len(models)} 個可用模型！可在選單直接輸入關鍵字過濾或挑選。")
                 self.lbl_models_status.setStyleSheet("color: #4ade80; font-size: 11.5px;")
@@ -1267,6 +1286,8 @@ class ApiManagerDialog(QDialog):
                         self.all_fetched_models = models
                         self.combo_available_models.set_models(models)
                         self._update_models_completer(models)
+                        if res.get("base_url") and not self.user_manually_edited_url:
+                            self.input_url.setText(res["base_url"])   # 同一家公司的另一個區域端點
 
                         self.lbl_models_status.setText(f"✅ 線上成功取得 {len(models)} 個可用模型！可在選單直接輸入關鍵字過濾或挑選。")
                         self.lbl_models_status.setStyleSheet("color: #4ade80; font-size: 11.5px;")
@@ -1298,6 +1319,7 @@ class ApiManagerDialog(QDialog):
     def _on_key_text_changed(self, text: str):
         from core.key_detector import sanitize_api_key
         key = sanitize_api_key(text)
+        self._hide_key_candidates()
         if not key or len(key) < 8:
             self.lbl_auto_detect.setText("🔍 請在下方輸入或貼上 API Key，系統將自動分析編碼...")
             return
@@ -1340,8 +1362,66 @@ class ApiManagerDialog(QDialog):
                 self.lbl_auto_detect.setText("ℹ️ 使用你填寫的端點網址。")
                 if len(key) >= 20:
                     self.fetch_timer.start(350)
+            elif detection.get("candidates"):
+                self._show_key_candidates(detection["candidates"])
             else:
                 self._schedule_endpoint_discovery()
+
+    def _hide_key_candidates(self):
+        bar = getattr(self, "candidate_bar", None)
+        if bar is None:
+            return
+        while self._candidate_layout.count():
+            item = self._candidate_layout.takeAt(0)
+            w = item.widget()
+            if w is not None:
+                w.deleteLater()
+        bar.hide()
+
+    def _show_key_candidates(self, candidates):
+        """好幾家共用同一種 Key 格式（例如 DeepSeek 和 通義千問）：一排按鈕讓使用者快速點選，點了才送出 Key。"""
+        self._hide_key_candidates()
+        self.lbl_auto_detect.setText(
+            "🤔 這種格式的 Key 好幾家都在用，請在下方點一下是哪一家（或在「名稱」打服務商名稱）。"
+            "選好之前不會把 Key 送去任何地方。"
+        )
+        self._candidate_layout.addWidget(QLabel("快速選擇："))
+        for c in candidates[:6]:
+            btn = QPushButton(c["company"])
+            btn.setCheckable(True)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.setProperty("prov_id", c["id"])
+            btn.setToolTip(f"使用 {c['company']}（{c['base_url']}）")
+            btn.clicked.connect(lambda _=False, pid=c["id"]: self._on_pick_candidate(f"prov:{pid}"))
+            self._candidate_layout.addWidget(btn)
+        self._candidate_layout.addStretch(1)
+        self.candidate_bar.show()
+
+    def _on_pick_candidate(self, link: str):
+        if not link.startswith("prov:"):
+            return
+        from core import provider_catalog
+        p = provider_catalog.get(link[5:])
+        if p is None:
+            return
+        bar = getattr(self, "candidate_bar", None)
+        if bar is not None:   # 標示目前選的是哪一家（選錯可以直接點另一家）
+            for btn in bar.findChildren(QPushButton):
+                btn.setChecked(btn.property("prov_id") == p.pid)
+        n = sum(1 for x in self.api_manager.providers if p.company.lower() in str(x.get("name", "")).lower())
+        self.input_name.setText(f"{p.company} (金鑰 #{n + 1})")
+        self.input_url.setText(p.base_url)
+        idx = self.input_proto.findText(p.protocol)
+        if idx >= 0:
+            self.input_proto.setCurrentIndex(idx)
+        if not self.user_manually_edited_models:
+            self.input_models.setText(", ".join(p.suggested))
+            self.all_fetched_models = list(p.suggested)
+            self.combo_available_models.set_models(list(p.suggested))
+            self._update_models_completer(list(p.suggested))
+        region = "（會自動試同一家公司的其他區域端點）" if p.alt_urls else ""
+        self.lbl_auto_detect.setText(f"✅ 已選擇 <b>{html.escape(p.company)}</b>，正在抓取可用模型…{region}")
+        self.fetch_timer.start(150)
 
     def _schedule_endpoint_discovery(self):
         if not hasattr(self, "_discovery_timer"):
@@ -1427,6 +1507,14 @@ class ApiManagerDialog(QDialog):
         det = self.key_detector.detect_and_suggest(key, self.api_manager.providers)
         if det.get("detected"):
             return False
+        if det.get("candidates"):
+            self._show_key_candidates(det["candidates"])
+            names = "、".join(c["company"] for c in det["candidates"][:6])
+            QMessageBox.information(
+                self, "請選擇服務商",
+                f"這種格式的 Key 好幾家都在用（{names}）。\n\n"
+                "請在上方提示裡點一下是哪一家，或在「名稱」打服務商名稱，再按一次。")
+            return True
         QMessageBox.information(
             self, "還不知道端點",
             "這組 Key 的格式沒看過，系統還不知道該送去哪家服務。\n\n"
@@ -1713,6 +1801,7 @@ class ApiManagerDialog(QDialog):
         if prov and prov.get("api_key"):
             real_key = prov["api_key"]
 
+        self._hide_key_candidates()
         self.input_key.blockSignals(True)
         self.input_key.setText(real_key)
         self.input_key.setEchoMode(QLineEdit.Password)
@@ -1756,6 +1845,7 @@ class ApiManagerDialog(QDialog):
         self.input_models.clear()
         self.input_url.clear()
         self.lbl_auto_detect.setText("🔍 請在下方貼上 API Key，系統將自動辨識服務商與可用模型...")
+        self._hide_key_candidates()
         self.all_fetched_models = []
         self.combo_available_models.set_models([])
         self.lbl_models_status.clear()
@@ -2455,6 +2545,22 @@ class _HealthCheckThread(QThread):
         self.done.emit(text, issues)
 
 
+class _RescueJobThread(QThread):
+    """救援工具（修復畫面／隨身碟）的系統管理員工作：在背景跑，做完回傳結果。"""
+    done = pyqtSignal(dict)
+
+    def __init__(self, fn, parent=None):
+        super().__init__(parent)
+        self._fn = fn
+
+    def run(self):
+        try:
+            res = self._fn()
+        except Exception as e:  # noqa: BLE001
+            res = {"ok": False, "error": str(e)}
+        self.done.emit(res if isinstance(res, dict) else {"ok": False, "error": str(res)})
+
+
 
 class MainWindow(QMainWindow, AgentTeamMixin):
     """
@@ -2679,6 +2785,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.sig_local_models_found.connect(self._on_local_models_found)
         QTimer.singleShot(4000, lambda: self.scan_local_models(manual=False))
         QTimer.singleShot(8500, self._schedule_app_auto_discovery)
+        # 開不了機用的救援資料：放過救援工具才更新（每天最多一次、守護程式剛報攻擊時不更新），很輕
+        QTimer.singleShot(90000, self._refresh_rescue_plan_bg)
         # 軟體實測待測佇列：閒置時慢慢消化，開機後也會自動續測（使用者一操作就暫停並保留斷點）
         self._idle_app_test_timer = QTimer(self)
         self._idle_app_test_timer.timeout.connect(self._tick_idle_app_test)
@@ -2786,6 +2894,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         try:   # AI 徵用畫面時，螢幕四邊（到工作列上緣）亮起流動的彩虹邊框；使用者一碰就熄
             from ui.takeover_glow import install_takeover_glow
             install_takeover_glow(self)
+        except Exception:
+            pass
+        try:   # 學軟體時右下角出現「停止學習」按鈕
+            from ui.learning_stop_bar import install_learning_stop_bar
+            install_learning_stop_bar(self)
         except Exception:
             pass
         if hasattr(self, "agent_brain"):
@@ -3630,6 +3743,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # ================= Tab 5: 🌐 Google 全家桶與習慣同步 =================
         self.tabs.addTab(self._create_google_hub_tab(), "🌐 Google & 習慣")
 
+        # ================= Tab 6: 🛰️ AI 活動監控（AI 開了哪些軟體、在學什麼、執行中的指令／腳本） =================
+        try:
+            from ui.ai_activity_panel import AiActivityPanel
+            self.ai_activity_panel = AiActivityPanel(self)
+            self.tabs.addTab(self.ai_activity_panel, "🛰️ AI 活動監控")
+        except Exception as e:
+            print(f"[Syntra] AI 活動監控面板載入失敗：{e}")
+
         layout.addWidget(self.tabs.selector)
         layout.addWidget(self.tabs, stretch=1)
         self.reload_mcp_and_skills()
@@ -3883,6 +4004,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_totp.triggered.connect(self._show_totp_binding_ui)
             menu.addAction(act_totp)
 
+        self._act_app_learning = QAction("⏸ 停止／暫停自動學軟體", menu)
+        self._act_app_learning.triggered.connect(self._toggle_app_learning)
+        menu.addAction(self._act_app_learning)
+        menu.aboutToShow.connect(self._refresh_app_learning_action)
+
         act_kill = QAction(t("btn_kill"), menu)
         act_kill.triggered.connect(self.trigger_kill_switch)
         menu.addAction(act_kill)
@@ -3892,6 +4018,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu.addAction(act_quit)
 
         self.tray.setContextMenu(menu)
+
+    def _refresh_app_learning_action(self):
+        try:
+            from core.app_auto_mapper import learning_status
+            st = learning_status()
+            if st.get("auto_paused") and not st.get("active"):
+                self._act_app_learning.setText("▶ 繼續自動學軟體")
+            elif st.get("active"):
+                self._act_app_learning.setText(f"⏹ 停止學習（{st.get('what') or '學軟體'}）")
+            else:
+                self._act_app_learning.setText("⏸ 暫停自動學軟體")
+        except Exception:
+            pass
+
+    def _toggle_app_learning(self):
+        try:
+            from core.app_auto_mapper import learning_status, request_learning_stop, resume_auto_learning
+            st = learning_status()
+            if st.get("auto_paused") and not st.get("active"):
+                res = resume_auto_learning()
+                QTimer.singleShot(3000, self._tick_idle_app_test)
+            else:
+                res = request_learning_stop(pause_auto=True)
+            if getattr(self, "tray", None) is not None:
+                self.tray.showMessage("Syntra 星樞", res.get("message", ""), self.tray.icon(), 4000)
+        except Exception:
+            pass
 
     def _has_totp_dlc(self) -> bool:
         """檢查資安 DLC 與『多節點共生守護』子功能是否已啟用且具備 TOTP 驗證器元件。"""
@@ -4178,6 +4331,22 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             win32gui.SetForegroundWindow(hwnd)
         except Exception:
             pass
+        self._maybe_show_onboarding()
+
+    def _maybe_show_onboarding(self):
+        """新手引導：視窗「第一次真的出現在使用者面前」時跳出，不管是直接開啟、
+        從系統列點開，還是開機自啟（--tray）後再點捷徑喚醒。以前只有直接開啟那條路會檢查，
+        第一次若是開機自啟進系統列，之後就永遠不會跳出來。"""
+        if getattr(self, "_onboarding_queued", False):
+            return
+        try:
+            sm = getattr(self, "settings_manager", None)
+            if sm is None or sm.is_onboarding_completed():
+                return
+        except Exception:
+            return
+        self._onboarding_queued = True
+        QTimer.singleShot(700, self.open_onboarding_wizard)
 
     def setup_ipc_server(self, server: QLocalServer):
         """配置單例 IPC 監聽，當重複開啟捷徑時主動喚醒視窗並置頂"""
@@ -6289,9 +6458,6 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def open_onboarding_wizard(self):
         """開啟 5 語系互動式首次上手引導精靈（含官網 API 教學連結與一鍵示範任務）。"""
         try:
-            # 彈出當下即刻寫入完成旗標與本機標記檔：確保只在首次安裝主動顯示一次，之後重開電腦絕不再主動跳出
-            if hasattr(self, "settings_manager") and hasattr(self.settings_manager, "set_onboarding_completed"):
-                self.settings_manager.set_onboarding_completed(True)
             from ui.onboarding_wizard import OnboardingWizard
             dlg = OnboardingWizard(
                 self,
@@ -6299,6 +6465,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 on_open_api_settings=lambda: self.open_settings_dialog(1),
                 on_language_changed=lambda _code: self._retranslate_ui(),
             )
+            # 引導視窗真的建好、要出現了才記「已顯示」：之後重開電腦不再主動跳出。
+            # （以前在建立之前就先記，建立失敗的話引導就永遠不會出現。）
+            if hasattr(self, "settings_manager") and hasattr(self.settings_manager, "set_onboarding_completed"):
+                self.settings_manager.set_onboarding_completed(True)
             dlg.exec_()
             QTimer.singleShot(1500, self._schedule_app_auto_discovery)  # 引導中接好模型 → 開始學軟體
             prompt = getattr(dlg, "selected_demo_prompt", None)
@@ -8228,6 +8398,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.security_guard.emergency_stop_triggered = is_stopped
         if is_stopped:
             self._abort_running_work()
+            try:   # 背景學軟體不在對話回合裡，另外叫它收手（不暫停之後的自動學習）
+                from core.app_auto_mapper import request_learning_stop
+                request_learning_stop(pause_auto=False)
+            except Exception:
+                pass
             self.supervisor.stop_supervision("緊急停止開關觸發")
             self.btn_kill.setText("🔓 已緊急鎖定 (點擊解除)")
             self.btn_kill.setStyleSheet("background-color: #dc2626; color: white;")
@@ -8736,9 +8911,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_cpr_status = QPushButton("🩺 檢視系統急救紀錄與核心服務清單")
         btn_cpr_status.clicked.connect(self._view_os_cpr_status_ui)
 
+        btn_boot_guide = QPushButton("📖 開不了機怎麼救（教學）")
+        btn_boot_guide.setToolTip("一步一步教你進 Windows 修復畫面、用系統還原退回去。建議先用手機拍下來。")
+        btn_boot_guide.clicked.connect(self._open_boot_rescue_guide)
+
         cpr_btn_row.addWidget(btn_run_cpr)
         cpr_btn_row.addWidget(btn_cpr_status)
+        cpr_btn_row.addWidget(btn_boot_guide)
         cpr_lay.addLayout(cpr_btn_row)
+
+        # 開不了機時的救援工具：放進 Windows 修復畫面、或做成救援隨身碟
+        rescue_row = QHBoxLayout()
+        btn_rescue_winre = QPushButton("🛟 把 Syntra 救援放進 Windows 修復畫面")
+        btn_rescue_winre.setToolTip("開不了機時，Windows 修復畫面的「疑難排解」會多一個「Syntra 救援」。\n"
+                                    "會先備份原本的修復環境，任何一步失敗都會放回去。需要系統管理員權限。")
+        btn_rescue_winre.clicked.connect(self._install_winre_rescue_ui)
+        btn_rescue_usb = QPushButton("💾 製作救援隨身碟")
+        btn_rescue_usb.setToolTip("不碰電腦的修復分割區；連修復畫面都進不去時，插上隨身碟開機就能救。\n"
+                                  "會清除隨身碟上所有資料。需要系統管理員權限。")
+        btn_rescue_usb.clicked.connect(self._make_rescue_usb_ui)
+        rescue_row.addWidget(btn_rescue_winre)
+        rescue_row.addWidget(btn_rescue_usb)
+        cpr_lay.addLayout(rescue_row)
 
         self.txt_cpr_output = QTextEdit()
         self.txt_cpr_output.setReadOnly(True)
@@ -9143,12 +9337,62 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.btn_health_check.clicked.connect(self._run_health_check)
         lay.addWidget(self.btn_health_check)
 
+        # 一鍵修復：和備用「星樞安全中心」共用同一支修復程式（受保護位置；會跳 UAC）
+        self.btn_security_fix = QPushButton("🔧 一鍵檢查並修復")
+        self.btn_security_fix.setStyleSheet("background-color: #16a34a; color: white; font-weight: bold; padding: 8px 14px;")
+        self.btn_security_fix.setToolTip("防護服務、Windows 防毒與病毒碼、快速掃描、還原點、Windows 更新；會跳出 Windows 確認視窗")
+        self.btn_security_fix.clicked.connect(lambda: self._run_security_fix("Quick"))
+        lay.addWidget(self.btn_security_fix)
+
         self.txt_health_output = QTextEdit()
         self.txt_health_output.setReadOnly(True)
         self.txt_health_output.setMinimumHeight(160)
         self.txt_health_output.setPlaceholderText("健檢結果會顯示在這裡…")
         lay.addWidget(self.txt_health_output, stretch=1)
         return w
+
+    @staticmethod
+    def _security_fix_script():
+        """優先用受保護位置的修復程式（病毒改不了）；開發環境才用專案裡的。"""
+        pf = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Guardian", "guardian", "security-fix.ps1")
+        if os.path.isfile(pf):
+            return pf
+        dev = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guardian", "security-fix.ps1")
+        return dev if os.path.isfile(dev) else None
+
+    def _run_security_fix(self, mode="Quick"):
+        script = self._security_fix_script()
+        if not script:
+            QMessageBox.information(self, "一鍵修復", "沒有安裝資安防護服務，無法修復。")
+            return
+        import ctypes
+        params = (f'/c powershell -NoProfile -ExecutionPolicy Bypass -File "{script}" -Mode {mode} '
+                  f'& echo. & pause')
+        r = ctypes.windll.shell32.ShellExecuteW(None, "runas", "cmd.exe", params, None, 1)
+        if int(r) <= 32:
+            QMessageBox.information(self, "一鍵修復", "沒有同意 Windows 確認視窗，修復沒有執行。")
+
+    @staticmethod
+    def _guardian_status_section():
+        """讀防護服務寫的狀態檔（只讀）。回傳 (ok, 訊息, 問題數)。"""
+        import json as _json
+        path = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Guardian", "status", "status.json")
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                st = _json.load(f)
+        except (OSError, ValueError):
+            return False, "沒有在執行（按「一鍵檢查並修復」）", 1
+        age = time.time() - float(st.get("t") or 0)
+        if age > 90:
+            return False, f"已經 {int(age)} 秒沒有回報，可能卡住了", 1
+        bits = ["只觀察" if st.get("mode") == "observe" else "防護中"]
+        if st.get("isolated"):
+            bits.append("網路已切斷")
+        if int(st.get("level") or 0) >= 2:
+            bits.append("極端模式：" + "、".join(st.get("signals") or []))
+        bits.append("驗證器已綁定" if st.get("authenticator") else "驗證器未綁定")
+        bad = bool(st.get("isolated")) or int(st.get("level") or 0) >= 2
+        return (not bad), "，".join(bits), (1 if bad else 0)
 
     def _collect_health_report(self):
         """在背景執行緒中跑：只做唯讀檢查"""
@@ -9196,6 +9440,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             recs = sg.antivirus_scanner.list_quarantine() or []
             return True, f"目前隔離 {len(recs)} 個檔案", 0
 
+        section("防護服務", self._guardian_status_section)
         section("開機啟動項", startup)
         section("網路外連", network)
         section("勒索誘餌", canary)
@@ -9341,6 +9586,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             QMessageBox.warning(self, "提示", "請先點選要還原的隔離檔案！")
             return
         qid = self.table_quarantine.item(row, 0).text()
+        orig = self.table_quarantine.item(row, 1).text() if self.table_quarantine.item(row, 1) else ""
+        why = self.table_quarantine.item(row, 2).text() if self.table_quarantine.item(row, 2) else ""
+        if QMessageBox.question(
+                self, "確認這個檔案安全？",
+                f"這個檔案是因為「{why}」被隔離的。\n\n{orig}\n\n"
+                "放回去之後它就能再執行。只有您確定它是安全的（例如是自己的程式、被誤判）才放回去。\n確定要放回原位嗎？",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
         res = self.security_guard.antivirus_scanner.restore_quarantined_file(qid)
         if res.get("ok"):
             QMessageBox.information(self, "成功", f"檔案已成功解密還原至：\n{res.get('restored_path')}")
@@ -9539,9 +9792,26 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def _run_self_heal_ui(self):
         self.txt_tamper_output.setPlainText("正在進行全機受保護檔案完整性比對與自癒檢查...")
         res = self.security_guard.auto_self_heal_files()
-        details = "\n".join([f"• [{d.get('status')}] {d.get('detail')} ({d.get('path')})" for d in res.get("details", [])])
-        msg = f"✅ 完整性自癒檢查完成！共受保護 {res.get('total_files')} 個檔案，修復自癒 {res.get('healed_count')} 個異常檔案。\n\n{details}"
+        shown = [d for d in res.get("details", []) if d.get("status") != "INTACT"]
+        details = "\n".join([f"• {d.get('detail')}" for d in shown]) or "（全部沒有變動）"
+        msg = (f"✅ 檢查完成：受保護 {res.get('total_files')} 個檔案，"
+               f"被病毒加密而救回 {res.get('healed_count')} 個；您自己改過的一律保留不覆蓋。\n\n{details}")
         self.txt_tamper_output.setPlainText(msg)
+        need = res.get("needs_confirm") or []
+        if need:
+            from PyQt5.QtWidgets import QMessageBox
+            names = "\n".join(f"• {Path(d['path']).name}" for d in need[:15]) + ("\n…" if len(need) > 15 else "")
+            ans = QMessageBox.question(
+                self, "這些檔案要還原嗎？",
+                f"下面 {len(need)} 個檔案跟備份不一樣，但看不出是病毒還是您自己改的：\n\n{names}\n\n"
+                "要還原成保險庫的版本嗎？（還原前會先把現在這份另外存起來，事後還拿得回來）",
+                QMessageBox.Yes | QMessageBox.No, QMessageBox.No)
+            if ans == QMessageBox.Yes:
+                ig = self.security_guard.integrity_guard
+                done = [ig.verify_and_self_heal(d["path"], force=True) for d in need]
+                ok = sum(1 for r in done if r.get("status") in ("HEALED_DELETED", "HEALED_TAMPERED"))
+                self.txt_tamper_output.append(
+                    f"\n已依您的確認還原 {ok} 個檔案；還原前的版本存在 data\\integrity_vault\\_before_restore。")
 
     def _check_cfa_ui(self):
         status = self.security_guard.integrity_guard.get_cfa_status()
@@ -9731,18 +10001,135 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.txt_citadel_output.setPlainText(f"讀取反殺紀錄失敗: {e}")
 
     def _run_os_cpr_ui(self):
-        self.txt_cpr_output.setPlainText("🚑 正在對作業系統實施心肺復甦急救 (系統除顫、解除工作管理員/登錄檔限制、校準 Winlogon、重啟核心服務)...")
+        steps = (
+            "系統急救會修改這些系統設定，請確認再執行：\n\n"
+            "0. 先留後路：建立 Windows 系統還原點（系統保護沒開會先打開），並備份等一下會改的登錄設定\n"
+            "   （萬一修了反而更糟，可以用「系統還原」退回去）\n"
+            "1. 解除病毒加的限制（工作管理員、登錄編輯程式、命令提示字元被鎖）\n"
+            "2. 把登入時啟動的殼層校正回 explorer.exe／userinit.exe\n"
+            "3. 清除工作管理員、CMD 等程式被劫持的偵錯器設定\n"
+            "4. 被停用的核心服務（RPC、WMI、事件紀錄、DNS…）改回手動並啟動\n"
+            "5. hosts：只移除把微軟／防毒／Google 等網站導到假 IP 的行，原檔先備份\n"
+            "6. 開機設定：先備份，再把被病毒關掉的開機自動修復、Windows 修復環境重新打開\n"
+            "   （之後如果藍屏開不了機，Windows 會自動進修復畫面）\n\n"
+            "不會關掉任何程式；吃很多記憶體的程式只會列出來給你看。\n"
+            "部分步驟需要系統管理員權限，沒有權限的會自動略過。\n\n要開始嗎？"
+        )
+        if QMessageBox.question(self, "🚑 系統急救", steps,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            self.txt_cpr_output.setPlainText("已取消系統急救，沒有修改任何設定。")
+            return
+        self.txt_cpr_output.setPlainText("🚑 正在執行系統急救（解除限制、校準 Winlogon、恢復被停用的核心服務）...")
         rep = self.security_guard.os_cpr.execute_full_system_cpr(caller_reason="使用者手動啟動系統急救")
+        heavy = rep.get('resource_defibrillation', {}).get('heavy_processes_not_killed', [])
+        heavy_txt = "、".join(f"{h['name']}（{h['memory_mb']} MB）" for h in heavy[:5]) or "無"
+        net = rep.get("safety_net") or {}
         lines = [
             f"【作業系統急救 CPR 診斷與復原報告】",
             f"• 急救狀態：{rep.get('status')} (耗時: {rep.get('duration_ms')} ms)",
-            f"• 系統除顫：清理 {rep.get('resource_defibrillation', {}).get('swarm_processes_killed', 0)} 個佔用資源惡意進程",
+            f"• 還原點：{net.get('restore_point') or '未建立'}",
+            f"• 登錄設定備份：{len(net.get('registry_backups') or [])} 份，存在 {net.get('registry_backup_dir') or '（沒有備份）'}",
+            f"• 開機自動修復／Windows 修復環境：{'已重新打開' if rep.get('bcd_boot_healed') else '沒有變更（備份失敗或沒有權限）'}",
+            f"• 吃最多記憶體的程式（只列出、沒有關掉）：{heavy_txt}",
             f"• 限制政策解鎖：{', '.join(rep.get('policies_unlocked', [])) or '無殘留限制'}",
             f"• Winlogon 核心啟動鏈修復：{'成功校準為 explorer.exe' if rep.get('winlogon_repaired') else '略過'}",
             f"• IFEO 映像劫持清洗：{', '.join(rep.get('ifeo_hijacks_cleared', [])) or '無映像劫持'}",
             f"• 核心服務救活重啟：{len(rep.get('services_resuscitated', []))} 個關鍵服務已恢復常態"
         ]
         self.txt_cpr_output.setPlainText("\n".join(lines))
+
+    def _refresh_rescue_plan_bg(self):
+        def work():
+            try:
+                from core.rescue import prepare
+                if prepare.status()["app_ready"]:
+                    prepare.refresh_plan()
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True, name="SyntraRescuePlan").start()
+
+    def _start_rescue_job(self, fn, busy_text, on_done):
+        if getattr(self, "_rescue_job", None) is not None and self._rescue_job.isRunning():
+            self.txt_cpr_output.setPlainText("上一個救援工具的工作還在進行，請稍候。")
+            return
+        self.txt_cpr_output.setPlainText(busy_text)
+        self._rescue_job = _RescueJobThread(fn, self)
+        self._rescue_job.done.connect(on_done)
+        self._rescue_job.start()
+
+    def _install_winre_rescue_ui(self):
+        from PyQt5.QtWidgets import QMessageBox
+        msg = ("會把「Syntra 救援」放進 Windows 修復畫面的「疑難排解」選單：\n\n"
+               "1. 先準備救援工具（約 25 MB，放在 ProgramData\\Syntra\\Rescue，只有系統能修改）\n"
+               "2. 完整備份這台電腦原本的修復環境映像\n"
+               "3. 在修復環境映像裡加一個小啟動器（不到 20 KB）\n"
+               "4. 任何一步失敗，都會放回原本的映像並重新啟用修復環境\n\n"
+               "不會動到：修復分割區空間不夠、修復環境本來是關的、或電腦廠商已經放了自己的工具的電腦。\n"
+               "接下來 Windows 會詢問系統管理員權限。要開始嗎？")
+        if QMessageBox.question(self, "🛟 放進 Windows 修復畫面", msg,
+                                QMessageBox.Yes | QMessageBox.No, QMessageBox.No) != QMessageBox.Yes:
+            return
+        from core.rescue.cli import run_elevated
+
+        def done(res):
+            if res.get("ok"):
+                self.txt_cpr_output.setPlainText(
+                    "✅ 完成！開不了機時：修復畫面 → 疑難排解 → 「Syntra 救援」。\n"
+                    f"原本的修復環境備份在：{res.get('backup', '')}\n"
+                    "建議再做一支救援隨身碟，連修復畫面都進不去時也能救。")
+            else:
+                self.txt_cpr_output.setPlainText(
+                    f"沒有完成：{res.get('error', '未知原因')}\n"
+                    + ("修復環境已確認是開著的、維持原樣。" if res.get("restored_original", True) else
+                       "⚠ 修復環境可能沒有重新開好，請到「開不了機怎麼救」教學或用系統管理員執行 reagentc /enable。"))
+        self._start_rescue_job(lambda: run_elevated(["install-winre"]),
+                               "正在把 Syntra 救援放進 Windows 修復畫面（約 1～5 分鐘）…", done)
+
+    def _make_rescue_usb_ui(self):
+        from PyQt5.QtWidgets import QInputDialog, QMessageBox
+        from core.rescue import usb_maker
+        from core.rescue.cli import run_elevated
+        disks = usb_maker.list_usb_disks()
+        if not disks:
+            res = run_elevated(["list-usb"], timeout=120)
+            disks = res.get("disks") or []
+        if not disks:
+            QMessageBox.information(self, "💾 製作救援隨身碟", "沒有找到 USB 隨身碟。請插上一支（至少 2 GB），再按一次。")
+            return
+        labels = [f"{d['name']}（{d['size_gb']} GB，磁碟 {d['number']}）" for d in disks]
+        choice, ok = QInputDialog.getItem(self, "💾 製作救援隨身碟", "要用哪一支隨身碟？", labels, 0, False)
+        if not ok:
+            return
+        disk = disks[labels.index(choice)]
+        warn = (f"⚠ 會清除「{disk['name']}（{disk['size_gb']} GB）」上的所有資料，無法復原！\n\n"
+                "隨身碟裡會放：這台電腦的 Windows 修復環境、Syntra 救援工具、這台電腦的救援資料、開不了機教學。\n"
+                "開不了機時，插上它、開機時選「從 USB 開機」，就會直接進 Syntra 救援。\n\n"
+                "確定要清除並製作嗎？")
+        if QMessageBox.warning(self, "確認清除隨身碟", warn, QMessageBox.Yes | QMessageBox.No,
+                               QMessageBox.No) != QMessageBox.Yes:
+            return
+
+        def done(res):
+            if res.get("ok"):
+                self.txt_cpr_output.setPlainText(
+                    f"✅ 救援隨身碟做好了（{res.get('drive', '')}）。請貼上標籤收好。\n"
+                    "使用方式：插上隨身碟 → 開機時按 F12／F11／Esc（依電腦廠牌）選 USB 開機 → 自動打開 Syntra 救援。\n"
+                    "救援資料是今天的狀態；之後可以每隔幾個月重做一次。")
+            else:
+                self.txt_cpr_output.setPlainText(f"沒有完成：{res.get('error', '未知原因')}")
+        self._start_rescue_job(lambda: run_elevated(["make-usb", "--disk", str(disk["number"]), "--confirmed"]),
+                               "正在製作救援隨身碟（約 3～10 分鐘），請不要拔掉隨身碟…", done)
+
+    def _open_boot_rescue_guide(self):
+        """把「開不了機怎麼救」教學放一份到 文件\\Syntra，並用預設瀏覽器打開。"""
+        try:
+            from core.boot_rescue_guide import ensure_boot_rescue_guide
+            path = ensure_boot_rescue_guide()
+            os.startfile(str(path))
+            self.txt_cpr_output.setPlainText(
+                f"已打開教學：{path}\n建議用手機拍下來或印出來——電腦開不了機時就看不到這個畫面了。")
+        except Exception as e:
+            self.txt_cpr_output.setPlainText(f"打不開教學：{e}")
 
     def _view_os_cpr_status_ui(self):
         status = self.security_guard.os_cpr.get_cpr_status()
@@ -9763,7 +10150,21 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             cnt = self.security_guard.byovd_sentinel.get_status().get("monitored_loldrivers", 0)
             self.txt_byovd_output.setPlainText(f"✅ BYOVD 審查安全合格！已對照 {cnt} 款已知高危內核驅動簽名庫，未發現任何易受攻擊合法驅動植入。")
         else:
-            lines = [f"🚨 警告！發現 {len(threats)} 個高危 BYOVD 漏洞驅動，已自動鎖死拒絕加載："]
+            names = "\n".join(f"• {t.get('driver_name', t.get('service_name'))}" for t in threats)
+            ans = QMessageBox.question(
+                self, "發現有風險的驅動",
+                f"發現 {len(threats)} 個已知有漏洞的驅動：\n{names}\n\n"
+                "這些通常是正常軟體在用（例如 MSI Afterburner、主機板／筆電原廠工具、遊戲反作弊）。\n"
+                "封鎖後這些軟體或遊戲可能無法使用。要封鎖嗎？",
+                QMessageBox.Yes | QMessageBox.No,
+                QMessageBox.No,
+            )
+            blocked = ans == QMessageBox.Yes
+            if blocked:
+                rep = self.security_guard.byovd_sentinel.scan_and_block_byovd_drivers(block=True)
+                threats = rep.get("threats", []) or threats
+            head = "已封鎖拒絕加載" if blocked else "只回報、沒有封鎖"
+            lines = [f"🚨 發現 {len(threats)} 個高危 BYOVD 漏洞驅動（{head}）："]
             for t in threats:
                 lines.append(f"• 驅動名稱: {t.get('driver_name', t.get('service_name'))} (風險: {t.get('risk')})")
             self.txt_byovd_output.setPlainText("\n".join(lines))
@@ -10111,12 +10512,7 @@ def main():
         _log_boot("Step 8: tray mode (window hidden)")
     else:
         _log_boot("Step 8: show_and_activate")
-        window.show_and_activate()
-        try:
-            if hasattr(window, "settings_manager") and not window.settings_manager.is_onboarding_completed():
-                QTimer.singleShot(700, window.open_onboarding_wizard)
-        except Exception:
-            pass
+        window.show_and_activate()   # 第一次出現時會自己跳出新手引導（_maybe_show_onboarding）
     _log_boot("Step 9: app.exec_()")
 
     sys.exit(app.exec_())

@@ -71,11 +71,19 @@ def classify(payload: Dict[str, Any], caller_risk: str = "") -> Tuple[str, str]:
     """回傳 (風險等級, 中文原因)。"""
     tool = _action(payload)
     args = _args(payload)
+    if (payload or {}).get("system_tool"):
+        return CRITICAL, "使用會動到系統的程式（驅動控制台、系統管理工具等），每次都要使用者確認"
     if str(caller_risk or "").upper() in _CALLER_LEVEL:
         return CRITICAL, "涉及付款、交易或需要 PIN 的操作"
     labels = " ".join(str(args.get(k) or "") for k in _LABEL_KEYS)
     if labels.strip() and _SEND_RE.search(labels):
         return CRITICAL, "要按的是送出／刪除／付款這類按鈕"
+    if tool == "execute_os_cpr":
+        # 跟介面「系統急救」按鈕的確認視窗列出同樣的內容，讓使用者知道批准的是什麼
+        return CRITICAL, ("系統急救會修改系統設定：解除工作管理員／登錄編輯程式／命令提示字元限制、"
+                          "校正 Winlogon 殼層、清除 IFEO 偵錯器劫持、把被停用的核心服務改回手動並啟動、"
+                          "移除 hosts 裡把安全／更新網站導到假 IP 的行（先備份）、"
+                          "備份並修改開機設定（BCD 自動修復、Windows 修復環境）")
     if tool in _CRITICAL_TOOLS:
         return CRITICAL, "會對外發送、動到帳密／設定／安裝，或屬於主動防禦"
     if tool in _SHELL_TOOLS:

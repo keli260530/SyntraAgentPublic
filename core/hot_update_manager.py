@@ -51,6 +51,33 @@ def _sha256_bytes(data: bytes) -> str:
 _LINE_ENDING_TOLERANT = {".py", ".json", ".bat", ".ps1"}
 
 
+# 模組在 module.json 的 update.preserve_files / preserve_dirs 宣告的「使用者設定與執行期資料」
+# （例：guardian 的 config.json、logs/ 裡的抓到清單、隔離清冊）會隨使用一直改變，簽了也立刻失效
+# => 不列入簽章。只略過資料檔（.json）；這些位置若出現 .py/.dll/.exe 等程式，照樣當成側載攔下。
+# module.json 本身仍受簽章，竄改「可略過清單」也會被發現。
+_RUNTIME_DATA_EXTS = {".json"}
+
+
+def _runtime_data_rules(folder: Path):
+    try:
+        meta = json.loads((folder / "module.json").read_text(encoding="utf-8-sig"))
+        upd = meta.get("update") or {}
+        files = {str(f).replace("\\", "/").strip("/") for f in (upd.get("preserve_files") or []) if f}
+        dirs = {str(d).replace("\\", "/").strip("/") for d in (upd.get("preserve_dirs") or []) if d}
+        return files, dirs
+    except Exception:
+        return set(), set()
+
+
+def _is_runtime_data(rel: str, rules) -> bool:
+    files, dirs = rules
+    if Path(rel).suffix.lower() not in _RUNTIME_DATA_EXTS:
+        return False
+    if rel in files:
+        return True
+    return "/" in rel and rel.split("/", 1)[0] in dirs
+
+
 def _sha256_lf(path: Path) -> str:
     try:
         return _sha256_bytes(path.read_bytes().replace(b"\r\n", b"\n"))
@@ -222,6 +249,7 @@ class HotUpdateManager:
 
         files_hashes: Dict[str, str] = {}
         dll_list: List[str] = []
+        runtime_rules = _runtime_data_rules(folder)
         for root, dirs, files in os.walk(folder):
             dirs[:] = [d for d in dirs if d != "__pycache__" and not d.startswith(".")]
             for fname in sorted(files):
@@ -231,6 +259,8 @@ class HotUpdateManager:
                 ext = fpath.suffix.lower()
                 if ext in VERIFIED_EXTENSIONS:
                     rel = str(fpath.relative_to(folder)).replace("\\", "/")
+                    if _is_runtime_data(rel, runtime_rules):
+                        continue
                     files_hashes[rel] = _sha256_file(fpath)
                     if ext in (".dll", ".pyd", ".so"):
                         dll_list.append(rel)
@@ -327,6 +357,7 @@ class HotUpdateManager:
         # 2. 掃描實際磁碟檔案，檢查是否有任何竄改、遺失或惡意側載之未列管 .py / .dll / .pyd
         actual_files: Dict[str, str] = {}
         actual_paths: Dict[str, Path] = {}
+        runtime_rules = _runtime_data_rules(folder)
         for root, dirs, files in os.walk(folder):
             dirs[:] = [d for d in dirs if d != "__pycache__" and not d.startswith(".")]
             for fname in sorted(files):
@@ -336,10 +367,14 @@ class HotUpdateManager:
                 ext = fpath.suffix.lower()
                 if ext in VERIFIED_EXTENSIONS:
                     rel = str(fpath.relative_to(folder)).replace("\\", "/")
+                    if _is_runtime_data(rel, runtime_rules):
+                        continue
                     actual_files[rel] = _sha256_file(fpath)
                     actual_paths[rel] = fpath
 
         for rel, exp_hash in expected_hashes.items():
+            if _is_runtime_data(rel, runtime_rules):
+                continue   # 舊版簽章把使用者設定／執行期資料也列進去了：相容，不比對
             act_hash = actual_files.get(rel)
             if not act_hash:
                 return {"ok": False, "verified": False, "error": f"DLC 簽章驗證失敗：缺少列管檔案 `{rel}`"}

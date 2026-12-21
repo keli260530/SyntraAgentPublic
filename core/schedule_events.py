@@ -141,6 +141,12 @@ class _FileWatch:
         return out
 
     def poll(self) -> List[Dict[str, Any]]:
+        # 含子資料夾的監看最多每 10 秒掃一次（最多數千個檔案，每 2 秒全掃會一直磨硬碟）
+        if self.recursive:
+            now_m = time.monotonic()
+            if now_m < getattr(self, "_next_scan", 0.0):
+                return []
+            self._next_scan = now_m + 10.0
         cur = self._scan()
         if self.snap is None:
             self.snap = cur
@@ -299,29 +305,86 @@ class _DisplayWatch:
 _NOTIF_DB = Path(os.environ.get("LOCALAPPDATA", "")) / "Microsoft" / "Windows" / "Notifications" / "wpndatabase.db"
 
 
-def read_new_notifications(after_id: int) -> Tuple[int, List[Dict[str, Any]]]:
-    """讀 Windows 通知資料庫（複製一份到暫存再讀，不動原檔）。回傳 (最大 Id, 新通知清單)。"""
-    if not _NOTIF_DB.exists():
-        return after_id, []
-    tmp = tempfile.mkdtemp(prefix="syntra_wpn_")
+_NOTIF_LAST_SIG: Dict[str, Any] = {}
+
+
+NOTIF_FORCE_READ_SEC = 60.0   # 就算看起來沒變，最多 60 秒也真的查一次（最後一道保險）
+
+
+def _read_head(path: str, n: int) -> bytes:
     try:
-        for suf in ("", "-wal", "-shm"):
-            src = Path(str(_NOTIF_DB) + suf)
-            if src.exists():
-                shutil.copy2(src, Path(tmp) / ("w.db" + suf))
-        con = sqlite3.connect(str(Path(tmp) / "w.db"))
+        with open(path, "rb") as f:
+            return f.read(n)
+    except OSError:
+        return b""
+
+
+def _notif_signature(db: Path):
+    """判斷資料庫有沒有變：只讀幾十個位元組，不讀整個資料庫。
+    只看檔案大小／修改時間不夠——Windows 一直開著這個資料庫，修改時間不一定馬上更新；
+    WAL 檔做完檢查點後從頭覆寫，大小也不會變（壓力測試抓到漏掉通知）。
+    所以另外讀 SQLite 自己的變更計數：-shm 開頭的 WAL 索引標頭（每次寫入都會變），
+    以及資料庫標頭的變更計數（第 24～27 個位元組）。"""
+    sig = []
+    for suf in ("", "-wal"):
         try:
-            rows = con.execute(
-                "SELECT n.Id, h.PrimaryId, n.Payload, n.ArrivalTime FROM Notification n "
-                "LEFT JOIN NotificationHandler h ON h.RecordId = n.HandlerId "
-                "WHERE n.Type = 'toast' AND n.Id > ? ORDER BY n.Id", (int(after_id),)).fetchall()
-            max_id = con.execute("SELECT COALESCE(MAX(Id), 0) FROM Notification").fetchone()[0]
+            st = os.stat(str(db) + suf)
+            sig.append((st.st_size, st.st_mtime_ns))
+        except OSError:
+            sig.append(None)
+    sig.append(_read_head(str(db) + "-shm", 48))
+    head = _read_head(str(db), 100)
+    sig.append(head[24:28] + head[92:100])
+    return tuple(sig)
+
+
+def _query_notifications(con, after_id: int):
+    rows = con.execute(
+        "SELECT n.Id, h.PrimaryId, n.Payload, n.ArrivalTime FROM Notification n "
+        "LEFT JOIN NotificationHandler h ON h.RecordId = n.HandlerId "
+        "WHERE n.Type = 'toast' AND n.Id > ? ORDER BY n.Id", (int(after_id),)).fetchall()
+    max_id = con.execute("SELECT COALESCE(MAX(Id), 0) FROM Notification").fetchone()[0]
+    return rows, max_id
+
+
+def read_new_notifications(after_id: int, db: Optional[Path] = None) -> Tuple[int, List[Dict[str, Any]]]:
+    """讀 Windows 通知資料庫。回傳 (最大 Id, 新通知清單)。
+    以前每 10 秒把整個資料庫（常常好幾十 MB）複製到暫存再刪掉，一天可以寫進幾十 GB，很傷固態硬碟。
+    現在：資料庫大小／修改時間沒變就完全不讀；有變就「唯讀」直接讀原檔（不複製）；
+    只有唯讀開不了時才退回複製一份。"""
+    db = db or _NOTIF_DB
+    if not db.exists():
+        return after_id, []
+    key = f"{db}|{int(after_id)}"
+    sig = _notif_signature(db)
+    last = _NOTIF_LAST_SIG.get(key)
+    if last is not None and last[0] == sig and time.monotonic() - last[1] < NOTIF_FORCE_READ_SEC:
+        return after_id, []
+    try:
+        con = sqlite3.connect(db.as_uri() + "?mode=ro", uri=True, timeout=2)
+        try:
+            rows, max_id = _query_notifications(con, after_id)
         finally:
             con.close()
     except Exception:
-        return after_id, []
-    finally:
-        shutil.rmtree(tmp, ignore_errors=True)
+        tmp = tempfile.mkdtemp(prefix="syntra_wpn_")
+        try:
+            for suf in ("", "-wal", "-shm"):
+                src = Path(str(db) + suf)
+                if src.exists():
+                    shutil.copy2(src, Path(tmp) / ("w.db" + suf))
+            con = sqlite3.connect(str(Path(tmp) / "w.db"))
+            try:
+                rows, max_id = _query_notifications(con, after_id)
+            finally:
+                con.close()
+        except Exception:
+            return after_id, []
+        finally:
+            shutil.rmtree(tmp, ignore_errors=True)
+    if len(_NOTIF_LAST_SIG) > 64:
+        _NOTIF_LAST_SIG.clear()
+    _NOTIF_LAST_SIG[f"{db}|{int(max_id or 0)}"] = (sig, time.monotonic())
     out = []
     for nid, app, payload, _arr in rows:
         if isinstance(payload, bytes):
@@ -330,7 +393,9 @@ def read_new_notifications(after_id: int) -> Tuple[int, List[Dict[str, Any]]]:
         import html as _html
         texts = [_html.unescape(re.sub(r"<[^>]+>", "", t)).strip() for t in texts]
         out.append({"id": int(nid), "app": str(app or ""), "text": "\n".join(t for t in texts if t)[:1500]})
-    return int(max_id or after_id), out
+    # 查詢成功就回傳真正的最大 Id（資料庫是空的就是 0）：以前空資料庫會原樣回傳 10**12，
+    # 呼叫端當成「讀不到」一直等，等第一則通知進來才拿它當起點——第一則通知就這樣漏掉了。
+    return int(max_id or 0), out
 
 
 class _NotificationWatch:

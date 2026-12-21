@@ -19,7 +19,9 @@ import fnmatch
 import getpass
 import os
 import re
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 from typing import Iterator, List, Tuple
@@ -41,7 +43,7 @@ EXCLUDE_FILES = [
     "*.db", "*.sqlite", "*.sqlite3", "*.exe", "*.dll", "*.pyd", "*.enc", "*.skill",
     "@AutomationLog.txt", "test_anti_tamper.txt", "temp_malware_sample_*", "debug_screen.png", "smoke_test.py",
     "tmp_*", "temp_*", "scratch_*", "diag_*.ps1", "remove_killer_software.ps1", "test_*.ps1",
-    "Syntra_Setup.exe", "wrangler.jsonc", ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12",
+    ".git", "Syntra_Setup.exe", "wrangler.jsonc", ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12",
     "SKILL.md", "CLAUDE.md", "CLAUDE.local.md", "claude_desktop_config.json", "*claude*mod*",
     ".mcp.json", "mcp.json", "mcp_config.json", "mcp_servers.json",
     "credentials.json", "google_token.json", "api_providers.json", "settings.json", "long_term_memory.json",
@@ -158,19 +160,77 @@ def scan_secrets(root: Path, files: List[Path]) -> List[str]:
     return problems
 
 
-def build(out: Path, root: Path = ROOT) -> Tuple[int, int]:
+PORTABLE_EXE_SPECS: List[Tuple[str, str, str, Tuple[str, ...]]] = [
+    ("一鍵安裝_Syntra.exe", "installer/launcher/SyntraOneClickInstall.cs", "exe", ("System.dll",)),
+    ("解除安裝_Syntra.exe", "installer/launcher/SyntraUninstaller.cs", "winexe", (
+        "System.Windows.Forms.dll", "System.Drawing.dll", "Microsoft.CSharp.dll", "System.Management.dll",
+    )),
+    ("開啟_Syntra_星樞.exe", "installer/launcher/SyntraQuickLaunch.cs", "winexe", ("System.Windows.Forms.dll",)),
+    ("開啟_Syntra_無介面伺服器.exe", "installer/launcher/SyntraHeadlessLauncher.cs", "exe", ("System.dll",)),
+]
+
+
+def _system_root() -> Path:
+    sr = (os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "").strip()
+    if sr:
+        return Path(sr)
+    sd = (os.environ.get("SystemDrive") or Path(sys.executable).resolve().anchor.rstrip("\\/") or "C:").rstrip("\\/")
+    return Path(f"{sd}\\Windows")
+
+
+def _csc() -> Path:
+    win = _system_root()
+    for fw in ("Framework64", "Framework"):
+        p = win / "Microsoft.NET" / fw / "v4.0.30319" / "csc.exe"
+        if p.exists():
+            return p
+    raise FileNotFoundError("找不到 .NET Framework 4 的 csc.exe")
+
+
+def compile_portable_exes(root: Path, out_dir: Path) -> List[Path]:
+    """用 Windows 內建 csc.exe 編譯 4 支免安裝原生啟動器 .exe 到指定暫存目錄。"""
+    csc = _csc()
+    icon = root / "assets" / "syntra_icon.ico"
+    built: List[Path] = []
+    for exe_name, rel_src, target, refs in PORTABLE_EXE_SPECS:
+        src = root / rel_src
+        if not src.is_file():
+            raise FileNotFoundError(f"找不到啟動器原始碼：{rel_src}")
+        out_path = out_dir / exe_name
+        args = [str(csc), "/nologo", f"/target:{target}", "/optimize+", "/codepage:65001", f"/out:{out_path}"]
+        if icon.is_file():
+            args.append(f"/win32icon:{icon}")
+        for ref in refs:
+            args.append(f"/r:{ref}")
+        args.append(str(src))
+        res = subprocess.run(args, capture_output=True, text=True, encoding="utf-8", errors="replace")
+        if res.returncode != 0:
+            raise RuntimeError(f"編譯 {exe_name} 失敗：\n{res.stdout}\n{res.stderr}")
+        built.append(out_path)
+    return built
+
+
+def build(out: Path, root: Path = ROOT, include_exe: bool = True) -> Tuple[int, int]:
     files = list(iter_release_files(root))
     out.parent.mkdir(parents=True, exist_ok=True)
     total = 0
+    count = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
         for rel in files:
             z.write(root / rel, Path("Syntra") / rel)
             total += (root / rel).stat().st_size
+            count += 1
+        if include_exe and os.name == "nt":
+            with tempfile.TemporaryDirectory(prefix="syntra_portable_exe_") as td:
+                for exe_path in compile_portable_exes(root, Path(td)):
+                    z.write(exe_path, Path("Syntra") / exe_path.name)
+                    total += exe_path.stat().st_size
+                    count += 1
         # 空的 data/ 說明檔：首次啟動時程式會自動建立預設設定
         z.writestr("Syntra/data/README.txt",
                    "這個資料夾存放你個人的設定與登入資料（API Key、Google 登入、對話紀錄）。\n"
                    "請勿把這個資料夾分享給別人。\n")
-    return len(files), total
+    return count, total
 
 
 def main(argv=None) -> int:
@@ -181,6 +241,7 @@ def main(argv=None) -> int:
             pass
     ap = argparse.ArgumentParser(description="打包乾淨、不含個人資料的 Syntra 發佈檔")
     ap.add_argument("--check", action="store_true", help="只檢查，不產生 zip")
+    ap.add_argument("--no-exe", action="store_true", help="不編譯打入 4 支原生 .exe 啟動器")
     ap.add_argument("--out", default=None, help="輸出 zip 路徑")
     args = ap.parse_args(argv)
 
@@ -204,7 +265,7 @@ def main(argv=None) -> int:
         return 0
 
     out = Path(args.out) if args.out else ROOT / "dist" / f"Syntra-{datetime.date.today():%Y%m%d}.zip"
-    n, size = build(out)
+    n, size = build(out, include_exe=not args.no_exe)
     print(f"✅ 已產生 {out}（{n} 個檔案，原始大小 {size / 1_048_576:.1f} MB，壓縮後 {out.stat().st_size / 1_048_576:.1f} MB）")
     return 0
 

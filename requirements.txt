@@ -16,3 +16,5 @@ pynput>=1.7.6; sys_platform == 'win32'
 PyQt5>=5.15.0; sys_platform == 'win32'
 uiautomation>=2.0.18; sys_platform == 'win32'
 windows-capture>=2.0.0; sys_platform == 'win32'
+watchdog>=4.0.0  # 資安守護用事件通知看新檔（guardian/guardian.py）；沒裝就退回輪詢，較耗硬碟
+WMI>=1.5.1; sys_platform == 'win32'  # 資安守護用事件通知看新行程（guardian/guardian.py）

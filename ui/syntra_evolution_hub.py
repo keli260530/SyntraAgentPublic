@@ -869,11 +869,14 @@ def install_security_engine_upgrades() -> None:
                     if f.name.startswith("~$") or f.stat().st_size > 25 * 1024 * 1024:
                         skipped += 1
                         continue
-                    res = self.backup_and_register_baseline(str(f))
-                    if res.get("ok"):
+                    res = self.backup_and_register_baseline(str(f), save=False)
+                    if res.get("ok") and not res.get("unchanged"):
                         backed_up.append(str(f))
+                    elif not res.get("ok"):
+                        skipped += 1
                 except Exception:
                     skipped += 1
+        self._save_baseline_db()     # 整批做完只存一次（以前每個檔案都重寫一次整個資料庫）
 
         return {
             "ok": True,
@@ -2620,13 +2623,41 @@ def _upgrade_security_center_ui(main_win: Any) -> None:
 
             def _run_doc_snapshot_bg(dirs=None, report: bool = False):
                 def _work():
+                    bg = False
+                    try:
+                        # Windows 背景模式：CPU、硬碟 I/O 優先權降到最低，不跟使用者搶
+                        import ctypes as _ct
+                        k32 = _ct.windll.kernel32
+                        k32.GetCurrentThread.restype = _ct.c_void_p
+                        bg = bool(k32.SetThreadPriority(_ct.c_void_p(k32.GetCurrentThread()), 0x00010000))
+                    except Exception:
+                        pass
                     try:
                         res = main_win.security_guard.integrity_guard.protect_important_documents_snapshot(dirs)
                     except Exception as e:  # noqa: BLE001
                         res = {"ok": False, "error": str(e)}
+                    finally:
+                        if bg:
+                            try:
+                                k32.SetThreadPriority(_ct.c_void_p(k32.GetCurrentThread()), 0x00020000)
+                            except Exception:
+                                pass
                     if report:
                         doc_bridge.done.emit(res)
                 threading.Thread(target=_work, name="DocSnapshot", daemon=True).start()
+
+            def _auto_doc_snapshot_daily():
+                """開啟時的自動快照一天最多一次（以前每次開 Syntra 都整批重讀文件）。按鈕手動照樣隨時可跑。"""
+                try:
+                    from core.runtime_paths import writable_data_dir
+                    stamp = writable_data_dir() / "doc_snapshot_last.txt"
+                    last = float(stamp.read_text(encoding="utf-8").strip() or 0) if stamp.exists() else 0.0
+                    if time.time() - last < 24 * 3600:
+                        return
+                    stamp.write_text(str(time.time()), encoding="utf-8")
+                except Exception:
+                    pass
+                _run_doc_snapshot_bg()
 
             def _on_protect_docs():
                 target = main_win.txt_tamper_path.text().strip()
@@ -2654,7 +2685,7 @@ def _upgrade_security_center_ui(main_win: Any) -> None:
             btn_doc_vault.clicked.connect(_on_protect_docs)
             doc_bridge.done.connect(_on_doc_snapshot_done)
 
-            QTimer.singleShot(2500, lambda: _run_doc_snapshot_bg())
+            QTimer.singleShot(2500, _auto_doc_snapshot_daily)
 
 
 # ==============================================================================

@@ -22,7 +22,8 @@ class ApiKeyDetector:
     PATTERNS: List[Tuple[str, str, str, str, List[str]]] = [
         # (識別碼, 公司名稱, 協定, Base URL, 推薦模型 — 首項皆為高可用常駐對話模型)
         (
-            r"^AIza[A-Za-z0-9_-]{30,60}$",
+            # 舊格式 AIza...；Google 新版金鑰是 AQ. 開頭（例：AQ.Ab8R...）
+            r"^(?:AIza[A-Za-z0-9_-]{30,60}|AQ\.[A-Za-z0-9_-]{30,160})$",
             "Google Gemini",
             "openai",
             "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -77,13 +78,7 @@ class ApiKeyDetector:
             "https://api.cerebras.ai/v1",
             ["llama-3.3-70b", "llama3.1-8b"],
         ),
-        (
-            r"^sk-[a-f0-9]{32}$",
-            "DeepSeek",
-            "openai",
-            "https://api.deepseek.com/v1",
-            ["deepseek-chat", "deepseek-reasoner"],
-        ),
+        # sk-＋32 位十六進位：DeepSeek 和 通義千問 共用這種形狀，改由 provider_catalog 列候選讓使用者選
     ]
 
     def __init__(self):
@@ -107,6 +102,14 @@ class ApiKeyDetector:
         base_url = "https://api.openai.com/v1"
         models = ["gpt-4o-mini", "gpt-4o"]
         ambiguous_sk = False
+        candidates: List[Dict[str, Any]] = []
+
+        from core import provider_catalog as _pc
+
+        def _use(p) -> None:
+            nonlocal matched_company, protocol, base_url, models
+            matched_company, protocol, base_url = p.company, p.protocol, p.base_url
+            models = list(p.suggested)
 
         # 優先正則精準比對
         for pat, comp_name, proto, url, m_list in self.PATTERNS:
@@ -117,6 +120,12 @@ class ApiKeyDetector:
                 models = list(m_list)
                 break
         else:
+            # 1. 專屬前綴／專屬格式（mstrl_、tgp_v1_、智譜 GLM…）
+            # 2. 使用者在「名稱」打的服務商名稱（千問、Kimi、Cohere…）
+            hit = _pc.by_prefix(key) or _pc.by_name(manual_override_name or "")
+            if hit is not None:
+                _use(hit)
+        if matched_company == "自訂 API":
             # 沒有內建規則時，先查這台電腦「學過」的前綴（測試成功後自動記住，見 core/endpoint_discovery.py）
             learned = None
             try:
@@ -129,53 +138,13 @@ class ApiKeyDetector:
                 protocol = learned["protocol"]
                 base_url = learned["base_url"]
                 models = []
-            # 次級啟發式前綴比對（嚴格按前綴特異度排序）
-            elif key.startswith("AIza"):
-                matched_company = "Google Gemini"
-                protocol = "openai"
-                base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
-                models = ["gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"]
-            elif key.startswith("sk-or-"):
-                matched_company = "OpenRouter"
-                protocol = "openai"
-                base_url = "https://openrouter.ai/api/v1"
-                models = ["openai/gpt-4o-mini", "google/gemini-2.5-flash", "anthropic/claude-3.5-haiku"]
-            elif key.startswith("sk-ant"):
-                matched_company = "Anthropic Claude"
-                protocol = "anthropic"
-                base_url = "https://api.anthropic.com/v1"
-                models = ["claude-sonnet-4-20250514", "claude-3-7-sonnet-latest", "claude-3-5-haiku-latest"]
-            elif key.startswith(("sk-proj-", "sk-svcacct-")):
-                matched_company = "OpenAI 官方"
-                protocol = "openai"
-                base_url = "https://api.openai.com/v1"
-                models = ["gpt-4o-mini", "gpt-4o", "gpt-4.1-mini"]
-            elif key.startswith("gsk_"):
-                matched_company = "Groq 高速推理"
-                protocol = "openai"
-                base_url = "https://api.groq.com/openai/v1"
-                models = ["llama-3.3-70b-versatile", "llama-3.1-8b-instant"]
-            elif key.startswith("nvapi-"):
-                matched_company = "NVIDIA NIM"
-                protocol = "openai"
-                base_url = "https://integrate.api.nvidia.com/v1"
-                models = ["meta/llama-3.3-70b-instruct", "deepseek-ai/deepseek-r1"]
-            elif key.startswith("xai-"):
-                matched_company = "xAI Grok"
-                protocol = "openai"
-                base_url = "https://api.x.ai/v1"
-                models = ["grok-3-mini", "grok-3"]
-            elif key.startswith("csk-"):
-                matched_company = "Cerebras"
-                protocol = "openai"
-                base_url = "https://api.cerebras.ai/v1"
-                models = ["llama-3.3-70b", "llama3.1-8b"]
-            elif key.startswith("sk-") and len(key) >= 20:
-                matched_company = "OpenAI"
-                protocol = "openai"
-                base_url = "https://api.openai.com/v1"
-                models = ["gpt-4o-mini", "gpt-4o"]
-                ambiguous_sk = True
+            else:
+                # 只認得形狀、好幾家共用（例如 sk-＋32 位十六進位＝DeepSeek 或 通義千問）：
+                # 列出候選讓使用者點選，絕不自己把 Key 一家一家送去試、也不預設送去 OpenAI。
+                for p in _pc.candidates_by_shape(key):
+                    candidates.append({"id": p.pid, "company": p.company, "base_url": p.base_url,
+                                       "protocol": p.protocol, "suggested_models": list(p.suggested)})
+                ambiguous_sk = key.startswith("sk-") and bool(candidates)
 
         # 計算編號：例如目前已有 1 個 Gemini，這組自動命名為『Google Gemini (金鑰 #2)』
         existing_same_company_count = 0
@@ -197,4 +166,5 @@ class ApiKeyDetector:
             "base_url": base_url,
             "suggested_models": models,
             "ambiguous_sk": ambiguous_sk,
+            "candidates": candidates,   # 認不準時可能的服務商（讓使用者選，不自動送 Key）
         }

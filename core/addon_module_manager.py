@@ -349,6 +349,14 @@ class AddonModuleManager:
             self._load_plugin_for_module(mod)
 
         self.refresh_agent_tool_registry()
+        guardian_service: Dict[str, Any] = {}
+        if module_id in ("guardian", "guardian-antimalware"):
+            # 開關要真的作用在 Guardian 常駐服務上（安裝／啟動／停止，會跳 UAC）
+            try:
+                from core.guardian_service_control import apply as _apply_guardian_service
+                guardian_service = _apply_guardian_service(bool(enabled))
+            except Exception as e:
+                guardian_service = {"action": "error", "error": str(e)}
         rec_mcps: List[str] = []
         if enabled:
             rec_mcps = [str(m) for m in (mod.get("recommended_mcps") or []) if m]
@@ -360,7 +368,10 @@ class AddonModuleManager:
                         mcp_mgr.ensure_recommended_mcp(mid, enable=False)
                 except Exception:
                     pass
-        return {"ok": True, "id": module_id, "enabled": bool(enabled), "recommended_mcps": rec_mcps}
+        out = {"ok": True, "id": module_id, "enabled": bool(enabled), "recommended_mcps": rec_mcps}
+        if guardian_service:
+            out["guardian_service"] = guardian_service
+        return out
 
     def install_external_module_folder(self, source_dir: str) -> Dict[str, Any]:
         """
@@ -546,9 +557,25 @@ class AddonModuleManager:
             if name in names and hasattr(plugin, "run_tool"):
                 if not self.is_subfeature_enabled(mod_id, name, default=True):
                     return None
-                res = plugin.run_tool(name, args, brain=brain)
+                try:
+                    res = plugin.run_tool(name, args or {}, brain=brain)
+                except Exception as e:
+                    # 選配模組的錯誤只回報給 AI，不能讓整輪對話或主程式崩潰
+                    return json.dumps(
+                        {"ok": False, "module": mod_id, "error": f"{type(e).__name__}: {e}"},
+                        ensure_ascii=False,
+                    )
                 return str(res)
         return None
+
+    def get_enabled_tool_labels(self) -> Dict[str, str]:
+        """收集已啟用模組在 plugin 裡宣告的 TOOL_LABELS（工具的中文動作說明），新工具不用改主程式。"""
+        labels: Dict[str, str] = {}
+        for _mod_id, plugin in self.get_active_plugins():
+            raw = getattr(plugin, "TOOL_LABELS", None)
+            if isinstance(raw, dict):
+                labels.update({str(k): str(v) for k, v in raw.items() if k and v})
+        return labels
 
     def refresh_agent_tool_registry(self) -> None:
         """
@@ -655,6 +682,8 @@ class AddonModuleManager:
                     "health_log_record": "記錄飲水或健康習慣打卡",
                     "health_today_summary": "查看今日健康與飲水進度",
                 })
+                # 模組自己宣告的標籤優先（新增工具不必再改這裡）
+                TOOL_ACTIONS.update(self.get_enabled_tool_labels())
             except Exception:
                 pass
         except Exception:

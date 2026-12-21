@@ -143,6 +143,7 @@ class SecurityGuard:
         (re.compile(r"\bsk-(?:proj-|ant-|or-v1-)?[a-zA-Z0-9_-]{15,}\b"), "[🔒 REDACTED_API_KEY]"),
         # Google Gemini API Keys & OAuth Client Secrets
         (re.compile(r"\bAIzaSy[a-zA-Z0-9_-]{20,}\b"), "[🔒 REDACTED_GEMINI_KEY]"),
+        (re.compile(r"\bAQ\.[a-zA-Z0-9_-]{30,}"), "[🔒 REDACTED_GEMINI_KEY]"),   # Google 新版金鑰
         (re.compile(r"\bGOCSPX-[a-zA-Z0-9_-]{15,}\b"), "[🔒 REDACTED_OAUTH_SECRET]"),
         # NVIDIA NIM / Groq / xAI / HuggingFace API Keys
         (re.compile(r"\bnvapi-[a-zA-Z0-9_-]{15,}\b"), "[🔒 REDACTED_NVIDIA_KEY]"),
@@ -187,6 +188,7 @@ class SecurityGuard:
             ("memory_sentinel", ("stop_sentinel", "stop")),
             ("symbiotic_guardian", ("stop_symbiotic_mesh", "stop")),
             ("self_defense", ("stop_self_defense", "unlock_all_self_files")),
+            ("integrity_guard", ("stop_ransom_watch",)),
             ("integrity_guard", ("unlock_all_kernel_locks",)),
             ("self_healing", ("stop_healing_sentinel",)),
         ):
@@ -302,6 +304,8 @@ class SecurityGuard:
 
         (FileIntegrityGuard,) = _opt_import("core.file_integrity_guard", "FileIntegrityGuard")
         self.integrity_guard = FileIntegrityGuard(self.settings_manager, self) if FileIntegrityGuard is not None else _null
+        if FileIntegrityGuard is not None and hasattr(self.integrity_guard, "start_ransom_watch"):
+            self.integrity_guard.start_ransom_watch()   # 被勒索病毒加密的文件自動救回（只看大小／時間，很輕）
 
         (KernelDriverBridge,) = _opt_import("core.kernel_driver_bridge", "KernelDriverBridge")
         self.kernel_bridge = KernelDriverBridge(self.settings_manager) if KernelDriverBridge is not None else _null
@@ -607,8 +611,16 @@ class SecurityGuard:
         # 6. 信任度評級
         host_lower = parsed.hostname.lower()
         is_official = any(host_lower == off_domain or host_lower.endswith("." + off_domain) for off_domain in self.OFFICIAL_PROVIDER_DOMAINS)
-        domain_trust = "OFFICIAL" if is_official else "THIRD_PARTY_RELAY"
         trust_label = self.OFFICIAL_PROVIDER_DOMAINS.get(host_lower, "第三方自建或中轉端點")
+        if not is_official:   # 內建服務商目錄的官方端點（Kimi、千問、Cerebras、智譜、豆包…）
+            try:
+                from core import provider_catalog as _pc
+                cat = _pc.by_url(base_url)
+                if cat is not None and host_lower in _pc.official_hosts():
+                    is_official, trust_label = True, f"{cat.company} 官方"
+            except Exception:
+                pass
+        domain_trust = "OFFICIAL" if is_official else "THIRD_PARTY_RELAY"
 
         # 仿冒識別
         suspicious_impersonation = False

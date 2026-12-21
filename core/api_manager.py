@@ -340,6 +340,10 @@ class ApiManager:
 
     def get_models_catalog(self) -> List[Dict[str, Any]]:
         catalog = []
+        try:
+            from core import model_meta as _mm
+        except Exception:
+            _mm = None
         for p in self.providers:
             if not p.get("enabled", True):
                 continue
@@ -358,6 +362,8 @@ class ApiManager:
                     "has_key": has_key,
                     "base_url": p.get("base_url", ""),
                     "protocol": p.get("protocol", "openai"),
+                    # 抓模型清單時各家官方給的資訊（看圖／工具／思考／上下文…）；沒有就是 None
+                    "meta": _mm.lookup(m_str, p.get("base_url", "")) if _mm else None,
                 })
         return catalog
 
@@ -548,7 +554,7 @@ class ApiManager:
             return {"ok": False, "error": "尚未輸入 API Key！", "models": []}
 
         # 針對 Google Gemini (專有原生 REST + OpenAI 雙通道自動容錯)
-        is_gemini = "googleapis.com" in url_base or key.startswith("AIzaSy")
+        is_gemini = "googleapis.com" in url_base or key.startswith(("AIzaSy", "AQ."))
         if is_gemini:
             gemini_models = await self._fetch_gemini_models_dual_channel(key, url_base)
             if gemini_models.get("ok"):
@@ -558,69 +564,110 @@ class ApiManager:
         if not url_base:
             return {"ok": False, "error": "Base URL 端點不能為空！", "models": []}
 
-        try:
-            if url_base.endswith("/chat/completions"):
-                url_base = url_base[:-len("/chat/completions")]
-            elif url_base.endswith("/messages"):
-                url_base = url_base[:-len("/messages")]
+        if url_base.endswith("/chat/completions"):
+            url_base = url_base[:-len("/chat/completions")]
+        elif url_base.endswith("/messages"):
+            url_base = url_base[:-len("/messages")]
 
+        res = await self._fetch_models_from(url_base, key, proto)
+        if res.get("ok") or not res.get("auth_failed"):
+            return res
+        # Key 只能用在申請的區域（Kimi 國際版／中國版、千問 新加坡／北京／美國）：
+        # 只在「同一家公司」的其他區域端點之間換，不會送給別家。
+        try:
+            from core import provider_catalog as _pc
+            alternates = _pc.region_alternates(url_base)
+        except Exception:
+            alternates = []
+        for alt in alternates:
+            alt_res = await self._fetch_models_from(alt.rstrip("/"), key, proto)
+            if alt_res.get("ok"):
+                alt_res["base_url"] = alt.rstrip("/")
+                alt_res["message"] = (alt_res.get("message") or "") + f"（這組 Key 屬於 {alt} 區域）"
+                return alt_res
+        return res
+
+    async def _fetch_models_from(self, url_base: str, key: str, proto: str) -> Dict[str, Any]:
+        """向單一端點抓模型清單（含分頁與官方模型資訊）。"""
+        try:
+            url = f"{url_base}/models" if not url_base.endswith("/models") else url_base
+            params: Dict[str, Any] = {}
             if proto == "anthropic":
-                url = f"{url_base}/models" if not url_base.endswith("/models") else url_base
                 headers = {
                     "x-api-key": key,
                     "anthropic-version": "2023-06-01",
                 }
+                params = {"limit": 1000}   # Anthropic 預設一頁只給 20 個
             else:
-                url = f"{url_base}/models" if not url_base.endswith("/models") else url_base
                 headers = {
                     "Authorization": f"Bearer {key}",
                 }
 
+            from core import model_meta as _mm
+            try:
+                from core import provider_catalog as _pc
+                extra_list_urls = _pc.models_urls(url_base)
+            except Exception:
+                extra_list_urls = []
             async with httpx.AsyncClient(timeout=12.0) as client:
-                resp = await client.get(url, headers=headers)
-                # 若 404 且 url_base 缺少 /v1，嘗試補上 /v1
-                if resp.status_code == 404 and not url_base.endswith("/v1") and proto != "anthropic":
-                    fallback_url = f"{url_base}/v1/models"
-                    resp = await client.get(fallback_url, headers=headers)
+                resp = await client.get(url, headers=headers, params=params or None)
+                if resp.status_code in (404, 405) and proto != "anthropic":
+                    # 模型清單不在 base_url 底下：補 /v1、同一主機根目錄的 /v1/models、
+                    # 以及服務商目錄登記的「同一家公司」清單網址（Cohere 相容端點的清單在 api.cohere.com/v1/models）。
+                    # 不會送去其他公司的網域。
+                    _pu = urllib.parse.urlparse(url_base)
+                    origin = f"{_pu.scheme}://{_pu.netloc}"
+                    tried = {url}
+                    generic = ([f"{url_base}/v1/models"] if not url_base.endswith("/v1") else []) + [f"{origin}/v1/models"]
+                    for fallback_url in generic + list(extra_list_urls):
+                        if fallback_url in tried:
+                            continue
+                        tried.add(fallback_url)
+                        r_fb = await client.get(fallback_url, headers=headers)
+                        if r_fb.status_code < 300 or r_fb.status_code in (401, 403):
+                            resp, url = r_fb, fallback_url
+                            break
 
                 if resp.status_code >= 300:
                     return {
                         "ok": False,
                         "error": f"HTTP {resp.status_code}: {resp.text[:200]}",
                         "models": [],
+                        "auth_failed": self._is_auth_invalid_response(resp.status_code, resp.text[:500]),
                     }
                 data = resp.json()
-                models: List[str] = []
-                if isinstance(data, dict):
-                    if "data" in data and isinstance(data["data"], list):
-                        for item in data["data"]:
-                            if isinstance(item, dict) and "id" in item:
-                                models.append(str(item["id"]))
-                            elif isinstance(item, str):
-                                models.append(item)
-                    elif "models" in data and isinstance(data["models"], list):
-                        for item in data["models"]:
-                            if isinstance(item, dict):
-                                mid = item.get("id") or item.get("name")
-                                if mid:
-                                    if str(mid).startswith("models/"):
-                                        mid = str(mid)[7:]
-                                    models.append(str(mid))
-                            elif isinstance(item, str):
-                                models.append(item)
-                elif isinstance(data, list):
-                    for item in data:
-                        if isinstance(item, dict) and "id" in item:
-                            models.append(str(item["id"]))
-                        elif isinstance(item, str):
-                            models.append(item)
+                parsed = _mm.parse_models_payload(data)
+                # 分頁：Anthropic has_more/last_id、Cohere next_page_token、其他 nextPageToken；最多再抓 5 頁
+                for _ in range(5):
+                    if not isinstance(data, dict):
+                        break
+                    if proto == "anthropic" and data.get("has_more") and data.get("last_id"):
+                        more_params: Dict[str, Any] = {"limit": 1000, "after_id": data["last_id"]}
+                    elif data.get("next_page_token"):
+                        more_params = {"page_token": data["next_page_token"]}
+                    elif data.get("nextPageToken"):
+                        more_params = {"pageToken": data["nextPageToken"]}
+                    else:
+                        break
+                    r_more = await client.get(url, headers=headers, params=more_params)
+                    if r_more.status_code >= 300:
+                        break
+                    data = r_more.json()
+                    parsed += _mm.parse_models_payload(data)
 
+                metas = {mid: meta for mid, meta in parsed if meta}
+                # 官方明說不是對話模型（嵌入、生圖、語音…）就不列；沒說的照舊用名稱判斷
+                models = [mid for mid, meta in parsed if meta.get("chat") is not False]
                 models = self._sort_and_filter_models(models)
+                if metas:
+                    _mm.record(url_base, metas)
                 return {
                     "ok": True,
                     "models": models,
                     "count": len(models),
-                    "message": f"成功獲取 {len(models)} 個可用模型",
+                    "meta": metas,
+                    "message": f"成功獲取 {len(models)} 個可用模型"
+                               + (f"（{len(metas)} 個附官方能力資訊）" if metas else ""),
                 }
         except Exception as e:
             return {"ok": False, "error": f"抓取模型清單失敗：{e}", "models": []}
@@ -632,49 +679,62 @@ class ApiManager:
         2. 容錯降級嘗試 Google 官方原生端點 (/v1beta/models?key=...)
         3. 自動過濾出具備文字/對話生成能力 (generateContent) 的可用模型
         """
+        from core import model_meta as _mm
+        gemini_base = "https://generativelanguage.googleapis.com/v1beta"
         async with httpx.AsyncClient(timeout=10.0) as client:
-            # 通道 1: OpenAI 相容端點（Google 回傳 id 常帶 'models/' 前綴，統一剝除以相容 /chat/completions）
-            openai_url = "https://generativelanguage.googleapis.com/v1beta/openai/models"
+            # 原生端點附有完整資訊（顯示名稱、上下文長度、是否支援思考、能不能對話），
+            # 兩個通道都會先拿它的資訊；分頁最多 5 頁。
+            native_metas: Dict[str, Dict[str, Any]] = {}
+            native_models: List[str] = []
+            native_error = ""
             try:
-                r1 = await client.get(openai_url, headers={"Authorization": f"Bearer {api_key}"})
+                page_token = ""
+                for _ in range(5):
+                    params: Dict[str, Any] = {"pageSize": 1000}   # 金鑰只放 header，不放網址
+                    if page_token:
+                        params["pageToken"] = page_token
+                    r2 = await client.get(f"{gemini_base}/models", params=params,
+                                          headers={"x-goog-api-key": api_key})
+                    if r2.status_code != 200:
+                        if r2.status_code >= 400:
+                            native_error = f"Google 端點回應 HTTP {r2.status_code}: {r2.text[:200]}"
+                        break
+                    data = r2.json()
+                    for mid, meta in _mm.parse_models_payload(data):
+                        if meta:
+                            native_metas[mid] = meta
+                        # 僅保留支援生成對話/文字內容且非純語音/影像/實驗代號的模型
+                        if meta.get("chat") is not False and is_chat_capable_model_name(mid):
+                            native_models.append(mid)
+                    page_token = (data.get("nextPageToken") or "") if isinstance(data, dict) else ""
+                    if not page_token:
+                        break
+            except Exception as e:
+                native_error = f"Google Gemini 端點連線失敗: {e}"
+            if native_metas:
+                _mm.record(base_url or gemini_base, native_metas)
+
+            # 通道 1: OpenAI 相容端點（Google 回傳 id 常帶 'models/' 前綴，統一剝除以相容 /chat/completions）
+            try:
+                r1 = await client.get(f"{gemini_base}/openai/models", headers={"Authorization": f"Bearer {api_key}"})
                 if r1.status_code == 200:
-                    data = r1.json()
-                    raw_ids = [
-                        (m["id"][7:] if str(m["id"]).startswith("models/") else str(m["id"]))
-                        for m in data.get("data", [])
-                        if isinstance(m, dict) and "id" in m
-                    ]
-                    models = [mid for mid in raw_ids if is_chat_capable_model_name(mid)]
+                    raw_ids = [mid for mid, _ in _mm.parse_models_payload(r1.json())]
+                    models = [mid for mid in raw_ids if is_chat_capable_model_name(mid)
+                              and (native_metas.get(mid) or {}).get("chat") is not False]
                     if models:
                         sorted_models = self._sort_and_filter_models(models)
-                        return {"ok": True, "models": sorted_models, "count": len(sorted_models), "source": "gemini_openai"}
+                        return {"ok": True, "models": sorted_models, "count": len(sorted_models),
+                                "meta": native_metas, "source": "gemini_openai"}
             except Exception:
                 pass
 
-            # 通道 2: Google 官方原生端點 (支援 query param 或 header)
-            native_url = f"https://generativelanguage.googleapis.com/v1beta/models?key={api_key}"
-            try:
-                r2 = await client.get(native_url, headers={"x-goog-api-key": api_key})
-                if r2.status_code == 200:
-                    data = r2.json()
-                    models = []
-                    for item in data.get("models", []):
-                        if not isinstance(item, dict):
-                            continue
-                        name = item.get("name", "")
-                        if name.startswith("models/"):
-                            name = name[7:]
-                        methods = item.get("supportedGenerationMethods", [])
-                        # 僅保留支援生成對話/文字內容且非純語音/影像/實驗代號的模型
-                        if ("generateContent" in methods or not methods) and is_chat_capable_model_name(name):
-                            models.append(name)
-                    if models:
-                        sorted_models = self._sort_and_filter_models(models)
-                        return {"ok": True, "models": sorted_models, "count": len(sorted_models), "source": "gemini_native"}
-                elif r2.status_code >= 400:
-                    return {"ok": False, "error": f"Google 端點回應 HTTP {r2.status_code}: {r2.text[:200]}", "models": []}
-            except Exception as e:
-                return {"ok": False, "error": f"Google Gemini 端點連線失敗: {e}", "models": []}
+            # 通道 2: Google 官方原生端點
+            if native_models:
+                sorted_models = self._sort_and_filter_models(native_models)
+                return {"ok": True, "models": sorted_models, "count": len(sorted_models),
+                        "meta": native_metas, "source": "gemini_native"}
+            if native_error:
+                return {"ok": False, "error": native_error, "models": []}
 
         return {"ok": False, "error": "無法從 Google Gemini 端點取得模型清單 (請檢查 API Key 是否正確或網路是否通暢)", "models": []}
 
@@ -787,6 +847,8 @@ class ApiManager:
                 "authentication_error",
                 "invalid x-api-key",
                 "unauthorized",
+                "invalidapikey",
+                "invalid api key",
             )
         ):
             return True
@@ -867,6 +929,8 @@ class ApiManager:
             if m_res.get("ok") and m_res.get("models"):
                 models_verified_ok = True
                 fetched_chat_models = [m for m in m_res["models"] if is_chat_capable_model_name(m)]
+                if m_res.get("base_url"):   # 同一家公司的另一個區域端點才對（Kimi .cn／千問 北京…）
+                    url_base = m_res["base_url"].rstrip("/")
             else:
                 err_txt = str(m_res.get("error") or "")
                 auth_failed = "401" in err_txt or "invalid" in err_txt.lower() or "unauthorized" in err_txt.lower()
@@ -909,7 +973,7 @@ class ApiManager:
         _push_cand(test_model)
 
         # 緊接在首選模型之後優先排入常駐高可用輕量模型（防止前排滿滿都是免費配額為 0 的預覽模型）
-        if "googleapis.com" in url_base or key.startswith("AIza"):
+        if "googleapis.com" in url_base or key.startswith(("AIza", "AQ.")):
             for gm in ("gemini-2.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-2.0-flash"):
                 if not fetched_chat_models or gm in fetched_chat_models:
                     _push_cand(gm)

@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>電腦開不了機怎麼救 - Syntra 救援教學</title>
+<style>
+  body { font-family: "Microsoft JhengHei", "Noto Sans TC", sans-serif; max-width: 760px; margin: 0 auto; padding: 20px; line-height: 1.7; color: #1f2937; background: #f9fafb; }
+  h1 { font-size: 1.6em; color: #b91c1c; }
+  h2 { font-size: 1.2em; margin-top: 1.8em; border-left: 6px solid #2563eb; padding-left: 10px; }
+  .tip { background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+  .warn { background: #fef2f2; border: 1px solid #fecaca; border-radius: 8px; padding: 10px 14px; margin: 12px 0; }
+  ol li { margin: 10px 0; }
+  .screen { display: inline-block; background: #1e3a8a; color: #fff; border-radius: 6px; padding: 2px 10px; font-weight: bold; }
+  .btn { display: inline-block; background: #fff; color: #1e3a8a; border: 2px solid #1e3a8a; border-radius: 6px; padding: 0 8px; font-weight: bold; }
+  .flow { background: #1e3a8a; color: #fff; border-radius: 10px; padding: 14px; font-size: 1.05em; }
+  .flow span { display: inline-block; background: #fff; color: #1e3a8a; border-radius: 6px; padding: 2px 8px; margin: 3px 0; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>🚑 電腦開不了機（一直藍屏、轉圈圈）怎麼救</h1>
+<div class="tip">
+  <b>先用手機把這一頁拍下來，或印出來。</b>電腦開不了機的時候，就看不到這個畫面了。<br>
+  這份教學也存在「文件\Syntra\開不了機怎麼救.html」。
+</div>
+
+<h2>最快的路線（記住這一行就好）</h2>
+<div class="flow">
+  進入藍色修復畫面 → <span>進階選項</span> → <span>疑難排解</span> → <span>進階選項</span> → <span>系統還原</span> → 選「Syntra 系統急救前」
+</div>
+
+<h2>第 1 步：進入藍色的修復畫面</h2>
+<ol>
+  <li><b>通常會自己出現：</b>開機連續失敗 2～3 次後，Windows 會自己顯示 <span class="screen">自動修復</span> 或 <span class="screen">選擇選項</span> 的藍色畫面。等它出現就好。</li>
+  <li><b>沒有自己出現的話：</b>
+    <ol type="a">
+      <li>按電源鍵開機。</li>
+      <li>一看到 Windows 標誌（或電腦廠牌標誌）在轉圈圈，就<b>按住電源鍵約 10 秒</b>，直到電腦關掉。</li>
+      <li>重複 a、b 共 <b>3 次</b>。</li>
+      <li>第 4 次開機就不要按了，會出現 <span class="screen">正在準備自動修復</span>。</li>
+    </ol>
+  </li>
+</ol>
+
+<h2>第 2 步：退回到中毒或出問題之前（系統還原）</h2>
+<ol>
+  <li>看到 <span class="screen">自動修復</span> 畫面時，按 <span class="btn">進階選項</span>。</li>
+  <li>按 <span class="btn">疑難排解</span>。</li>
+  <li>按 <span class="btn">進階選項</span>。</li>
+  <li>按 <span class="btn">系統還原</span>。（可能會要你選帳戶、輸入登入密碼）</li>
+  <li>按 <span class="btn">下一步</span>，在清單中選一個<b>出問題之前</b>的還原點。Syntra 執行系統急救前建立的，會叫做「<b>Syntra 系統急救前</b>」。</li>
+  <li>按 <span class="btn">完成</span>，再按 <span class="btn">是</span>。等它跑完、自動重開機（可能要 10～30 分鐘，<b>中途不要關機</b>）。</li>
+</ol>
+<div class="tip">
+  系統還原<b>不會刪掉你的文件、照片</b>，只會把系統設定、驅動程式、最近安裝的程式退回去。
+</div>
+
+<h2>系統還原不行的話，依序試這些</h2>
+<ol>
+  <li><b>啟動修復</b>：同樣進到 <span class="btn">疑難排解</span> → <span class="btn">進階選項</span> → <span class="btn">啟動修復</span>，讓 Windows 自己找開機問題。</li>
+  <li><b>解除安裝更新</b>：如果是更新完才壞的，選 <span class="btn">解除安裝更新</span> → 先選「解除安裝最新的品質更新」。</li>
+  <li><b>安全模式</b>：<span class="btn">啟動設定</span> → <span class="btn">重新啟動</span> → 按鍵盤 <b>4</b>（或 <b>5</b> 有網路）。能進安全模式的話，開啟 Syntra 執行「系統急救」與「掃毒」。</li>
+</ol>
+
+<div class="warn">
+  <b>如果畫面要你輸入「BitLocker 修復金鑰」：</b>用手機或別台電腦打開 <b>aka.ms/myrecoverykey</b>，登入你的 Microsoft 帳戶就能看到那串數字。<br>
+  <b>不要選「重設此電腦」</b>，除非你已經確定其他方法都不行。它可能會刪掉程式，選錯選項還會刪掉文件。
+</div>
+
+<h2>還是不行</h2>
+<p>把畫面上的錯誤代碼（例如 <code>0xc000021a</code>、<code>INACCESSIBLE_BOOT_DEVICE</code>）用手機拍下來，交給電腦維修人員或廠商客服。</p>
+</body>
+</html>

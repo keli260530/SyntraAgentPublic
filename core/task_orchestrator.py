@@ -320,6 +320,7 @@ class SemanticTaskOrchestrator:
 - audit_system_security: 檢查開機啟動項與安全庫存
 - scan_antivirus: 本地與 Defender 雙引擎深度掃毒
 - kill_threat_process: 終止惡意進程
+- propose_guardian_fix: 發現漏洞時送修補建議給 Guardian（等使用者手機核准才執行，目前只支援封鎖連接埠）
 - lock_file_anti_tamper: 啟用檔案防篡改鎖定
 - gmail_list_messages: 搜尋或查看 Gmail
 - gmail_send_message: 發送 Gmail

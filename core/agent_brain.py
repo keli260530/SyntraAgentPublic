@@ -14,7 +14,7 @@ from .habit_sync_engine import habit_sync_engine
 from .task_orchestrator import SemanticTaskOrchestrator, TaskPlan
 from .llm_client import llm_client
 from .agent_turn import run_turn, native_system_prompt
-from .permissions import ASK as PERM_ASK, DENY as PERM_DENY, check_tool as check_tool_permission
+from .permissions import ALLOW as PERM_ALLOW, ASK as PERM_ASK, DENY as PERM_DENY, check_tool as check_tool_permission
 from .permissions import describe_tool_action
 from .permissions import (APP_TOOLS, COMMAND_TOOLS, app_block_message, blocked_app, describe_app_action,
                           identify_app, is_app_allowed, programs_in_command, with_app_allowed)
@@ -204,6 +204,7 @@ class AgentBrain:
 - `add_domain_whitelist`: `{"domain": "example.com"}` -> 將網域/網址加入主動連線白名單（支援萬用字元如 *.domain.com）。
 - `get_network_defense_status`: `{}` -> 取得當前網域白名單、網路攔截日誌與 Hyper-Sentinel 超前防毒狀態。
 - `block_malicious_ip`: `{"ip": "1.2.3.4"}` -> 將可疑惡意 IP 動態寫入 Windows 防火牆出站黑名單。
+- `propose_guardian_fix`: `{"action": "block_port", "port": 445, "protocol": "TCP", "direction": "Inbound", "reason": "為什麼建議這樣補（漏洞說明）"}` -> 發現可被攻擊的漏洞（例如危險的連接埠對外開放）時，把修補「建議」送給 Guardian 防毒；不會立刻變更任何設定，要使用者用手機驗證碼核准才執行。目前只支援封鎖連接埠。回覆使用者時要說清楚「還沒套用、等你核准」。
 - `configure_api_provider`: `{"name": "服務商名稱", "protocol": "openai|anthropic", "base_url": "https://...", "api_key": "金鑰", "models": ["模型1", "模型2"]}` -> 安全新增/配置 API Provider。系統自動執行 SSRF、金鑰釣魚防禦與信任審查，並提交使用者審批。
 - `kill_threat_process`: `{"pid": 1234}` -> 強制擊殺本機惡意進程並將其落地執行檔隔離進保險庫。
 - `install_skill`: `{"skill_name": "技能名稱", "description": "技能簡述", "instructions": "SKILL.md完整規範", "scripts": {"腳本名.py": "程式碼"}}` -> 安裝新技能並儲存至本機，使 Agent 與終端可動態調用。
@@ -228,7 +229,7 @@ class AgentBrain:
 - `browser_close`: `{}` -> 關閉瀏覽器工作階段。通常不需要呼叫：背景瀏覽器閒置 10 分鐘會自動關閉，查完資料直接回覆使用者即可。
 - `lock_file_anti_tamper`: `{"path": "檔案或目錄路徑", "mode": "kernel|ntfs"}` -> 啟用檔案防篡改鎖定（kernel: 核心排他防寫防刪鎖；ntfs: 拒絕刪改權限）。
 - `unlock_file_anti_tamper`: `{"path": "檔案或目錄路徑", "mode": "kernel|ntfs"}` -> 解除防篡改鎖定。
-- `self_heal_files`: `{}` -> 全面校驗並自 Shadow Vault 原位自動還原被篡改檔案。
+- `self_heal_files`: `{}` -> 檢查受保護的文件：被勒索病毒加密的自動從保險庫還原（還原前先另存現在那份）；使用者自己改的不動；分不出來的列在 needs_confirm 讓使用者決定。
 - `get_file_integrity_status`: `{}` -> 取得防篡改鎖定清單與 Windows CFA 受控資料夾狀態。
 - `get_anti_takeover_status`: `{}` -> 取得防搶奪電腦控制權、影子管理員排查與 RAT 攔截狀態。
 - `get_storm_defense_status`: `{}` -> 取得千毒風暴減壓閥與平行批次處決引擎狀態。
@@ -788,6 +789,23 @@ class AgentBrain:
         app_block = app_check(tool_name, args) if callable(app_check) else None
         if app_block:
             return app_block
+        # 會動到系統的程式（驅動控制台、工作排程器、工作管理員…）：任何模式（含 Turbo）都要使用者批准
+        if tool_name in ("launch_application", "ghost_launch_app"):
+            try:
+                from . import app_auto_mapper as _aam
+                _t = str((args or {}).get("target") or "")
+                _self = _aam.is_self_app({"name": _t, "launch_target": _t})
+            except Exception:
+                _self = False
+            if _self:
+                return json.dumps({"ok": False, "blocked_self_launch": True,
+                                   "message": "這是 Syntra 自己，已經在執行中，不可以再打開自己。"
+                                              "要調整 Syntra 的功能請直接用對應工具或告訴使用者在哪裡設定。"},
+                                  ensure_ascii=False)
+        sys_check = getattr(self, "_confirm_system_tool", None)
+        sys_block = await sys_check(tool_name, args) if callable(sys_check) else None
+        if sys_block:
+            return sys_block
 
         # Turbo 模式：除明確停用 (PERM_DENY)、應用程式授權與資安紅線外，跳過所有詢問卡片自動放行
         if mode == "turbo":
@@ -1012,6 +1030,88 @@ class AgentBrain:
                                    "message": app_block_message(hit[1])}, ensure_ascii=False)
         return None
 
+    _SYSTEM_TOOL_APPROVAL_TTL = 20 * 60  # 批准一次後 20 分鐘內同一個程式不重複問（同一件事的多個步驟）
+    SYSTEM_TOOL_TASK_NOTICE = (
+        "【{kind}】「{name}」{risk}，使用者已批准這次使用。只做使用者這次要求的步驟，"
+        "不要探索、不要順便改其他設定或學其他功能；做完後在回覆裡用條列告訴使用者你做了哪些步驟，"
+        "以及他以後自己要怎麼做（從哪裡打開、點哪裡、改了什麼、怎麼改回來）。"
+    )
+
+    def _system_tool_entry(self, name: str) -> Dict[str, Any]:
+        """把工具參數裡的軟體名稱／程序名稱換成掃描資料（含路徑），供系統程式判斷用。"""
+        info = None
+        try:
+            from .app_discovery_and_launcher import resolve_app_launch_target
+            info = resolve_app_launch_target(name)
+        except Exception:
+            info = None
+        def _stem(v: str) -> str:
+            return re.sub(r"[^0-9a-z\u4e00-\u9fff]", "", os.path.splitext(os.path.basename(str(v or "")))[0].lower())
+        want = _stem(name)
+        # 名稱解析是模糊比對（「chrome」可能對到「Chrome 遠端桌面」）：名稱或執行檔名對得上才採用
+        if info and want and want in (_stem(info.get("name")), _stem(info.get("launch_target"))):
+            return {"key": str(info.get("key") or name).lower(), "name": str(info.get("name") or name),
+                    "launch_target": str(info.get("launch_target") or "")}
+        target = name
+        if name and not os.path.dirname(name):
+            exe = name if name.lower().endswith(".exe") else name + ".exe"
+            windir = os.environ.get("WINDIR", r"C:\Windows")
+            for cand in (os.path.join(windir, "System32", exe), os.path.join(windir, exe)):
+                if os.path.isfile(cand):
+                    target = cand
+                    break
+        return {"key": name.lower(), "name": name, "launch_target": target}
+
+    async def _confirm_system_tool(self, tool_name: str, args: Dict[str, Any]) -> Optional[str]:
+        """AI 做事要開啟／操作會動到系統的程式：先請使用者批准，並在工具結果附上「只做任務＋告訴使用者怎麼做」。"""
+        args = args or {}
+        if tool_name not in APP_TOOLS and not args.get("app"):
+            return None
+        name = self._target_app_name(tool_name, args)
+        if not name or os.path.splitext(os.path.basename(name))[0].lower() in ("syntra", "python", "pythonw"):
+            return None
+        try:
+            from . import app_auto_mapper
+            entry = self._system_tool_entry(name)
+            reason = app_auto_mapper.system_tool_reason(entry)
+            kind = "系統程式"
+            if not reason:
+                reason = app_auto_mapper.game_reason(entry)
+                kind = "遊戲"
+        except Exception:
+            return None
+        if not reason:
+            return None
+        risk = ("會動到系統設定" if kind == "系統程式"
+                else "是遊戲，AI 模擬滑鼠鍵盤可能被反作弊判定而影響帳號")
+        import time as _time
+        approvals = self.__dict__.setdefault("_system_tool_approvals", {})
+        key = entry["key"]
+        disp = entry.get("name") or name
+        if _time.time() - float(approvals.get(key) or 0) < self._SYSTEM_TOOL_APPROVAL_TTL:
+            self._system_tool_notice = (disp, kind, risk)
+            return None
+        plain = describe_tool_action(tool_name, args)
+        approved, msg = await self.security_guard.request_user_approval(
+            risk_level="HIGH_RISK",
+            title=f"Syntra 想使用{kind}「{disp}」",
+            reason=(f"「{disp}」{risk}（{reason}），預設不讓 AI 使用。"
+                    f"這一步：{plain['what']}。批准後只做這次任務需要的步驟，不會順便學習或改其他設定，"
+                    "做完會告訴你做了什麼、以後怎麼自己操作。"),
+            action_payload={"action": tool_name, "args": args, "system_tool": True},
+            details={"kind": "permission_request", "what": f"使用{kind}「{disp}」：{plain['what']}",
+                     "why": reason, "risky": True, "no_precedent": True,
+                     "tech": f"{tool_name}  {json.dumps(args, ensure_ascii=False)[:300]}"},
+        )
+        if not approved:
+            return json.dumps({"ok": False, "blocked_by_security": True, "system_tool": disp,
+                               "message": f"使用者沒有批准使用{kind}「{disp}」" + (f"（{msg}）" if msg else "")
+                               + "。不要用其他工具或指令繞過；請改用文字一步一步告訴使用者怎麼自己操作。"},
+                              ensure_ascii=False)
+        approvals[key] = _time.time()
+        self._system_tool_notice = (disp, kind, risk)
+        return None
+
     async def _enforce_app_permission(self, tool_name: str, args: Dict[str, Any]) -> Optional[str]:
         """相容舊呼叫：應用程式授權已在 _enforce_tool_permission 一開始由 check_app_access 處理。"""
         return self.check_app_access(tool_name, args)
@@ -1027,8 +1127,15 @@ class AgentBrain:
         外面包一層輸入防火牆範圍：工具裡通過「可以用畫面」關卡就上膛（使用者一碰即時攔下 AI 的輸入），
         最外層工具結束就解除，平常不攔任何人的模擬輸入。"""
         from core import input_firewall
+        self._system_tool_notice = ""
         with input_firewall.tool_scope():
-            return await self._execute_tool_impl(tool_name, args, model_full_id=model_full_id)
+            out, img = await self._execute_tool_impl(tool_name, args, model_full_id=model_full_id)
+        notice = getattr(self, "_system_tool_notice", "")
+        if notice and isinstance(out, str):
+            name, kind, risk = notice if isinstance(notice, tuple) else (notice, "系統程式", "會動到系統設定")
+            out = out + "\n" + self.SYSTEM_TOOL_TASK_NOTICE.format(name=name, kind=kind, risk=risk)
+        self._system_tool_notice = ""
+        return out, img
 
     async def _layered_web_search(self, query: str, purpose: str) -> Dict[str, Any]:
         """網路搜尋三層：A 模型服務商內建搜尋 → B 在使用者的預設瀏覽器搜尋 → C 爬蟲備援（A、B 都失敗才用；
@@ -1614,6 +1721,14 @@ class AgentBrain:
             ok, res_msg = self.security_guard.block_network_ip(ip)
             return json.dumps({"ok": ok, "message": res_msg}, ensure_ascii=False, indent=2), None
 
+        elif tool_name == "propose_guardian_fix":
+            # 只送「建議」進 Guardian 佇列；使用者用手機驗證碼核准後才由 Guardian 執行
+            from core.guardian_bridge import propose_fix
+            res = propose_fix(action=args.get("action", "block_port"), port=args.get("port"),
+                              protocol=args.get("protocol", "TCP"), direction=args.get("direction", "Inbound"),
+                              reason=args.get("reason", ""))
+            return json.dumps(res, ensure_ascii=False, indent=2), None
+
         elif tool_name == "install_skill":
             s_name = str(args.get("skill_name", "")).strip()
             desc = str(args.get("description", "")).strip()
@@ -1832,7 +1947,8 @@ class AgentBrain:
         elif tool_name == "threat_hunter_annihilate":
             pid = int(args.get("pid", 0))
             exe_path = str(args.get("exe_path", ""))
-            do_shred = bool(args.get("do_shred", True))
+            # 預設只隔離；使用者明確要求粉碎（do_shred=true）才粉碎
+            do_shred = args.get("do_shred", False) in (True, "true", "True", 1, "1")
             if pid <= 4 and not exe_path:
                 return json.dumps({"ok": False, "error": "禁止粉碎 Windows 系統核心進程！"}, ensure_ascii=False), None
             res = self.security_guard.threat_hunter.neutralize_and_annihilate(

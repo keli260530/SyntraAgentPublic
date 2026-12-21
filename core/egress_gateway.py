@@ -53,6 +53,7 @@ _KEYLIKE_RE = re.compile(r"[A-Za-z0-9_\-.~+/=]{12,}")
 _SECRET_VALUE_RES = [
     re.compile(r"\bsk-(?:proj-|ant-|or-v1-)?[A-Za-z0-9_-]{15,}"),
     re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAQ\.[A-Za-z0-9_-]{30,}"),        # Google 新版 Gemini 金鑰
     re.compile(r"\bGOCSPX-[A-Za-z0-9_-]{15,}"),
     re.compile(r"\bnvapi-[A-Za-z0-9_-]{15,}"),
     re.compile(r"\bgsk_[A-Za-z0-9]{20,}"),
