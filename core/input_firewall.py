@@ -25,7 +25,7 @@ _depth = 0
 
 def _monitor():
     try:
-        from core.test_session_guard import PhysicalInputMonitor
+        from core.desktop_session_guard import PhysicalInputMonitor
         return PhysicalInputMonitor._inst
     except Exception:
         return None

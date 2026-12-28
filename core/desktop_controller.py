@@ -98,7 +98,7 @@ class DesktopController:
         self.last_yield_choice = ""
         if os.environ.get("SYNTRA_INPUT_MONITOR", "1") != "0":
             try:   # 常駐真人輸入監看：只認使用者親手的鍵盤滑鼠，Syntra 自己的模擬點擊不算「使用者在用」
-                from core.test_session_guard import PhysicalInputMonitor
+                from core.desktop_session_guard import PhysicalInputMonitor
                 PhysicalInputMonitor.shared().start()
                 from core.input_firewall import install_blockable_cursor_moves
                 install_blockable_cursor_moves()   # 游標移動也走得過輸入防火牆，使用者一碰就擋
@@ -114,7 +114,7 @@ class DesktopController:
     def user_touched_since(t0: float) -> bool:
         """從 t0（time.monotonic()）之後，使用者有沒有親手碰過鍵盤滑鼠。沒有監看時一律回 False。"""
         try:
-            from core.test_session_guard import PhysicalInputMonitor
+            from core.desktop_session_guard import PhysicalInputMonitor
             m = PhysicalInputMonitor._inst
             if m is None or not m.running:
                 return False

@@ -2164,7 +2164,7 @@ def _human_idle_seconds() -> float:
     """使用者「親手」多久沒碰鍵盤滑鼠。優先用只記真人輸入的監看（Syntra 自己的模擬點擊不算），
     沒有在監看時退回 Windows 的最後輸入時間。"""
     try:
-        from core import test_session_guard as _tsg
+        from core import desktop_session_guard as _tsg
         sec = _tsg.physical_idle_seconds()
         if sec is not None:
             return float(sec)
@@ -2594,7 +2594,7 @@ def _start_desktop_session(app_entry: Dict[str, Any], brain=None):
     if not _app_authorized(brain, app_entry):
         return None   # 沒授權的軟體根本不會開，不必去讀使用者的視窗
     try:
-        from core.test_session_guard import DesktopSession
+        from core.desktop_session_guard import DesktopSession
         name = f"軟體實測 {app_entry.get('name') or app_entry.get('key') or ''}".strip()
         return DesktopSession(name).start()
     except Exception:
