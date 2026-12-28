@@ -149,7 +149,8 @@ def make_usb(disk_number: int, confirmed: bool, dry_run: bool = False) -> dict:
 
 
 def _find_boot_sdi():
-    win = Path(os.environ.get("SystemRoot", r"C:\Windows"))
+    from core import runtime_paths as _sysp
+    win = Path(str(_sysp.system_root()))
     for p in (win / "Boot" / "DVD" / "EFI" / "boot.sdi", win / "Boot" / "DVD" / "PCAT" / "boot.sdi"):
         if p.exists():
             return p

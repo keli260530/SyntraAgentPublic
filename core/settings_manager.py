@@ -269,6 +269,17 @@ class SettingsManager:
 
         if "supervisor" in payload and isinstance(payload["supervisor"], dict):
             self._settings["supervisor"].update(payload["supervisor"])
+        if "voice" in payload and isinstance(payload["voice"], dict):   # 語音輸入
+            v_in, v_out = payload["voice"], self._settings.setdefault("voice", {})
+            if v_in.get("engine") in ("auto", "local", "cloud"):
+                v_out["engine"] = v_in["engine"]
+            for k in ("auto_send",):
+                if k in v_in:
+                    v_out[k] = bool(v_in[k])
+            if "cloud_consent" in v_in:
+                v_out["cloud_consent"] = None if v_in["cloud_consent"] is None else bool(v_in["cloud_consent"])
+            if "hotkey" in v_in and isinstance(v_in["hotkey"], str):
+                v_out["hotkey"] = v_in["hotkey"].strip().lower()[:40]
 
         if "routing" in payload and isinstance(payload["routing"], dict):
             r_in, r_out = payload["routing"], self._settings.setdefault("routing", dict(ROUTING_DEFAULTS))

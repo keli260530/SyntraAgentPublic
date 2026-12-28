@@ -11,9 +11,9 @@ from __future__ import annotations
 
 from typing import Optional, Tuple
 
-from PyQt5.QtCore import QPoint, QRect, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QImage, QPainter, QPen, QPixmap
-from PyQt5.QtWidgets import QWidget
+from PySide6.QtCore import QPoint, QRect, Qt, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import QWidget
 
 
 def _virtual_screen() -> Tuple[int, int, int, int]:
@@ -31,8 +31,8 @@ def _pil_to_qpixmap(img) -> QPixmap:
 
 class SnipOverlay(QWidget):
     """snipped(PIL.Image, (螢幕左上 x, y), (寬, 高))"""
-    snipped = pyqtSignal(object, tuple, tuple)
-    cancelled = pyqtSignal()
+    snipped = Signal(object, tuple, tuple)
+    cancelled = Signal()
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -56,7 +56,8 @@ class SnipOverlay(QWidget):
         self._origin = (vx, vy)
         self._pix = _pil_to_qpixmap(img)
         self._start = self._end = None
-        # 截圖是實體像素；本程序是 Per-Monitor DPI 感知且 Qt 未開高 DPI 縮放，所以視窗座標同為實體像素
+        # 截圖是實體像素；本程序是 Per-Monitor DPI 感知且 Qt 未開高 DPI 縮放
+        # （desktop_app 設 QT_ENABLE_HIGHDPI_SCALING=0，Qt 6 預設是開的），所以視窗座標同為實體像素
         self.setGeometry(vx, vy, img.width, img.height)
         self.show()
         self.raise_()
@@ -68,7 +69,10 @@ class SnipOverlay(QWidget):
     def _sel_rect(self) -> QRect:
         if self._start is None or self._end is None:
             return QRect()
-        return QRect(self._start, self._end).normalized()
+        # 不用 QRect(a, b).normalized()：Qt 6 改了反向拖曳時的正規化（寬高少 2px、左上偏 1px），
+        # 直接取兩角的最小／最大值，和 Qt 5 時的框選範圍一模一樣
+        s, e = self._start, self._end
+        return QRect(QPoint(min(s.x(), e.x()), min(s.y(), e.y())), QPoint(max(s.x(), e.x()), max(s.y(), e.y())))
 
     def paintEvent(self, _e):
         p = QPainter(self)
@@ -93,18 +97,18 @@ class SnipOverlay(QWidget):
         if e.button() == Qt.RightButton:
             self._cancel()
             return
-        self._start = self._end = e.pos()
+        self._start = self._end = e.position().toPoint()   # Qt 6：pos() 已棄用，改用 position()
         self.update()
 
     def mouseMoveEvent(self, e):
         if self._start is not None:
-            self._end = e.pos()
+            self._end = e.position().toPoint()
             self.update()
 
     def mouseReleaseEvent(self, e):
         if e.button() != Qt.LeftButton or self._start is None:
             return
-        self._end = e.pos()
+        self._end = e.position().toPoint()
         r = self._sel_rect()
         if r.width() < 8 or r.height() < 8 or self._full is None:
             self._cancel()

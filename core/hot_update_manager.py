@@ -944,12 +944,35 @@ def install_hot_update_and_dlc_hooks() -> None:
     # 2. 包裝 AddonModuleManager.discover_modules：附上 signature_verified 與 signature_info
     _orig_discover = AddonModuleManager.discover_modules
 
+    # 列清單用的驗證結果短暫快取：設定頁一次會列很多遍（同一秒內 30 幾次完整雜湊）。
+    # 只給「顯示清單」用、最多 5 秒、資料夾內任何檔案的大小或修改時間一變就重驗；
+    # 啟用模組（set_module_enabled）與載入時仍然每次完整驗證。
+    _list_verify_cache: Dict[str, Tuple[float, Any, Dict[str, Any]]] = {}
+
+    def _folder_stamp(folder: str):
+        try:
+            return tuple(sorted((str(f), f.stat().st_size, f.stat().st_mtime_ns)
+                                for f in Path(folder).rglob("*") if f.is_file()))
+        except Exception:
+            return None
+
+    def _verify_for_listing(folder: str) -> Dict[str, Any]:
+        now = time.time()
+        stamp = _folder_stamp(folder)
+        hit = _list_verify_cache.get(folder)
+        if hit and stamp is not None and hit[1] == stamp and now - hit[0] < 5.0:
+            return dict(hit[2])
+        res = hot_update_manager.verify_dlc_directory(folder)
+        if stamp is not None:
+            _list_verify_cache[folder] = (now, stamp, dict(res))
+        return res
+
     def _patched_discover_modules(self) -> List[Dict[str, Any]]:
         mods = _orig_discover(self)
         for m in mods:
             folder = m.get("folder_path", "")
             if folder:
-                v_res = hot_update_manager.verify_dlc_directory(folder)
+                v_res = _verify_for_listing(str(folder))
                 m["signature_verified"] = bool(v_res.get("verified", False))
                 m["signature_info"] = v_res
         return mods

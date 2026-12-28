@@ -6,11 +6,13 @@
 可以讀寫使用者所有檔案、連網路，也能呼叫 DPAPI 解開本機加密的 API Key。
 
 AppContainer 是 Edge／UWP 用的同一套隔離：
-- 預設讀不到使用者資料夾（文件、桌面、AppData、DPAPI 主金鑰都在裡面）→ 解不開加密金鑰。
+- 預設讀不到使用者資料夾（文件、桌面、AppData）→ 拿不到硬碟上的加密資料。
+  注意：AppContainer 擋不住 DPAPI 解密本身（2026-12-21 實測：資料被帶進沙箱就能解開），
+  所以 sandbox_executor 另外擋 DPAPI 解密指令與加密資料；見 docs/sandbox-escape-report.md S1。
 - 預設沒有網路能力（沒給 internetClient capability）。
 - 只能讀寫特別授權給它的資料夾（這裡只授權沙箱暫存目錄）。
 
-失敗時回傳 None，讓呼叫端決定要不要退回（沙箱執行器會退到 Low Integrity，再不行就拒絕執行）。
+失敗時回傳 None；沙箱執行器收到 None 會拒絕執行，不會改用一般權限執行。
 """
 from __future__ import annotations
 

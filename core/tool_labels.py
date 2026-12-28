@@ -125,6 +125,7 @@ TOOL_ACTIONS: Dict[str, str] = {
     "find_duplicate_files": "找內容相同的檔案",
     "notify_discord": "發送 Discord 通知",
     "cdr_sanitize_file": "清理檔案中的可疑內容",
+    "safe_preview_file": "在沙箱裡把文件轉成圖片安全預覽",
     "scan_antivirus": "掃描病毒",
     "audit_system_security": "檢查系統安全設定",
     "kill_threat_process": "關閉可疑程式",

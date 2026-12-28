@@ -16,13 +16,15 @@ REPO_GUARDIAN = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__f
 
 
 def deployed_code_dir() -> Optional[str]:
-    pf = os.environ.get("ProgramFiles", r"C:\Program Files")
+    from core import runtime_paths as _sysp
+    pf = str(_sysp.program_files_dir())
     d = os.path.join(pf, "Guardian", "guardian")
     return d if os.path.isfile(os.path.join(d, "guardian.py")) else None
 
 
 def shared_dir() -> str:
-    pd = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Guardian", "shared")
+    from core import runtime_paths as _sysp
+    pd = os.path.join(str(_sysp.program_data_dir()), "Guardian", "shared")
     if os.path.isdir(pd):
         return pd
     return os.path.join(REPO_GUARDIAN, "logs")
@@ -35,7 +37,8 @@ def guardian_installed() -> bool:
 def incident_marker_candidates() -> List[str]:
     """Guardian 寫「正在被攻擊」通知的位置（新的優先）。"""
     out = []
-    pd = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Guardian", "shared")
+    from core import runtime_paths as _sysp
+    pd = os.path.join(str(_sysp.program_data_dir()), "Guardian", "shared")
     if os.path.isdir(pd):
         out.append(os.path.join(pd, "incident_latest.json"))
     out.append(os.path.join(REPO_GUARDIAN, "incident_latest.json"))

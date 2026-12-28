@@ -18,10 +18,11 @@ import json
 import time
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set
 
-from PyQt5.QtCore import QMimeData, Qt, QTimer
-from PyQt5.QtWidgets import (QAbstractItemView, QBoxLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel,
-                             QListWidget, QListWidgetItem, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem,
-                             QVBoxLayout, QWidget)
+from PySide6.QtCore import QMimeData, Qt, QTimer
+from PySide6.QtWidgets import (
+    QAbstractItemView, QBoxLayout, QFrame, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QListWidget,
+    QListWidgetItem, QPushButton, QScrollArea, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget
+)
 
 REFRESH_MS = 1000
 NARROW_W = 560          # 面板比這窄：次要欄位先藏起來
@@ -55,7 +56,7 @@ def _dur(sec: float) -> str:
 def _empty_label(text: str) -> QLabel:
     """表格沒資料時只顯示一行灰字，不留一大片空表格。"""
     lb = QLabel(text)
-    lb.setStyleSheet("color:#64748b; font-size:11.5px; padding:4px 6px;"
+    lb.setStyleSheet("color:#64748b; padding:4px 6px;"
                      " border:1px dashed #334155; border-radius:6px;")
     lb.setWordWrap(True)
     return lb
@@ -484,7 +485,7 @@ class AiActivityPanel(QWidget):
 
         self.lbl_msg = QLabel("")
         self.lbl_msg.setWordWrap(True)
-        self.lbl_msg.setStyleSheet("color:#38bdf8; font-size:11.5px;")
+        self.lbl_msg.setStyleSheet("color:#38bdf8;")
         lay.addWidget(self.lbl_msg)
         lay.addStretch(1)
 

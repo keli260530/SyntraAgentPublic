@@ -13,8 +13,8 @@ from __future__ import annotations
 
 from typing import Tuple
 
-from PyQt5.QtCore import QEvent, QObject, QRect, Qt, QTimer
-from PyQt5.QtWidgets import QApplication, QDialog, QFrame, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, QObject, QRect, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QDialog, QFrame, QScrollArea, QVBoxLayout, QWidget
 
 FIRST_SHOW_MARGIN = 0.96   # 第一次顯示時留一點邊，不要剛好貼滿整個螢幕
 _SKIP_TYPES = (Qt.Popup, Qt.ToolTip, Qt.SplashScreen, Qt.Tool, Qt.Desktop, Qt.Drawer)
@@ -153,4 +153,5 @@ def install(app: QApplication) -> None:
     global _FILTER
     if _FILTER is None:
         _FILTER = _FitFilter(app)
-        app.installEventFilter(_FILTER)
+        from ui import event_hub   # 共用單一過濾器，只收 Show／Resize
+        event_hub.subscribe(app, _FILTER, (QEvent.Show, QEvent.Resize))

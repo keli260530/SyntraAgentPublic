@@ -199,7 +199,8 @@ class AgentBrain:
 - `web_fetch`: `{"url": "https://...", "purpose": "造訪此網址的目的"}` -> 讀取指定網頁內容並自動向使用者回報上網摘要。
 - `notify_discord`: `{"message": "要通知使用者的訊息"}` -> 主動發送 Discord 通知給使用者。
 - `cdr_sanitize_file`: `{"file_path": "檔案路徑"}` -> 對外部檔案（圖片/PDF/Office/腳本/壓縮檔）進行 CDR 無害化重構，移除巨集、Bidi 欺騙、EXIF 隱寫並產出乾淨重構檔。
-- `sandbox_execute`: `{"command": "指令", "timeout": 30, "allow_network": false}` -> 於 Windows AppContainer 隔離沙箱執行 PowerShell 指令：只能讀寫沙箱暫存目錄，讀不到使用者文件／AppData、解不開本機加密金鑰，預設不能連網（確實需要下載時才設 allow_network=true）。
+- `safe_preview_file`: `{"file_path": "檔案路徑", "max_pages": 20}` -> 安全預覽可疑文件：在隔離沙箱裡把 PDF／Word／Excel／PowerPoint／網頁／圖片／文字檔逐頁畫成圖片，產出 PNG 與「只有圖片的安全版 PDF」；原檔的巨集、腳本、連結完全不會執行。使用者想「看」來路不明的文件內容時優先用這個，不要直接用 Word／Acrobat 開原檔。需要使用者自己安裝的選配元件 PyMuPDF（AGPL 授權）：回傳 needs_install 時，把 install_hint 轉告使用者，不要自己替使用者執行 pip install。
+- `sandbox_execute`: `{"command": "指令", "timeout": 30, "allow_network": false}` -> 於 Windows AppContainer 隔離沙箱執行 PowerShell 指令：只能讀寫沙箱暫存目錄，讀不到使用者文件／AppData，不能使用 DPAPI 解密，環境變數只帶系統必要項目，預設不能連網（確實需要下載時才設 allow_network=true）。
 - `scan_antivirus`: `{"target_path": "檔案或目錄路徑", "auto_quarantine": false}` -> 透過 Windows Defender 與本地啟發式雙引擎深度掃毒，可自動隔離威脅。
 - `audit_system_security`: `{}` -> 檢測系統開機啟動項 (Registry Run / Startup) 與隔離區庫存狀態。
 - `add_domain_whitelist`: `{"domain": "example.com"}` -> 將網域/網址加入主動連線白名單（支援萬用字元如 *.domain.com）。
@@ -1056,7 +1057,8 @@ class AgentBrain:
         target = name
         if name and not os.path.dirname(name):
             exe = name if name.lower().endswith(".exe") else name + ".exe"
-            windir = os.environ.get("WINDIR", r"C:\Windows")
+            from core import runtime_paths as _sysp
+            windir = str(_sysp.system_root())
             for cand in (os.path.join(windir, "System32", exe), os.path.join(windir, exe)):
                 if os.path.isfile(cand):
                     target = cand
@@ -1584,6 +1586,15 @@ class AgentBrain:
         elif tool_name == "cdr_sanitize_file":
             fp = str(args.get("file_path", ""))
             res = self.security_guard.cdr_disarm_file(fp)
+            return json.dumps(res, ensure_ascii=False, indent=2), None
+
+        elif tool_name == "safe_preview_file":
+            fp = str(args.get("file_path", ""))
+            try:
+                mp = int(args.get("max_pages", 20) or 20)
+            except (TypeError, ValueError):
+                mp = 20
+            res = await self.security_guard.safe_preview_file(fp, max_pages=mp)
             return json.dumps(res, ensure_ascii=False, indent=2), None
 
         elif tool_name == "sandbox_execute":

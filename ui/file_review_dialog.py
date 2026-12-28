@@ -13,9 +13,11 @@ import os
 import subprocess
 from typing import Any, Dict, List, Optional
 
-from PyQt5.QtCore import QFileInfo, QSize, Qt
-from PyQt5.QtWidgets import (QCheckBox, QDialog, QFileIconProvider, QHBoxLayout, QLabel, QPushButton, QScrollArea,
-                             QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QFileInfo, QSize, Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QFileIconProvider, QHBoxLayout, QLabel, QPushButton, QScrollArea, QToolButton,
+    QVBoxLayout, QWidget
+)
 
 
 # 用預設程式直接開啟也安全的「內容」檔（白名單）。不在名單上的（.exe、.hta、.lnk、.url、.reg、.py、.jar…）
@@ -129,4 +131,4 @@ def prompt_file_review_blocking(title: str, subtitle: str, items: List[Dict[str,
                                 parent=None) -> Optional[List[str]]:
     """回傳使用者確認要刪的路徑；按「全部保留」回傳空清單。"""
     dlg = FileReviewDialog(title, subtitle, items, sensitive, parent)
-    return dlg.selected_paths() if dlg.exec_() == QDialog.Accepted else []
+    return dlg.selected_paths() if dlg.exec() == QDialog.Accepted else []

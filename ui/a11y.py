@@ -9,8 +9,8 @@ from __future__ import annotations
 
 import re
 
-from PyQt5.QtCore import QEvent, QObject
-from PyQt5.QtWidgets import QAbstractButton, QApplication
+from PySide6.QtCore import QEvent, QObject
+from PySide6.QtWidgets import QAbstractButton, QApplication
 
 _READABLE = re.compile(r"[A-Za-z0-9一-鿿]")
 _SYMBOLS = {
@@ -53,4 +53,5 @@ def install(app: QApplication) -> None:
     global _FILTER
     if _FILTER is None:
         _FILTER = _A11yFilter(app)
-        app.installEventFilter(_FILTER)
+        from ui import event_hub   # 共用單一過濾器，只收 Polish／ToolTipChange
+        event_hub.subscribe(app, _FILTER, (QEvent.Polish, QEvent.ToolTipChange))

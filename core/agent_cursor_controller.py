@@ -5,7 +5,7 @@ core/agent_cursor_controller.py
 Agent 專屬游標狀態機與跨執行緒事件控制器 (OOP Agent Dedicated Cursor Controller)
 
 設計特點：
-1. 核心與 UI 完全解耦 (Observer / Pub-Sub)：Core 層不依賴 PyQt5，在無頭伺服器、背景排程或單元測試環境
+1. 核心與 UI 完全解耦 (Observer / Pub-Sub)：Core 層不依賴 PySide6（Qt），在無頭伺服器、背景排程或單元測試環境
    皆可零開銷運行；當桌面 UI 啟動時，由 `ui.agent_cursor_overlay.AgentCursorOverlay` 訂閱事件即時渲染。
 2. 多代理身分感知 (`contextvars`)：與多代理桌面互斥鎖協作，自動在游標徽章標示目前操控畫面的代理名稱與目標。
 3. 雙模態視覺回饋：同時支援實體滑鼠軌跡（Move / Click / Drag / Scroll）與無障礙 UIA 原生操作目標框標示。

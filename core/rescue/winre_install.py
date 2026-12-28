@@ -25,7 +25,8 @@ from core.rescue import prepare
 
 ASSETS = prepare.BASE_DIR / "assets" / "rescue"
 TOOL_EXE = "SyntraRescue.exe"
-WINRE_LOCAL = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32" / "Recovery" / "Winre.wim"
+from core import runtime_paths as _sysp
+WINRE_LOCAL = Path(str(_sysp.system_root())) / "System32" / "Recovery" / "Winre.wim"
 
 WINRE_CONFIG = """<?xml version="1.0" encoding="utf-8"?>
 <!-- WinREConfig.xml (Syntra) -->

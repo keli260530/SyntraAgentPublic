@@ -6,7 +6,7 @@ core/ghost_desktop_worker.py
 
 核心設計原則：
 1. 物件導向與執行緒隔離 (`_DedicatedGhostThread`)：
-   Win32 `SetThreadDesktop` 嚴格禁止在已建立任何視窗或訊息佇列鉤子的執行緒（如 PyQt5 主執行緒）呼叫，
+   Win32 `SetThreadDesktop` 嚴格禁止在已建立任何視窗或訊息佇列鉤子的執行緒（如 Qt／PySide6 主執行緒）呼叫，
    否則會拋出 `ERROR_BUSY (170)`。本模組封裝專屬無視窗常駐工作執行緒，所有跨桌面枚舉、PrintWindow 擷取、
    控制項結構解析與背景訊息派發皆於該純淨執行緒內安全切換並自動還原桌面控制代碼。
 2. 零寫死與跨環境優雅降級：
@@ -521,7 +521,8 @@ class GhostDesktopWorker:
         if _is_packaged_path(low):
             return ("這是 Microsoft Store 封裝版程式，背景桌面開不起來（或會共用您的資料）。"
                     "請改用不佔畫面的 ui_* 工具，或等使用者離開電腦再用一般方式操作。")
-        windir = os.environ.get("SystemRoot", r"C:\Windows").lower()
+        from core import runtime_paths as _sysp
+        windir = str(_sysp.system_root()).lower()
         if low.startswith(windir) and _has_store_alias(name):   # Windows 內建的轉接程式（記事本、小畫家）
             return ("這個程式在這台電腦上是 Microsoft Store 版（例如 Win11 記事本），會載入使用者的分頁與工作階段，"
                     "放進背景桌面可能影響使用者的內容。請改用不佔畫面的 ui_* 工具、直接讀寫檔案，或等使用者離開電腦。")

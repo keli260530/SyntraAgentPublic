@@ -37,35 +37,14 @@ import webbrowser
 from typing import Any, Callable, Dict, List, Optional, Set, Tuple
 
 import psutil
-from PyQt5.QtCore import QEvent, QObject, QPoint, QPointF, QSize, Qt, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
-from PyQt5.QtWidgets import (
-    QAction,
-    QApplication,
-    QComboBox,
-    QDialog,
-    QFileDialog,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QSizePolicy,
-    QSplitter,
-    QTextBrowser,
-    QTextEdit,
-    QToolButton,
-    QToolTip,
-    QTreeWidgetItem,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QSize, Qt, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QDialog, QFileDialog, QFrame, QGroupBox, QHBoxLayout, QInputDialog, QLabel,
+    QLineEdit, QListWidget, QListWidgetItem, QMenu, QMessageBox, QPushButton, QSizePolicy, QSplitter,
+    QTextBrowser, QTextEdit, QToolButton, QToolTip, QTreeWidgetItem, QVBoxLayout, QWidget
 )
+from PySide6.QtGui import QAction
 
 
 # ==============================================================================
@@ -907,7 +886,7 @@ _ANCHOR_ENGLISH_TOOLTIPS: Dict[str, str] = {
 
 class _DocSnapshotBridge(QObject):
     """背景執行緒做完文件快照後，透過 signal 把結果送回 UI 執行緒。"""
-    done = pyqtSignal(object)
+    done = Signal(object)
 
 
 class _ChatBrowserHoverTooltipFilter(QObject):
@@ -933,7 +912,7 @@ class _ChatBrowserHoverTooltipFilter(QObject):
     def eventFilter(self, obj: QObject, event: QEvent) -> bool:
         et = event.type()
         if et == QEvent.MouseMove:
-            pos = event.pos()
+            pos = event.position().toPoint()
             anchor = self.browser.anchorAt(pos) or ""
             if anchor.startswith("action:"):
                 parts = anchor.split(":")
@@ -964,7 +943,7 @@ class _ChatBrowserHoverTooltipFilter(QObject):
         if eng:
             vp = self.browser.viewport()
             local_pos = vp.mapFromGlobal(self._hover_global_pos)
-            from PyQt5.QtCore import QRect
+            from PySide6.QtCore import QRect
             QToolTip.showText(self._hover_global_pos + QPoint(0, -28), eng, vp, QRect(local_pos - QPoint(8, 8), QSize(16, 16)), 2500)
 
 
@@ -1067,148 +1046,171 @@ def make_ui_vector_icon(kind: str) -> QIcon:
 USER_GUIDE_SECTIONS: List[Tuple[str, str, str]] = [
     (
         "quickstart",
-        "📘 1. 快速入門與介面總覽",
+        "1. 第一次使用：畫面在哪裡",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>📘 1. 快速入門與介面總覽 (Quick Start)</h2>
-        <p>歡迎使用 <b>Syntra 星樞 · 桌面全能 AI 代理系統</b>！主視窗分為四大核心區域：</p>
-        <ul>
-          <li><b>頂部選單列</b>：左側提供「檔案、設定、說明」，最右側提供「🔄 檢查更新」與「🌐 Google 登入 (Sign in)」快捷按鈕。</li>
-          <li><b>左側邊欄</b>：可透過下拉選單切換「⚡ 快速執行」、「📁 檔案總管（預設顯示 Windows 常用目錄，並自動記住您上次開啟的資料夾）」、「📜 歷史紀錄（永久保存區＋2週暫存區）」與「⏰ 定時背景排程」。</li>
-          <li><b>中央多代理工作區</b>：上方為多代理分頁列與檢視切換，中間為對話與終端機，下方為整合式卡片輸入框。</li>
-          <li><b>右側多功能面板</b>：提供「🖥️ 即時畫面同步與自動閉環監督」、「🔌 Skills & MCP 管理」、「🌐 上網透明通報」與「🛡️ CDR 沙箱與防毒中心」。</li>
-        </ul>
-        <p><b>💡 對話氣泡按鈕說明</b>：將滑鼠停留在回覆或提問下方的圖示約 2 秒，會顯示英文功能提示：
-        <code>Copy</code> (📋 複製)、<code>Edit</code> (✏️ 編輯重發)、<code>Like</code> (👍 好評)、<code>Dislike</code> (👎 待改進)、<code>Retry</code> (🔄 重新生成)、<code>More</code> (⋯ 分支對話/朗讀/匯出)。</p>
+        <h2>1. 第一次使用：畫面在哪裡</h2>
+        <p>Syntra 的畫面分成三塊：</p>
+        <ol>
+          <li><b>最左邊一排圖示</b>：點一下打開那一類的面板，再點一次收起。由上到下是 <b>對話</b>（以前的對話紀錄）、<b>檔案</b>、<b>自動化</b>（排程、快速執行）、<b>監看</b>（即時畫面、AI 活動）、<b>連接</b>（技能與 MCP、Google）、<b>安全</b>。左下角是 <b>更多</b> 和 <b>設定</b>（齒輪）。</li>
+          <li><b>中間上方一排代理卡片</b>：每張卡片是一個 AI 代理，點一下就切到它。</li>
+          <li><b>中間下方的輸入框</b>：打字交代事情，按 <code>Enter</code> 送出，<code>Shift + Enter</code> 換行。</li>
+        </ol>
+        <h3>找不到某個功能時</h3>
+        <p>按 <code>Ctrl + K</code>，打幾個字（例如「排程」「字級」「Google」），選一下就會打開。也可以直接在輸入框問 AI「怎麼做…」。</p>
+        <h3>面板太佔位置時</h3>
+        <p>按面板右上角的「收起」，或按 <code>Ctrl + B</code>；再按一次 <code>Ctrl + B</code> 打開。</p>
+        """
+    ),
+    (
+        "chat",
+        "2. 交代事情、附檔案、找舊對話",
+        """
+        <h2>2. 交代事情、附檔案、找舊對話</h2>
+        <h3>交代一件事</h3>
+        <p>在輸入框用平常說話的方式寫，例如「把桌面上的截圖整理到圖片資料夾」，按 <code>Enter</code>。AI 會自己操作電腦上的軟體和網頁，做到一半需要你確認時會停下來問你。</p>
+        <h3>附上檔案、資料夾或畫面</h3>
+        <p>點輸入框左下角的 <code>＋</code>：可以附檔案、指定工作資料夾、分享螢幕畫面、打開終端機。也可以直接把檔案拖進輸入框。</p>
+        <h3>找以前的對話</h3>
+        <p>點左邊圖示列的「對話」，在上方「搜尋對話」打字。標題和對話內容都會搜，字不用打完整（打「週報」也找得到「每週工作報告」），結果下面會顯示找到的那一段。</p>
+        <h3>停下來</h3>
+        <p>按畫面右上角的「停止」只停目前這個代理；按 <code>Ctrl + Alt + Q</code> 會立刻停掉所有代理和所有桌面操作。</p>
         """
     ),
     (
         "multi_agent",
-        "🤖 2. 多代理並行、並排監控與畫布",
+        "3. 同時開好幾個代理",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>🤖 2. 多代理並行、並排監控與代理畫布</h2>
+        <h2>3. 同時開好幾個代理</h2>
+        <h3>新增代理</h3>
+        <p>點上方代理卡片列最右邊的 <code>＋</code>。代理會依第一個任務自動取名。</p>
+        <h3>卡片顏色代表什麼</h3>
         <ul>
-          <li><b>新增與切換代理</b>：點擊代理分頁列的 <code>＋</code> 或右鍵可建立多個主代理或子代理（<code>↳</code>）。</li>
-          <li><b>三種檢視模式</b>（點頂部「🤖 N 個代理在線 ▾」切換）：
-            <ol>
-              <li><b>🗖 分頁模式</b>：一次專注檢視單一代理與其專屬終端機。</li>
-              <li><b>🗗 並排監控模式 (Split View)</b>：多個代理並排同時顯示！<b>直接用滑鼠點擊任一代理的對話框，該代理外框會立刻變成亮藍色框（<code>#38bdf8</code>）</b>，且下方輸入框頂部會同步顯示「🎯 正在輸入至：該代理名稱」，打字送出就會直接進入該代理！</li>
-              <li><b>🕸 代理畫布模式 (Canvas View)</b>：以節點卡片呈現所有代理，可拖線串接兩個代理共用終端機或互傳結果。</li>
-            </ol>
-          </li>
-          <li><b>⚡ 多代理同時實作</b>：點擊輸入框右上角的「⚡ 多代理同時實作」按鈕，每行輸入一項子任務，系統會自動開啟對應數量的代理並切換為並排模式同時執行！</li>
+          <li><b>黃色</b>：正在做事</li>
+          <li><b>藍色</b>：在等你回覆或確認</li>
+          <li><b>紅色</b>：出錯或額度用完</li>
+          <li><b>綠色</b>：做完、閒置中</li>
+        </ul>
+        <h3>關掉代理</h3>
+        <p>點卡片上的 ✕，或用滑鼠中鍵點卡片。6 秒內可以按「復原」。關掉的代理，對話還是會留在「對話」紀錄裡。</p>
+        <h3>五種看法（上方切換）</h3>
+        <ul>
+          <li><b>聚焦</b>：一次看一個代理。</li>
+          <li><b>並排</b>：同時看好幾個。3 個以上時中間那個最大、左右露出一部分；按左右箭頭、按住空白處左右拖、或按 <code>Ctrl + Shift + ← / →</code> 換下一個。</li>
+          <li><b>畫布</b>：把代理和工具畫成卡片，用線連起來分工（見第 4 節）。</li>
+          <li><b>總覽</b>：所有代理的狀態一覽。</li>
+          <li><b>待處理</b>：只列出錯和在等你的代理；沒有的話這頁是空的。</li>
         </ul>
         """
     ),
     (
-        "model_routing",
-        "🧠 3. 模型選擇、自動路由與本機 Ollama",
+        "canvas",
+        "4. 畫布：便利貼、圖片、連結、讀取電腦",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>🧠 3. 模型選擇、智慧自動路由與本機 Ollama</h2>
+        <h2>4. 畫布：便利貼、圖片、連結、讀取電腦</h2>
+        <p>切到「畫布」，上方有工具按鈕，點一下或拖到畫布上就會新增：</p>
         <ul>
-          <li><b>🌐 9 大雲端 API + DeepSeek + 地端 Ollama</b>：支援 Google Gemini、OpenRouter、OpenAI、Anthropic Claude、Groq、Cerebras、NVIDIA AI、Cohere、Mistral AI 與本機 Ollama。完整申請與防爆帳步驟請見官網：<a href='https://syntraagent.keli260530.workers.dev/guide#api-providers' style='color:#38bdf8;'>API 連接教學</a> ｜ <a href='https://syntraagent.keli260530.workers.dev/hardware' style='color:#38bdf8;'>硬體與地端模型推薦</a>。</li>
-          <li><b>🔒 嚴格鎖定指定模型</b>：當您在輸入框下方模型選單手動指定特定模型（例如某個 Gemini 模型或本機 Ollama 模型）時，系統會<b>嚴格鎖定只使用您指定的模型</b>，絕不偷偷切換至其他模型。</li>
-          <li><b>🚀 本機 Ollama 自動喚醒</b>：當您選擇本機 Ollama 自動掃描到的模型而本機尚未開啟 Ollama 時，系統會自動在背景啟動 <code>ollama serve</code>。</li>
-          <li><b>🤖 智慧自動路由與彈性冷卻 (Auto Router)</b>：若選擇「🤖 智慧自動路由」，系統會依任務複雜度（L1 輕量問答 ～ L4 深度架構研發、視覺圖片、桌控工具）自動匹配最佳模型；當某組金鑰觸發限流 (HTTP 429) 時，會自動將該端點冷卻並無縫切至其他備援金鑰。</li>
-          <li><b>💡 白話錯誤診斷</b>：若遇到 API 額度用盡 (HTTP 429)、舊模型停用 (HTTP 404)、金鑰錯誤 (HTTP 401/403) 或本機未安裝模型，系統會同時給出<b>白話原因說明、具體解決步驟</b>與原始錯誤訊息。</li>
+          <li><b>便利貼</b>：寫給代理看的說明。可以直接打字，也能按「從電腦載入檔案」或把 Word、PowerPoint、Excel、PDF、文字檔拖進去，內容會放進便利貼。</li>
+          <li><b>圖片</b>：選一張圖，卡片上會顯示縮圖，代理也會讀到圖裡的文字。</li>
+          <li><b>連結</b>：貼網址，卡片會顯示網頁標題、說明和縮圖；右鍵可以在瀏覽器開啟。</li>
+          <li><b>讀取電腦</b>：允許代理查一個資料夾，或讀目前畫面上的文字。</li>
         </ul>
+        <h3>把工具交給代理</h3>
+        <p>從工具卡片邊上的小圓點拖一條線到代理卡片，代理就能用它。工具和工具之間不能連，連錯時畫面上會跳紅色提示。</p>
+        <h3>代理和代理連線</h3>
+        <p>從一個代理拖線到另一個代理，會問你要「串接」（共用終端、互傳訊息）、「讓它們對話」或「變成子代理」。</p>
+        <h3>調整卡片</h3>
+        <p>按住卡片中間拖動位置；滑鼠移到邊框或角落變成箭頭時，拖動就能調大小。</p>
         """
     ),
     (
-        "desktop_control",
-        "🖥️ 4. 桌面自動化、無障礙樹與軟體權限",
+        "models",
+        "5. 接上 AI 模型",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>🖥️ 4. 桌面自動化、無障礙語意樹與軟體權限控制</h2>
-        <ul>
-          <li><b>📱 AI 可使用的應用程式權限（預設僅開啟 Google）</b>：
-            進入「⚙️ 設定 → 🔐 權限與功能」，系統會自動掃描電腦上所有已安裝軟體與桌面捷徑並以開關列出。<b>預設除 Google 相關軟體外全部為關閉</b>，您可隨時用開關授權特定軟體。</li>
-          <li><b>🖥️ 本機軟體深度操作</b>：當您請 AI 操作本機軟體（例如「用桌面上的 Gemini 搜尋並建立筆記本」），AI 會直接啟動本機執行檔並透過 Windows UIA 無障礙語意樹（<code>inspect_accessibility_tree</code> / <code>ui_invoke</code> / <code>ui_type</code>）精準點擊按鈕與輸入文字。</li>
-          <li><b>🛡️ 四級執行審批模式</b>（輸入框右下角 <code>🛡️ Mode ▾</code>）：
-            支援 <code>Request Review</code>（每步審批）、<code>Default</code>（標準防護）、<code>Auto</code>（智慧判定）、<code>Turbo</code>（全速自動化）。</li>
-        </ul>
-        """
-    ),
-    (
-        "security_center",
-        "🛡️ 5. 基礎安全護欄與官方資安防護 DLC",
-        """
-        <h2 style='color:#38bdf8; margin-top:0;'>🛡️ 5. 基礎安全護欄與官方資安防護 DLC（按需動態載入）</h2>
-        <p style='color:#94a3b8;'><b>主程式預設保持輕量：</b>內建本機沙箱執行、遊戲／看片自動暫停（ContextGuard）、敏感視窗遮罩，以及聊天發訊／結帳付款強制確認。以下進階防毒、網路封鎖、BYOVD 與記憶體哨兵皆屬於<b>選配官方安全防護 DLC</b>，僅於安裝並啟用 DLC 時才會動態載入，未啟用零負擔。</p>
-        <ul>
-          <li><b>🧼 檔案清洗 (CDR) 與掃毒 (DLC)</b>：去除 PDF/Office/圖片中潛藏的巨集與腳本威脅，並結合本地啟發式與 Windows Defender 深度掃描。</li>
-          <li><b>🌐 網路防護與動態白名單 (DLC)</b>：
-            <ul>
-              <li>自動識別並放行合法認證軟體（如 <b>Spotify、Claude、ChatGPT、Google、VS Code</b> 及您已開啟權限的軟體），避免正常連線被誤判為異常。</li>
-              <li>點擊「🔍 檢查對外連線」後，任何未在白名單的連線右側皆有<b>「➕ 一鍵加入白名單」</b>按鈕，點一下即可將該軟體或 IP 納入信任白名單。</li>
-            </ul>
-          </li>
-          <li><b>🪤 勒索病毒與可疑程序防護（兩階段分離，DLC）</b>：
-            提供獨立的<b>「🔍 1. 掃描可疑程序」</b>（僅掃描列出，不自動誤殺）與<b>「🛑 2. 終止可疑程序」</b>按鈕，讓您先檢視清單再決定是否終止。</li>
-          <li><b>🔒 檔案防篡改與機密文件快照（相容 Windows Update，DLC）</b>：
-            <ul>
-              <li><b>絕不阻擋 Windows 更新</b>：內建 Windows Update 與 <code>C:\\Windows</code> 核心白名單，系統更新完全順暢。</li>
-              <li><b>📄 重要機密文件 (Word / Excel / PDF) 防篡改快照</b>：自動為您的 <code>.docx</code>、<code>.xlsx</code>、<code>.pptx</code>、<code>.pdf</code> 建立加密保險庫快照。平時可正常用 Word 編輯；萬一遭病毒竄改或加密，點擊<b>「💊 檢查並自動修復」</b>即可 0 秒原位還原！</li>
-            </ul>
-          </li>
-        </ul>
+        <h2>5. 接上 AI 模型</h2>
+        <ol>
+          <li>點左下角齒輪「設定」→「API」，貼上任何一家服務商的 API 金鑰（Gemini、OpenAI、Claude、OpenRouter、DeepSeek…都可以），Syntra 會自己認出是哪一家。</li>
+          <li>也可以用本機模型（Ollama）：裝好 Ollama 後在同一頁按「掃描本機模型」。</li>
+          <li>輸入框下方的模型選單選「智慧自動路由」，Syntra 會依任務難易度挑模型，某一家額度用完會自動換別家。想固定用某一個模型，就在這個選單直接選它。</li>
+        </ol>
+        <p>API 金鑰申請步驟請見官網：<a href='https://syntraagent.keli260530.workers.dev/guide#api-providers' style='color:#38bdf8;'>API 連接教學</a>。</p>
         """
     ),
     (
-        "google_and_daily",
-        "🌐 6. Google 雲端漫遊、個資保護與日常管家",
+        "apps_permissions",
+        "6. 讓 AI 用哪些軟體（權限）",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>🌐 6. Google 帳號漫遊、個資保護保險庫與日常電腦管家</h2>
-        <ul>
-          <li><b>🌐 頂部右側 Google 登入</b>：點擊選單列最右邊的「🌐 Google 登入 (Sign in)」即可啟動瀏覽器 OAuth 授權。</li>
-          <li><b>🔒 獨立個資保護資料夾 (<code>user_profile/</code>)</b>：個人化習慣、記憶與日常紀錄存放在你電腦的「文件\\Syntra\\user_profile」，不會放進程式碼庫 (Git)；登入 Google 並同意後才會備份到你自己的 Google Drive。注意：執行任務時，AI 需要看的畫面截圖、檔案內容與對話會傳給你選用的模型服務商（使用本機模型則不會離開電腦）。</li>
-          <li><b>🧹 桌面/下載區自動整理與一鍵還原</b>：
-            點擊「🧹 整理下載區」或「🖥️ 整理桌面」會先預覽分類結果；整理後若不滿意，隨時點擊旁邊的<b>「↩️ 還原整理」</b>即可依整理紀錄把檔案搬回原本位置（整理後又被移動或刪除的檔案無法還原）。</li>
-          <li><b>📊 用機報告與情境切換</b>：即時統計開發、瀏覽、通訊、娛樂時長並給出護眼建議；支援一鍵切換「💻 工作 / 🎤 開會 / 🎮 娛樂 / 🌿 休息」模式。</li>
-        </ul>
+        <h2>6. 讓 AI 用哪些軟體（權限）</h2>
+        <ol>
+          <li>點「設定」→「應用程式」，會列出電腦上裝的軟體。</li>
+          <li>開關打開的軟體，AI 才能操作；沒打開的，任何模式下都不能用。</li>
+          <li>付款、傳訊息、刪除這類重要動作，AI 一定會先停下來問你。</li>
+        </ol>
+        <p>防護等級（每一步都問、只問重要的、或全自動）在左下角「更多 → 防護等級」切換。</p>
         """
     ),
     (
-        "addons_and_update",
-        "🧩 7. 選配擴充模組 (DLC)、字體大小與熱更新",
+        "automation",
+        "7. 排程與自動監督",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>🧩 7. 選配擴充模組 (DLC)、字體大小設定與數位簽章熱更新</h2>
+        <h2>7. 排程與自動監督</h2>
+        <h3>定時讓 AI 做事</h3>
+        <p>點左邊「自動化」→「排程」→ 新增，寫好要做什麼和時間（例如每天早上 9 點整理下載資料夾）。點清單裡的任一排程可以看它要做什麼、上次結果和執行紀錄。也可以直接跟 AI 說「每天 9 點幫我…」。</p>
+        <h3>看著某個視窗自動處理</h3>
+        <p>點左邊「監看」→「螢幕」，在清單點一個要看的視窗（或整個螢幕），寫好要監督的目標後按「啟動自動監督」。連續修不好幾次會自動停下來問你，次數和檢查間隔在「設定 → 一般 → 自動監督」調整。</p>
+        """
+    ),
+    (
+        "google_daily",
+        "8. Google 帳號與日常整理",
+        """
+        <h2>8. Google 帳號與日常整理</h2>
+        <ol>
+          <li>點左邊「連接」→「Google 與習慣」→「登入 Google 帳號授權」，在瀏覽器同意後，AI 就能幫你處理 Gmail、雲端硬碟、日曆、文件。</li>
+          <li>「整理下載區」「整理桌面」會先讓你看分類結果再搬；不滿意按「還原整理」搬回原位。</li>
+        </ol>
+        <p>你的個人資料存在「文件\Syntra」資料夾。AI 執行任務時看到的畫面和檔案內容，會傳給你選用的模型服務商；用本機模型則不會離開電腦。</p>
+        """
+    ),
+    (
+        "personal_remote",
+        "9. 個人資訊、手機遠端控制",
+        """
+        <h2>9. 個人資訊、手機遠端控制</h2>
+        <h3>個人資訊</h3>
+        <p>「設定 →  個人資訊」可以存姓名、電話、地址、信用卡、帳號密碼，資料加密存在你的電腦。每一筆都能單獨設定 AI 可不可以用；密碼、卡號這類 AI 看不到，只能由程式幫你填入，信用卡每次使用都會問你。</p>
+        <h3>用手機下指令</h3>
+        <p>「設定 → Discord / 遠端通道」填入 Discord 或 Telegram 機器人的 Token，就能在手機傳訊息給 Syntra，並收到進度和需要你確認的通知。白名單沒填的人一律不能用。</p>
+        """
+    ),
+    (
+        "settings_update",
+        "10. 字級、主題、語言與更新",
+        """
+        <h2>10. 字級、主題、語言與更新</h2>
         <ul>
-          <li><b>🔤 字體大小設定</b>：已整合至「⚙️ 設定 → 一般設定 → 🔤 介面文字大小與縮放比例」，支援 Word 標準字級 (8~72pt) 與百分比滑桿 (50%~300%)，亦支援 <code>Ctrl + 滑鼠滾輪</code>。</li>
-          <li><b>🧩 選配擴充模組 (DLC)</b>：如「💰 個人財務與帳單記帳管家」、「🎓 學術文獻與深度研究助手」、「🌿 個人健康與習慣教練」，預設關閉，可於「⚙️ 設定 → 權限與功能」自由勾選啟用。</li>
-          <li><b>🔏 官方數位簽章與零停機熱更新</b>：所有主程式熱更新包與 DLC/DLL 模組均採用 <code>Ed25519 + HMAC-SHA256</code> 官方雙重簽章驗證，點擊頂部右側「🔄 檢查更新」即可檢查網頁更新並驗證模組簽章。</li>
+          <li><b>字太小或太大</b>：<code>Ctrl + 滑鼠滾輪</code> 調整，<code>Ctrl + 0</code> 回到預設；也可以在「設定 → 一般」調。</li>
+          <li><b>深色／淺色</b>：「設定 → 一般 → 外觀主題」，可選跟隨 Windows。</li>
+          <li><b>介面語言</b>：「設定 → 一般 → 語言」。</li>
+          <li><b>更新</b>：有新版時左邊圖示列「設定」上方會出現藍色下載圖示，點它看這版改了什麼，再按「更新並重開」。你的設定和對話都會保留。</li>
+          <li><b>選配模組（DLC）</b>：「設定 → 選配模組」，例如進階防毒，要用才開。</li>
         </ul>
         """
     ),
     (
         "shortcuts",
-        "⌨️ 8. 快捷鍵與斜線指令 (/) 速查表",
+        "11. 快捷鍵",
         """
-        <h2 style='color:#38bdf8; margin-top:0;'>⌨️ 8. 快捷鍵與斜線指令速查表</h2>
-        <h4>⌨️ 全域與視窗快捷鍵</h4>
+        <h2>11. 快捷鍵</h2>
         <ul>
-          <li><code>Ctrl + Alt + Q</code> 或 <code>Ctrl + Shift + F12</code>：🛑 緊急停止所有代理與桌面操作 (Kill Switch)</li>
-          <li><code>Ctrl + Shift + Space</code>：召喚懸浮快速輸入列</li>
-          <li><code>Ctrl + T</code>：開啟新對話　|　<code>Ctrl + N</code>：多開新視窗</li>
-          <li><code>Ctrl + 滑鼠滾輪</code> 或 <code>Ctrl + +/-/0</code>：無段縮放介面字體大小</li>
-          <li><code>Enter</code>：送出訊息　|　<code>Shift + Enter</code>：輸入框內換行</li>
-        </ul>
-        <h4>⚡ 常用斜線指令（可點輸入框左下角 <code>+</code> → <code>⚡ 快捷指令庫</code> 直接點選）</h4>
-        <ul>
-          <li><code>/audit</code>：全方位架構與資安漏洞審查　|　<code>/fix</code>：自動診斷報錯並修復程式碼</li>
-          <li><code>/test</code>：自動撰寫並執行單元測試　|　<code>/git</code>：檢查 Git 狀態與產生變更摘要</li>
-          <li><code>/browser</code>：深度瀏覽與擷取網頁重點　|　<code>/sec</code>：執行系統資安與防毒巡檢</li>
-        </ul>
-        """
-    ),
-    (
-        "remote_and_mcp",
-        "📡 9. 遠端控制 (Discord/TG/Webhook)、MCP 與個人資訊",
-        """
-        <h2 style='color:#38bdf8; margin-top:0;'>📡 9. 遠端控制通道、MCP 伺服器、Skills 與加密個人資訊</h2>
-        <ul>
-          <li><b>🤖 Discord / Telegram / Webhook 遠端控制</b>：前往「⚙️ 設定 → Discord / 遠端通道」，可填入 Discord Bot Token、Telegram Bot Token 或啟用本機 Webhook，出門在外也能直接用手機下指令並接收執行進度與審批通知。</li>
-          <li><b>🔌 MCP 伺服器與自訂 Skills</b>：在右側面板「🔌 Skills &amp; MCP 管理」可一鍵掛載外部 MCP 工具伺服器或匯入自訂技能，擴充讀寫資料庫、日曆、雲端硬碟等能力。</li>
-          <li><b>🔐 本機加密個人資訊</b>：於「⚙️ 設定 → 🔐 個人資訊」以本機加密保存個人基本資料（姓名、電話、Email、地址…）、信用卡、帳號密碼與證件號碼，每一筆都可以單獨設定 AI 能不能使用。密碼、卡號、證件號碼 AI 看不到，只能由程式代填；個人基本資料在你同意後 AI 才讀得到，用來填表、訂位。模型用的 API 金鑰在「設定 → API」。</li>
-          <li><b>🚀 重新檢視新手引導</b>：隨時可從頂部選單「說明 → 🚀 新手引導與功能介紹」重開 5 語系開箱引導與官網教學連結。</li>
+          <li><code>Ctrl + K</code>：找任何功能</li>
+          <li><code>Ctrl + B</code>：收起／打開左邊面板</li>
+          <li><code>Ctrl + Shift + ← / →</code>：並排時換上一個／下一個代理</li>
+          <li><code>Ctrl + Shift + Space</code>：在任何畫面叫出快速輸入列</li>
+          <li><code>Ctrl + Alt + S</code>：框選畫面的一塊來發問</li>
+          <li><code>Ctrl + Alt + Q</code>：緊急停止所有代理和桌面操作</li>
+          <li><code>Ctrl + 滑鼠滾輪</code>／<code>Ctrl + 0</code>：放大縮小字／回到預設</li>
+          <li><code>F1</code>：打開這份說明</li>
+          <li><code>Enter</code> 送出、<code>Shift + Enter</code> 換行</li>
         </ul>
         """
     ),
@@ -1221,7 +1223,7 @@ class SyntraUserGuideDialog(QDialog):
     def __init__(self, parent=None, initial_key: str = "quickstart"):
         super().__init__(parent)
         self.setWindowTitle("📖 Syntra 星樞 · 完整分類使用說明指南 (User Guide)")
-        self.resize(880, 600)
+        self._fit_to_screen(1120, 780)
         self.setStyleSheet("""
             QDialog { background-color: #0e1015; color: #f1f5f9; }
             QListWidget {
@@ -1235,8 +1237,7 @@ class SyntraUserGuideDialog(QDialog):
                 padding: 9px 10px;
                 border-radius: 6px;
                 color: #cbd5e1;
-                font-size: 12.5px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QListWidget::item:hover { background: rgba(56, 189, 248, 0.12); }
             QListWidget::item:selected { background: #2563eb; color: #ffffff; }
@@ -1244,9 +1245,9 @@ class SyntraUserGuideDialog(QDialog):
                 background: #141824;
                 border: 1px solid rgba(148, 163, 184, 0.18);
                 border-radius: 8px;
-                padding: 14px;
+                padding: 16px 20px;
                 color: #e2e8f0;
-                font-size: 13.5px;
+                font-size: 14px;
             }
         """)
 
@@ -1261,15 +1262,18 @@ class SyntraUserGuideDialog(QDialog):
         top_row.addStretch()
 
         self.search_edit = QLineEdit()
-        self.search_edit.setPlaceholderText("🔍 搜尋說明關鍵字（例如：並排、白名單、Ollama、還原、字體）...")
-        self.search_edit.setFixedWidth(340)
+        self.search_edit.setPlaceholderText("搜尋說明（例如：排程、並排、字級）")
+        self.search_edit.setMinimumWidth(260)
         self.search_edit.textChanged.connect(self._on_search)
         top_row.addWidget(self.search_edit)
         root.addLayout(top_row)
 
         split = QSplitter(Qt.Horizontal)
         self.nav_list = QListWidget()
-        self.nav_list.setFixedWidth(255)
+        self.nav_list.setMinimumWidth(240)
+        self.nav_list.setMaximumWidth(340)
+        self.nav_list.setWordWrap(True)                 # 標題太長就換行，不會被切掉
+        self.nav_list.setTextElideMode(Qt.ElideNone)
         self.viewer = QTextBrowser()
         self.viewer.setOpenExternalLinks(True)
 
@@ -1284,11 +1288,12 @@ class SyntraUserGuideDialog(QDialog):
         split.setStretchFactor(0, 0)
         split.addWidget(self.viewer)
         split.setStretchFactor(1, 1)
+        split.setSizes([290, 800])
         root.addWidget(split, 1)
 
         bot_row = QHBoxLayout()
-        lbl_tip = QLabel("💡 提示：任何功能也可直接在對話框詢問 AI，或按 Ctrl+Alt+Q 緊急停止所有操作。")
-        lbl_tip.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        lbl_tip = QLabel("找不到的功能，按 Ctrl+K 搜尋，或直接在輸入框問 AI「怎麼做…」。")
+        lbl_tip.setStyleSheet("color: #94a3b8;")
         bot_row.addWidget(lbl_tip)
         bot_row.addStretch()
         btn_close = QPushButton("關閉說明")
@@ -1298,6 +1303,20 @@ class SyntraUserGuideDialog(QDialog):
         root.addLayout(bot_row)
 
         self.select_section(initial_key)
+
+    def _fit_to_screen(self, w: int, h: int):
+        try:
+            from PySide6.QtWidgets import QApplication
+            scr = (self.parent().screen() if self.parent() is not None else None) or QApplication.primaryScreen()
+            av = scr.availableGeometry()
+            w, h = min(w, int(av.width() * 0.88)), min(h, int(av.height() * 0.88))
+        except Exception:
+            pass
+        self.resize(w, h)
+
+    _CSS = ("<style>h2{color:#38bdf8;font-size:19px;margin:0 0 10px 0;}"
+            "h3{color:#e2e8f0;font-size:15px;margin:16px 0 4px 0;}"
+            "li{margin:4px 0;} code{background:#1e2533;color:#fbbf24;padding:1px 4px;}</style>")
 
     def select_section(self, key: str):
         for i in range(self.nav_list.count()):
@@ -1310,7 +1329,7 @@ class SyntraUserGuideDialog(QDialog):
         if 0 <= row < len(USER_GUIDE_SECTIONS):
             _, _, body_html = USER_GUIDE_SECTIONS[row]
             self.viewer.setHtml(
-                "<div style='line-height:1.65; font-family:\"Segoe UI\",\"Microsoft JhengHei\",sans-serif;'>"
+                self._CSS + "<div style='line-height:1.7; font-family:\"Segoe UI\",\"Microsoft JhengHei\",sans-serif;'>"
                 + body_html
                 + "</div>"
             )
@@ -1326,7 +1345,7 @@ class SyntraUserGuideDialog(QDialog):
                 matched_html.append(body)
         if matched_html:
             self.viewer.setHtml(
-                "<div style='line-height:1.65; font-family:\"Segoe UI\",\"Microsoft JhengHei\",sans-serif;'>"
+                self._CSS + "<div style='line-height:1.7; font-family:\"Segoe UI\",\"Microsoft JhengHei\",sans-serif;'>"
                 + "<hr style='border:1px solid #1e293b; margin:14px 0;'>".join(matched_html)
                 + "</div>"
             )
@@ -1336,7 +1355,7 @@ class SyntraUserGuideDialog(QDialog):
 
 def open_user_guide_dialog(main_win: Any, section_key: str = "quickstart") -> None:
     dlg = SyntraUserGuideDialog(main_win, initial_key=section_key)
-    dlg.exec_()
+    dlg.exec()
 
 
 # ==============================================================================
@@ -1416,12 +1435,7 @@ def _setup_menubar_right_google_and_help_guide(main_win: Any) -> None:
             act_sec = menu_help.addAction(sec_title)
             act_sec.triggered.connect(lambda _=False, k=sec_key: open_user_guide_dialog(main_win, k))
 
-        menu_help.addSeparator()
-        act_chk_upd = menu_help.addAction("🔄 檢查網頁更新與 DLC 數位簽章狀態")
-        act_chk_upd.triggered.connect(lambda: _on_check_hot_update_clicked(main_win))
-        menu_help.addSeparator()
-        act_help_kill = menu_help.addAction("🛑 緊急停止所有代理與桌面操作 (Ctrl+Alt+Q)")
-        act_help_kill.triggered.connect(main_win.trigger_kill_switch)
+        # 說明選單只放教學；檢查更新在「設定 → 一般 → 軟體更新」與 Ctrl+K，緊急停止用 Ctrl+Alt+Q 或 Ctrl+K
 
     # B. 右上角 Corner Widget：檢查更新 + Google 登入
     corner_box = QWidget(menubar)
@@ -1440,8 +1454,7 @@ def _setup_menubar_right_google_and_help_guide(main_win: Any) -> None:
             border: 1px solid rgba(56, 189, 248, 0.35);
             border-radius: 5px;
             padding: 2px 8px;
-            font-size: 11.5px;
-            font-weight: 600;
+            font-weight: 700;
         }
         QPushButton:hover {
             background: rgba(56, 189, 248, 0.25);
@@ -1483,7 +1496,6 @@ def _setup_menubar_right_google_and_help_guide(main_win: Any) -> None:
                         border-radius: 5px;
                         padding: 2px 10px;
                         font-weight: 700;
-                        font-size: 11.5px;
                     }
                     QToolButton:hover { background-color: #047857; color: #ffffff; }
                     QToolButton::menu-indicator { image: none; width: 0px; }
@@ -1498,7 +1510,6 @@ def _setup_menubar_right_google_and_help_guide(main_win: Any) -> None:
                         border-radius: 5px;
                         padding: 2px 10px;
                         font-weight: 700;
-                        font-size: 11.5px;
                     }
                     QToolButton:hover { background-color: #1d4ed8; }
                     QToolButton::menu-indicator { image: none; width: 0px; }
@@ -1584,22 +1595,36 @@ def _fix_explorer_icons_and_windows_common_folders(main_win: Any) -> None:
 
         tree.clear()
 
+        # 使用者自己選過資料夾才展開「目前資料夾」；沒選過＝預設空白，只列常用資料夾讓人挑（不然一打開就一大串）
+        try:
+            sm = main_win.settings_manager
+            chosen = str(sm.get("last_explorer_dir", "") or sm.get("workspace_dir", "") or "")
+        except Exception:
+            chosen = ""
+        has_folder = bool(chosen) and bool(root_dir) and Path(root_dir).exists()
+
         # 1. 頂部群組：⭐ Windows 常用資料夾 (Quick Access)
         qa_root = QTreeWidgetItem(tree)
-        qa_root.setText(0, "⭐ 常用資料夾 (Windows Quick Access)")
+        qa_root.setText(0, "⭐ 常用資料夾")
+        qa_root.setToolTip(0, "Windows 的常用資料夾；雙擊一個就切換到那裡")
         qa_root.setData(0, Qt.UserRole, "")
-        qa_root.setExpanded(True)
         for label, fpath in _get_windows_common_folders():
             qa_item = QTreeWidgetItem(qa_root)
             qa_item.setText(0, label)
             qa_item.setData(0, Qt.UserRole, str(fpath))
-            qa_item.setToolTip(0, f"雙擊或右鍵切換至：{fpath}")
+            qa_item.setToolTip(0, f"雙擊切換到：{fpath}")
+        qa_root.setExpanded(not has_folder)
+
+        if not has_folder:
+            hint = QTreeWidgetItem(tree)
+            hint.setText(0, "雙擊上面一個資料夾開始，或按右上角 📂 開啟其他資料夾")
+            hint.setData(0, Qt.UserRole, "")
+            hint.setFlags(Qt.NoItemFlags)
+            hint.setForeground(0, QColor("#7b8494"))
+            return
 
         # 2. 當前停留的工作資料夾
-        if not root_dir or not root_dir.exists():
-            from core import runtime_paths as _rp
-            _desk = _rp.desktop_dir()
-            root_dir = _desk if _desk.exists() else Path.home()
+        root_dir = Path(root_dir)
 
         cur_root = QTreeWidgetItem(tree)
         cur_root.setText(0, f"📂 目前資料夾：{root_dir.name}")
@@ -1622,7 +1647,7 @@ def _fix_explorer_icons_and_windows_common_folders(main_win: Any) -> None:
                     if p.is_dir():
                         item.setText(0, f"📁 {p.name}")
                         if depth < 1:
-                            _add_children(item, p, depth + 1)
+                            _add_children(item, p, depth + 1)     # 先讀好下一層，但保持收起（要看才點開）
                     else:
                         ext = p.suffix.lower()
                         icon = "📄"
@@ -1835,7 +1860,7 @@ def _fix_schedule_list_overlap(main_win: Any) -> None:
             lbl_title.setMinimumHeight(18)
 
             lbl_sub = QLabel(f"⏱️ 每 {interval} 分 · 下次 {next_t}")
-            lbl_sub.setStyleSheet("color: #94a3b8; font-size: 10.5px; border: none; background: transparent;")
+            lbl_sub.setStyleSheet("color: #94a3b8; border: none; background: transparent;")
             lbl_sub.setMinimumHeight(16)
 
             txt_box.addWidget(lbl_title)
@@ -1900,9 +1925,28 @@ def _setup_split_view_blue_border_and_input_indicator(main_win: Any) -> None:
         t_lay.setContentsMargins(4, 0, 4, 2)
         t_lay.setSpacing(8)
 
-        lbl_target = QLabel("🎯 正在輸入至：<b>🤖 代理 #1</b>")
-        lbl_target.setStyleSheet("color: #38bdf8; font-size: 11.5px; font-weight: 600; background: transparent; border: none;")
+        lbl_target = QLabel("正在輸入至：")
+        lbl_target.setStyleSheet("color: #38bdf8; font-weight: 700; background: transparent; border: none;")
         t_lay.addWidget(lbl_target)
+        # 畫布／分頁：自己選要傳給哪個代理；並排：固定傳給中間那個（鎖住）
+        from PySide6.QtWidgets import QComboBox
+        combo_target = QComboBox()
+        combo_target.setObjectName("comboInputTarget")
+        combo_target.setCursor(Qt.PointingHandCursor)
+        combo_target.setMinimumWidth(170)
+        combo_target.setSizeAdjustPolicy(QComboBox.AdjustToContents)
+        combo_target.setToolTip("選擇這個輸入框要傳給哪個代理")
+        combo_target.setProperty("_no_dirty", True)
+
+        def _on_target_chosen(idx: int):
+            aid = combo_target.itemData(idx)
+            if aid and aid != getattr(main_win, "active_agent_id", None):
+                main_win.switch_to_agent(aid)
+        combo_target.activated.connect(_on_target_chosen)
+        t_lay.addWidget(combo_target)
+        lbl_target_hint = QLabel("")
+        lbl_target_hint.setStyleSheet("color: #94a3b8; font-weight: normal; background: transparent; border: none;")
+        t_lay.addWidget(lbl_target_hint)
         t_lay.addStretch()
 
         btn_parallel = QPushButton("⚡ 多代理同時實作 (Parallel Run)")
@@ -1917,7 +1961,7 @@ def _setup_split_view_blue_border_and_input_indicator(main_win: Any) -> None:
                 border-radius: 5px;
                 padding: 1px 8px;
                 font-size: 11px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QPushButton:hover {
                 background: #0284c7;
@@ -1929,6 +1973,8 @@ def _setup_split_view_blue_border_and_input_indicator(main_win: Any) -> None:
 
         card.card_layout.insertWidget(0, target_bar)
         card.lbl_active_agent_target = lbl_target
+        card.combo_input_target = combo_target
+        card.lbl_input_target_hint = lbl_target_hint
 
     def _refresh_active_agent_visuals():
         active_id = getattr(main_win, "active_agent_id", "")
@@ -1940,30 +1986,48 @@ def _setup_split_view_blue_border_and_input_indicator(main_win: Any) -> None:
             attach_chat_browser_enhancements(main_win, s)
             pw = getattr(s, "panel_widget", None)
             if pw is not None:
-                pw.setObjectName(f"agentPanel_{aid}")
+                if pw.objectName() != f"agentPanel_{aid}":
+                    pw.setObjectName(f"agentPanel_{aid}")
                 if aid == active_id:
-                    pw.setStyleSheet(
-                        f"QFrame#agentPanel_{aid} {{"
-                        " background: #141926;"
-                        " border: 2px solid #38bdf8;"
-                        " border-radius: 10px;"
-                        "}"
-                    )
+                    qss = (f"QFrame#agentPanel_{aid} {{"
+                           " background: #141926;"
+                           " border: 2px solid #38bdf8;"
+                           " border-radius: 10px;"
+                           "}")
                 else:
-                    pw.setStyleSheet(
-                        f"QFrame#agentPanel_{aid} {{"
-                        " background: #12151e;"
-                        " border: 1px solid rgba(255, 255, 255, 0.08);"
-                        " border-radius: 10px;"
-                        "}"
-                    )
+                    qss = (f"QFrame#agentPanel_{aid} {{"
+                           " background: #12151e;"
+                           " border: 1px solid rgba(255, 255, 255, 0.08);"
+                           " border-radius: 10px;"
+                           "}")
+                # 樣式沒變就不要重設：setStyleSheet 會把整個代理面板（聊天紀錄、終端…）的樣式全部重算一次
+                if pw.styleSheet() != qss:
+                    pw.setStyleSheet(qss)
 
-        if card is not None and hasattr(card, "lbl_active_agent_target"):
-            mode_hint = "（並排模式：點擊上方任一對話框即可切換輸入對象）" if getattr(main_win, "is_split_view", False) else ""
-            card.lbl_active_agent_target.setText(
-                f"🎯 正在輸入至：<b style='color:#60a5fa;'>{html.escape(active_name)}</b> "
-                f"<span style='color:#94a3b8;font-weight:normal;'>{mode_hint}</span>"
-            )
+        if card is not None and hasattr(card, "combo_input_target"):
+            combo = card.combo_input_target
+            split_on = getattr(main_win, "agent_view_mode", "tab") == "split" or getattr(main_win, "is_split_view", False)
+            items = [(aid, main_win._agent_display_name(aid)) for aid in slots]
+            sig = tuple(items)
+            if getattr(combo, "_sig", None) != sig:
+                combo._sig = sig
+                combo.blockSignals(True)
+                combo.clear()
+                for aid, name in items:
+                    combo.addItem(name, aid)
+                combo.blockSignals(False)
+            k = combo.findData(active_id)
+            if k >= 0 and combo.currentIndex() != k:
+                combo.blockSignals(True)
+                combo.setCurrentIndex(k)
+                combo.blockSignals(False)
+            combo.setEnabled(not split_on and len(items) > 1)
+            if split_on:
+                combo.setToolTip("並排時固定傳給中間的代理；左右拖動或按 ‹ › 換代理")
+                card.lbl_input_target_hint.setText("（並排：固定傳給中間的代理）")
+            else:
+                combo.setToolTip("選擇這個輸入框要傳給哪個代理")
+                card.lbl_input_target_hint.setText("")
             if hasattr(card, "text_edit") and card.text_edit is not None:
                 card.text_edit.setPlaceholderText(
                     f"正在輸入給【{active_name}】... (Ask anything, @ to mention, / for actions)"
@@ -2018,7 +2082,7 @@ def _open_parallel_dispatch_dialog(main_win: Any) -> None:
         QPushButton {
             background: #1e293b; color: #e2e8f0;
             border: 1px solid rgba(148, 163, 184, 0.25);
-            border-radius: 7px; padding: 7px 16px; font-weight: 600;
+            border-radius: 7px; padding: 7px 16px; font-weight: 700;
         }
         QPushButton#btnRunCollab {
             background: #0284c7; color: #ffffff; border: none;
@@ -2061,7 +2125,7 @@ def _open_parallel_dispatch_dialog(main_win: Any) -> None:
     btn_row.addWidget(btn_run)
     lay.addLayout(btn_row)
 
-    if dlg.exec_() != QDialog.Accepted:
+    if dlg.exec() != QDialog.Accepted:
         return
 
     lines = [ln.strip() for ln in txt_edit.toPlainText().splitlines() if ln.strip()][:6]
@@ -2234,7 +2298,7 @@ def _fix_chat_input_card_icons_and_slash_commands(main_win: Any) -> None:
         act_files.triggered.connect(card.sig_request_files.emit)
         menu.addAction(act_files)
 
-        act_folder = QAction("📁 Folder (指定工作資料夾)", menu)
+        act_folder = QAction("📁 工作資料夾（AI 在這裡找檔案、存檔）", menu)
         act_folder.triggered.connect(card.sig_request_folder.emit)
         menu.addAction(act_folder)
 
@@ -2245,6 +2309,11 @@ def _fix_chat_input_card_icons_and_slash_commands(main_win: Any) -> None:
         act_snap = QAction("📸 Screenshot (即時螢幕截圖)", menu)
         act_snap.triggered.connect(card.sig_request_snap.emit)
         menu.addAction(act_snap)
+
+        if hasattr(card, "sig_request_share"):
+            act_share = QAction("🖥️ Share Screen (分享螢幕畫面)", menu)
+            act_share.triggered.connect(card.sig_request_share.emit)
+            menu.addAction(act_share)
 
         act_browser = QAction("🌐 Browser (深度網頁瀏覽與分析)", menu)
         act_browser.triggered.connect(card.sig_request_browser.emit)
@@ -2264,7 +2333,7 @@ def _fix_chat_input_card_icons_and_slash_commands(main_win: Any) -> None:
             cmd_menu.addAction(act_cmd)
 
         pos = card.btn_context.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4))
-        menu.exec_(pos)
+        menu.exec(pos)
 
     card._show_add_context_menu = _enhanced_show_add_context_menu
     try:
@@ -2325,8 +2394,10 @@ def _fix_chat_input_card_icons_and_slash_commands(main_win: Any) -> None:
             title_str = item.get("title", "")
             desc_str = item.get("desc", "")
             # 直接使用原生 QListWidgetItem 文字呈現（杜絕雙層 QLabel 重疊與滑鼠點擊事件被吞掉的問題！）
-            list_item = QListWidgetItem(f"{cmd_str}   【{title_str}】 — {desc_str}")
-            list_item.setSizeHint(QSize(420, 38))
+            list_item = QListWidgetItem(f"{cmd_str}   {title_str}\n{desc_str}")
+            # 高度跟著字級算（兩行字＋上下留白），字放大也不會疊在一起
+            _fm = card.slash_list.fontMetrics()
+            list_item.setSizeHint(QSize(420, _fm.height() * 2 + _fm.leading() + 14))
             list_item.setData(Qt.UserRole, cmd_str)
             list_item.setToolTip(f"點擊或按 Enter 帶入指令：{cmd_str}\n功能：{title_str}\n說明：{desc_str}")
             card.slash_list.addItem(list_item)
@@ -2362,7 +2433,7 @@ def _upgrade_security_center_ui(main_win: Any) -> None:
         net_lay = net_parent.layout() if net_parent else None
         if net_lay is not None and not hasattr(main_win, "list_scanned_conns"):
             lbl_scan_title = QLabel("<b>🔎 掃描到的對外連線（點擊右側按鈕可一鍵將該軟體或 IP 加入白名單）：</b>")
-            lbl_scan_title.setStyleSheet("color: #cbd5e1; font-size: 11.5px;")
+            lbl_scan_title.setStyleSheet("color: #cbd5e1;")
             net_lay.addWidget(lbl_scan_title)
 
             list_conns = QListWidget()
@@ -2458,7 +2529,7 @@ def _upgrade_security_center_ui(main_win: Any) -> None:
                     r_lay.setContentsMargins(6, 2, 6, 2)
                     r_lay.setSpacing(6)
                     lbl = QLabel(desc)
-                    lbl.setStyleSheet("color: #f87171;" if c.get("is_lolbin") else "color: #e2e8f0; font-size: 11.5px;")
+                    lbl.setStyleSheet("color: #f87171;" if c.get("is_lolbin") else "color: #e2e8f0;")
                     r_lay.addWidget(lbl, stretch=1)
 
                     btn_one = QPushButton("➕ 一鍵加入白名單")
@@ -2467,7 +2538,7 @@ def _upgrade_security_center_ui(main_win: Any) -> None:
                     btn_one.setStyleSheet("""
                         QPushButton {
                             background: #059669; color: white; border: none; border-radius: 4px;
-                            padding: 2px 8px; font-size: 11px; font-weight: 600;
+                            padding: 2px 8px; font-size: 11px; font-weight: 700;
                         }
                         QPushButton:hover { background: #10b981; }
                     """)
@@ -2764,7 +2835,7 @@ def _enhance_mcp_and_skills_tables(main_win: Any) -> None:
     2. 為每個儲存格補上完整的多行 Tooltip。
     3. 在表格下方新增「🔎 點選項目完整說明預覽框」，點選任一列即可在不拉全螢幕的情況下看清楚該技能或 MCP 伺服器的完整用途與參數！
     """
-    from PyQt5.QtWidgets import QHeaderView, QTableWidget
+    from PySide6.QtWidgets import QHeaderView, QTableWidget
 
     detail_label = None
     if hasattr(main_win, "table_mcp"):

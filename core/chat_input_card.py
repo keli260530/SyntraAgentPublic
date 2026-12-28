@@ -8,24 +8,13 @@ from pathlib import Path
 import re
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QCursor, QFont, QIcon, QImage, QKeyEvent, QPainter, QPixmap, QTextCursor
-from PyQt5.QtWidgets import (
-    QAction,
-    QApplication,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QMenu,
-    QPushButton,
-    QScrollArea,
-    QSizePolicy,
-    QTextEdit,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QEvent, QPoint, QRect, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QIcon, QImage, QKeyEvent, QPainter, QPixmap, QTextCursor
+from PySide6.QtWidgets import (
+    QApplication, QFrame, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QMenu, QPushButton, QScrollArea,
+    QSizePolicy, QTextEdit, QVBoxLayout, QWidget
 )
+from PySide6.QtGui import QAction
 
 from core.slash_commands import SlashCommandManager
 from ui.model_selector_popup import DefaultModelMetadataResolver, ModelOptionEntry, ModelSelectorPopup
@@ -38,12 +27,12 @@ class PromptTextEdit(QTextEdit):
     2. 嚴格限縮偵測開頭 '/' 字元，防止在一般文字或檔案路徑中誤觸發。
     3. 攔截 ↑ / ↓ / Enter / Tab / Esc 鍵盤事件以導航或退出指令面板。
     """
-    sig_send_requested = pyqtSignal()
-    sig_slash_query = pyqtSignal(str)
-    sig_slash_dismiss = pyqtSignal()
-    sig_arrow_up = pyqtSignal()
-    sig_arrow_down = pyqtSignal()
-    sig_autocomplete_commit = pyqtSignal()
+    sig_send_requested = Signal()
+    sig_slash_query = Signal(str)
+    sig_slash_dismiss = Signal()
+    sig_arrow_up = Signal()
+    sig_arrow_down = Signal()
+    sig_autocomplete_commit = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -54,7 +43,6 @@ class PromptTextEdit(QTextEdit):
                 border: none;
                 background: transparent;
                 color: #f1f5f9;
-                font-size: 13.5px;
                 font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, 'Microsoft JhengHei', sans-serif;
                 line-height: 1.45;
                 selection-background-color: #2563eb;
@@ -150,7 +138,7 @@ class AttachmentThumbnailChip(QFrame):
     縮圖附件卡片 (對齊圖五左上角)
     支援圖片縮圖、檔案圖示、名稱與一鍵移除按鈕 '✕'
     """
-    sig_remove = pyqtSignal(str)
+    sig_remove = Signal(str)
 
     def __init__(self, item_id: str, label: str, icon_str: str = "📄", pixmap: Optional[QPixmap] = None, parent=None):
         super().__init__(parent)
@@ -182,7 +170,7 @@ class AttachmentThumbnailChip(QFrame):
         short_label = label if len(label) <= 18 else label[:15] + "..."
         lbl_text = QLabel(short_label)
         lbl_text.setToolTip(label)
-        lbl_text.setStyleSheet("color: #cbd5e1; font-size: 11.5px; font-weight: 500;")
+        lbl_text.setStyleSheet("color: #cbd5e1; font-weight: 700;")
         layout.addWidget(lbl_text)
 
         btn_close = QPushButton("✕")
@@ -235,16 +223,16 @@ class _ElidedQueueLabel(QLabel):
         elided = self.fontMetrics().elidedText(prefix + one_line, Qt.ElideRight, avail)
         super().setText(elided)
         if self._steer_now:
-            self.setStyleSheet("color: #7dd3fc; font-size: 13px; font-weight: 500; background: transparent; border: none;")
+            self.setStyleSheet("color: #7dd3fc; font-size: 13px; font-weight: 700; background: transparent; border: none;")
         else:
             self.setStyleSheet("color: #e5e7eb; font-size: 13px; background: transparent; border: none;")
 
 
 class QueuedMessageRow(QFrame):
     """單筆待辦佇列列：左側顯示排隊訊息內容，右側提供『→ 立即送出／優先併入』、『✏️ 編輯』、『🗑️ 刪除』三顆互動按鈕。"""
-    sig_send_now = pyqtSignal(int)
-    sig_edit = pyqtSignal(int)
-    sig_delete = pyqtSignal(int)
+    sig_send_now = Signal(int)
+    sig_edit = Signal(int)
+    sig_delete = Signal(int)
 
     def __init__(self, index: int, text: str, steer_now: bool = False, parent=None):
         super().__init__(parent)
@@ -319,8 +307,8 @@ class QueuedMessageRow(QFrame):
 
     @staticmethod
     def _make_action_icon(kind: str, hex_color: str = "#9ca3af") -> QIcon:
-        from PyQt5.QtGui import QPen, QPolygonF
-        from PyQt5.QtCore import QPointF
+        from PySide6.QtGui import QPen, QPolygonF
+        from PySide6.QtCore import QPointF
 
         pm = QPixmap(24, 24)
         pm.fill(Qt.transparent)
@@ -369,9 +357,9 @@ class QueuedMessagesCard(QFrame):
     - 下方逐列顯示排隊中的提示詞，每列支援 `→`（立即插隊／優先併入）、`✏️`（退回編輯）、`🗑️`（刪除）
     - 佇列為空時自動隱藏，有排隊項目時自動浮現於輸入框正上方
     """
-    sig_send_now = pyqtSignal(int)
-    sig_edit_item = pyqtSignal(int)
-    sig_delete_item = pyqtSignal(int)
+    sig_send_now = Signal(int)
+    sig_edit_item = Signal(int)
+    sig_delete_item = Signal(int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -401,7 +389,7 @@ class QueuedMessagesCard(QFrame):
         hdr.setSpacing(8)
 
         self.lbl_title = QLabel("Queued Messages")
-        self.lbl_title.setStyleSheet("color: #9ca3af; font-size: 12px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_title.setStyleSheet("color: #9ca3af; font-size: 12px; font-weight: 700; background: transparent; border: none;")
         hdr.addWidget(self.lbl_title)
 
         self.lbl_count = QLabel("0")
@@ -421,7 +409,7 @@ class QueuedMessagesCard(QFrame):
         hdr.addWidget(self.lbl_count)
 
         self.lbl_subtitle = QLabel("Sends after agent finishes working · 完成後自動送出（點 → 優先併入）")
-        self.lbl_subtitle.setStyleSheet("color: #6b7280; font-size: 11.5px; background: transparent; border: none;")
+        self.lbl_subtitle.setStyleSheet("color: #6b7280; background: transparent; border: none;")
         hdr.addWidget(self.lbl_subtitle, 1)
 
         self.btn_toggle = QPushButton("")
@@ -531,17 +519,18 @@ class ChatInputCard(QFrame):
         - 左側：[+] 上下文按鈕 (圖二選單)、[⚡ 指令] 快捷按鈕、模型切換器 (圖三選單)
         - 右側：執行/審批模式切換器 (圖四選單)、📸 快捷截圖、圓形藍色發送鍵 (➔)
     """
-    sig_send_prompt = pyqtSignal(str)
-    sig_stop_turn = pyqtSignal()
-    sig_request_files = pyqtSignal()
-    sig_request_folder = pyqtSignal()
-    sig_request_snap = pyqtSignal()
-    sig_request_browser = pyqtSignal()
-    sig_request_mentions = pyqtSignal()
-    sig_model_changed = pyqtSignal(str)
-    sig_mode_changed = pyqtSignal(str)
-    sig_open_api_manager = pyqtSignal()
-    sig_chip_removed = pyqtSignal(str)
+    sig_send_prompt = Signal(str)
+    sig_stop_turn = Signal()
+    sig_request_files = Signal()
+    sig_request_folder = Signal()
+    sig_request_snap = Signal()
+    sig_request_share = Signal()   # 分享螢幕畫面：之後每則訊息自動附上該視窗／螢幕的最新畫面
+    sig_request_browser = Signal()
+    sig_request_mentions = Signal()
+    sig_model_changed = Signal(str)
+    sig_mode_changed = Signal(str)
+    sig_open_api_manager = Signal()
+    sig_chip_removed = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -592,7 +581,7 @@ class ChatInputCard(QFrame):
         header_row = QHBoxLayout()
         header_row.setContentsMargins(4, 2, 4, 2)
         lbl_h = QLabel("⚡ 快捷指令庫 (輸入字母即時比對，↑↓ 選擇，Enter 帶入)")
-        lbl_h.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 600;")
+        lbl_h.setStyleSheet("color: #64748b; font-size: 11px; font-weight: 700;")
         header_row.addWidget(lbl_h)
         header_row.addStretch()
 
@@ -605,8 +594,7 @@ class ChatInputCard(QFrame):
                 color: #94a3b8;
                 border: none;
                 border-radius: 4px;
-                font-size: 10.5px;
-                font-weight: 500;
+                font-weight: 700;
             }
             QPushButton:hover {
                 background: #ef4444;
@@ -692,7 +680,6 @@ class ChatInputCard(QFrame):
                 border: 1px solid rgba(255, 255, 255, 0.08);
                 border-radius: 6px;
                 color: #94a3b8;
-                font-size: 11.5px;
                 padding: 0 8px;
             }
             QPushButton:hover {
@@ -714,8 +701,7 @@ class ChatInputCard(QFrame):
                 background: transparent;
                 border: none;
                 color: #cbd5e1;
-                font-size: 12.5px;
-                font-weight: 500;
+                font-weight: 700;
                 padding: 0 4px;
             }
             QPushButton:hover {
@@ -738,7 +724,7 @@ class ChatInputCard(QFrame):
                 border: none;
                 color: #94a3b8;
                 font-size: 12px;
-                font-weight: 500;
+                font-weight: 700;
                 padding: 0 4px;
             }
             QPushButton:hover {
@@ -846,7 +832,6 @@ class ChatInputCard(QFrame):
             desc_str = item.get("desc")
 
             list_item = QListWidgetItem(self.slash_list)
-            list_item.setSizeHint(QSize(400, 36))
             list_item.setData(Qt.UserRole, cmd_str)
 
             container = QWidget()
@@ -860,6 +845,9 @@ class ChatInputCard(QFrame):
 
             c_layout.addWidget(top_row)
             c_layout.addWidget(sub_row)
+            # 高度跟著字級走（以前固定 36 像素，字放大後兩行字就疊在一起）
+            container.adjustSize()
+            list_item.setSizeHint(QSize(400, container.sizeHint().height() + 6))
             self.slash_list.setItemWidget(list_item, container)
 
         self.slash_list.setCurrentRow(0)
@@ -965,7 +953,7 @@ class ChatInputCard(QFrame):
         act_files.triggered.connect(self.sig_request_files.emit)
         menu.addAction(act_files)
 
-        act_folder = QAction("📁 Folder (指定工作資料夾)", menu)
+        act_folder = QAction("📁 工作資料夾（AI 在這裡找檔案、存檔）", menu)
         act_folder.triggered.connect(self.sig_request_folder.emit)
         menu.addAction(act_folder)
 
@@ -977,12 +965,16 @@ class ChatInputCard(QFrame):
         act_actions.triggered.connect(self.sig_request_snap.emit)
         menu.addAction(act_actions)
 
+        act_share = QAction("🖥️ Share Screen (分享螢幕畫面)", menu)
+        act_share.triggered.connect(self.sig_request_share.emit)
+        menu.addAction(act_share)
+
         act_browser = QAction("🌐 Browser (深度網頁瀏覽與分析)", menu)
         act_browser.triggered.connect(self.sig_request_browser.emit)
         menu.addAction(act_browser)
 
         pos = self.btn_context.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4))
-        menu.exec_(pos)
+        menu.exec(pos)
 
     def set_available_models(self, catalog: List[Dict[str, Any]], current_selected: str):
         """接收 ApiManager 解析出的可用模型清單並同步更新按鈕標籤與懸停提示"""
@@ -1081,7 +1073,7 @@ class ChatInputCard(QFrame):
             menu.addAction(act)
 
         pos = self.btn_mode.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4))
-        menu.exec_(pos)
+        menu.exec(pos)
 
     def set_execution_mode(self, mode_key: str):
         """外部設定執行模式並同步更新按鈕文字"""
@@ -1112,7 +1104,7 @@ class ChatInputCard(QFrame):
             p.setBrush(QColor("#ffffff"))
             p.drawRoundedRect(9, 9, 14, 14, 2, 2)
         else:
-            from PyQt5.QtGui import QPen
+            from PySide6.QtGui import QPen
             pen = QPen(QColor("#ffffff"), 3.0, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
             p.setPen(pen)
             p.drawLine(16, 24, 16, 8)

@@ -14,8 +14,8 @@ import hashlib
 import time
 from typing import Callable, Optional
 
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QApplication, QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 MAX_CHARS = 6_000
 REPEAT_WINDOW = 120.0
@@ -40,7 +40,7 @@ INSIGHT_ACTIONS = {
 
 
 class ClipboardToast(QWidget):
-    accepted = pyqtSignal()
+    accepted = Signal()
 
     def __init__(self):
         super().__init__(None, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool | Qt.WindowDoesNotAcceptFocus)
@@ -48,7 +48,7 @@ class ClipboardToast(QWidget):
         self.setObjectName("clipToast")
         self.setStyleSheet("""
             #clipToast { background:#111827; border:1px solid #f59e0b; border-radius:12px; }
-            QLabel { color:#f8fafc; font-size:12.5px; }
+            QLabel { color:#f8fafc; }
             QPushButton { border-radius:6px; padding:5px 12px; font-weight:bold; }
             QPushButton#go { background:#f59e0b; color:#111827; }
             QPushButton#no { background:#334155; color:#e2e8f0; }
@@ -84,7 +84,7 @@ class ClipboardToast(QWidget):
         self.title.setText(f"📋 {act['title']}：<br><b>{_html.escape(headline[:90])}</b>")
         self.adjustSize()
         # 顯示在滑鼠所在的螢幕（多螢幕時不用轉頭找主螢幕）
-        from PyQt5.QtGui import QCursor
+        from PySide6.QtGui import QCursor
         scr = QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
         geo = scr.availableGeometry()
         self.move(geo.right() - self.width() - 20, geo.bottom() - self.height() - 20)
@@ -98,7 +98,7 @@ class ClipboardToast(QWidget):
 
 class ClipboardAssist(QObject):
     """監聽剪貼簿（背景執行緒）→ 以 signal 回到 UI 執行緒顯示卡片。"""
-    _sig_insight = pyqtSignal(dict, str)
+    _sig_insight = Signal(object, str)
 
     def __init__(self, on_explain: Callable[[str], None], is_busy: Optional[Callable[[], bool]] = None,
                  enabled_types: Optional[set] = None):

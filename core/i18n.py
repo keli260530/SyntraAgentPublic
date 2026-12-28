@@ -9,10 +9,22 @@ from typing import Any, Callable, Dict, List, Optional
 SUPPORTED_LANGUAGES: Dict[str, str] = {
     "zh_TW": "繁體中文 (Traditional Chinese)",
     "zh_CN": "简体中文 (Simplified Chinese)",
-    "en": "English",
+    "en": "English (United States)",
+    "en_GB": "English (United Kingdom)",
+    "en_AU": "English (Australia)",
     "ja": "日本語 (Japanese)",
     "ko": "한국어 (Korean)",
+    "de": "Deutsch (German)",
+    "fr": "Français (French)",
+    "es": "Español (Spanish)",
+    "pt": "Português (Portuguese)",
+    "it": "Italiano (Italian)",
+    "nl": "Nederlands (Dutch)",
+    "ru": "Русский (Russian)",
 }
+# 沒有自己一份 key 翻譯表的語言，先用哪一份（英式／澳式用英文；其他語言的整個介面由 core/locales 翻）
+LANGUAGE_FALLBACK: Dict[str, str] = {"en_GB": "en", "en_AU": "en", "de": "en", "fr": "en", "es": "en",
+                                      "pt": "en", "it": "en", "nl": "en", "ru": "en"}
 
 TRANSLATIONS: Dict[str, Dict[str, str]] = {
     "zh_TW": {
@@ -77,7 +89,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "btn_record": "🔴 錄影",
         "btn_record_stop": "⏹️ 停止錄影",
         "recording_status": "🔴 錄影中: {duration}s ({frames} frames)",
-        "supervisor_header": "🤖 自動閉環監督設定 (含 3 次卡關熔斷)",
+        "supervisor_header": "🤖 自動監督",
         "sup_goal_placeholder": "監督當前活動視窗上的 AI 寫程式進度，審查有無語法錯誤",
         "sup_verify_placeholder": "背景驗證指令 (選填，如 pytest -q 或 npm test)",
         "btn_start_sup": "🚀 啟動自動監督",
@@ -102,7 +114,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "settings_tab_dnd": "🔕 勿擾與自啟動",
         "lang_group_title": "🌐 軟體介面語言 (Language)",
         "lang_label": "選擇顯示語言：",
-        "lang_desc": "支援繁體中文、簡體中文、英文、日語、韓文，切換後立即生效並自動儲存。",
+        "lang_desc": "整個介面、日期與數字格式都會換成你選的語言，切換後立即生效並自動儲存。",
         "autostart_group_title": "🚀 Windows 開機自啟動",
         "autostart_check": "開機時自動在系統背景托盤啟動 Syntra 星樞",
         "dnd_group_title": "🔕 智能免打擾感測",
@@ -215,7 +227,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "settings_tab_dnd": "🔕 免打扰与自启动",
         "lang_group_title": "🌐 软件界面语言 (Language)",
         "lang_label": "选择显示语言：",
-        "lang_desc": "支持繁体中文、简体中文、英文、日语、韩文，切换后立即生效并自动保存。",
+        "lang_desc": "整个界面以及日期和数字格式都会切换为你选择的语言，切换后立即生效并自动保存。",
         "autostart_group_title": "🚀 Windows 开机自启动",
         "autostart_check": "开机时自动在系统后台托盘启动 Syntra 星枢",
         "dnd_group_title": "🔕 智能免打扰感测",
@@ -303,7 +315,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "btn_record": "🔴 Record",
         "btn_record_stop": "⏹️ Stop Record",
         "recording_status": "🔴 Recording: {duration}s ({frames} frames)",
-        "supervisor_header": "🤖 Automated Supervision (3-strike circuit breaker)",
+        "supervisor_header": "🤖 Automated supervision",
         "sup_goal_placeholder": "Supervise active window coding progress and verify syntax",
         "sup_verify_placeholder": "Background verification command (e.g., pytest -q or npm test)",
         "btn_start_sup": "🚀 Start Supervision",
@@ -328,7 +340,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "settings_tab_dnd": "🔕 DND & Autostart",
         "lang_group_title": "🌐 Interface Display Language",
         "lang_label": "Select UI Language:",
-        "lang_desc": "Supports Traditional Chinese, Simplified Chinese, English, Japanese, and Korean. Changes apply immediately.",
+        "lang_desc": "The whole interface, plus date and number formats, switches to the language you choose. Changes apply immediately and are saved.",
         "autostart_group_title": "🚀 Windows Startup",
         "autostart_check": "Launch Syntra Hub automatically in system tray on boot",
         "dnd_group_title": "🔕 Smart Do Not Disturb (DND)",
@@ -441,7 +453,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "settings_tab_dnd": "🔕 応答不可＆自動起動",
         "lang_group_title": "🌐 表示言語 (Language)",
         "lang_label": "言語を選択：",
-        "lang_desc": "繁体字、簡体字、英語、日本語、韓国語に対応。切り替えは即座に反映され保存されます。",
+        "lang_desc": "画面全体と日付・数値の形式が選んだ言語に切り替わります。変更はすぐに反映され、自動で保存されます。",
         "autostart_group_title": "🚀 Windows 自動起動",
         "autostart_check": "Windows起動時にシステムトレイで自動的に起動する",
         "dnd_group_title": "🔕 スマート応答不可 (DND)",
@@ -554,7 +566,7 @@ TRANSLATIONS: Dict[str, Dict[str, str]] = {
         "settings_tab_dnd": "🔕 방해금지 및 자동시작",
         "lang_group_title": "🌐 인터페이스 표시 언어 (Language)",
         "lang_label": "표시 언어 선택：",
-        "lang_desc": "번체 중국어, 간체 중국어, 영어, 일본어, 한국어를 지원하며 설정 즉시 전체 화면에 적용됩니다.",
+        "lang_desc": "전체 화면과 날짜·숫자 형식이 선택한 언어로 바뀝니다. 변경 사항은 즉시 적용되고 자동으로 저장됩니다.",
         "autostart_group_title": "🚀 Windows 자동 시작",
         "autostart_check": "부팅 시 시스템 트레이에서 Syntra 성추 자동 실행",
         "dnd_group_title": "🔕 스마트 방해금지 (DND)",
@@ -648,6 +660,17 @@ class I18nManager:
         """
         table = TRANSLATIONS.get(self._current_lang, {})
         val = table.get(key)
+        if val is None and self._current_lang in LANGUAGE_FALLBACK:
+            val = TRANSLATIONS.get(LANGUAGE_FALLBACK[self._current_lang], {}).get(key)
+            if isinstance(val, str) and self._current_lang != "zh_TW":
+                try:   # 介面翻譯檔有這條（中文原文 → 該語言）就用它
+                    from ui.ui_translate import current
+                    tz = current()
+                    zh = TRANSLATIONS.get("zh_TW", {}).get(key)
+                    if tz is not None and tz.active and zh and tz.tr(zh) != zh:
+                        val = tz.tr(zh)
+                except Exception:
+                    pass
         if val is None:
             # Fallback to zh_TW
             val = TRANSLATIONS.get("zh_TW", {}).get(key, default or key)

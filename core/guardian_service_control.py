@@ -36,7 +36,7 @@ def _in_tests() -> bool:
 
 def observe_mode() -> bool:
     try:
-        with open(_args_file(), "r", encoding="utf-8") as f:
+        with open(_args_file(), "r", encoding="utf-8-sig") as f:
             return "--dry-run" in f.read().split()
     except OSError:
         return False
@@ -47,7 +47,7 @@ def set_observe_mode(on: bool) -> bool:
     try:
         args = []
         if os.path.isfile(ARGS_FILE):
-            with open(ARGS_FILE, "r", encoding="utf-8") as f:
+            with open(ARGS_FILE, "r", encoding="utf-8-sig") as f:
                 args = [a for a in f.read().split() if a != "--dry-run"]
         if on:
             args.insert(0, "--dry-run")

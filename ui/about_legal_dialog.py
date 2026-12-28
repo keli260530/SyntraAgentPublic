@@ -7,9 +7,9 @@ import os
 import webbrowser
 from typing import Callable, Optional
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton,
-                             QVBoxLayout, QWidget)
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import (QDialog, QHBoxLayout, QLabel, QMessageBox, QPushButton, QTextBrowser, QVBoxLayout,
+                               QWidget)
 
 SITE = "https://syntraagent.keli260530.workers.dev"
 LINKS = {
@@ -62,11 +62,13 @@ class AboutLegalDialog(QDialog):
 
         info = QLabel(
             "<b>開發者</b>：Syntra Contributors（開源專案）<br>"
-            "<b>授權</b>：主程式採 MIT 授權開源；付費 DLC 為另外販售的閉源模組，依其授權條款使用。<br><br>"
+            "<b>授權</b>：主程式採 MIT 授權開源；付費 DLC 為另外販售的閉源模組，依其授權條款使用。<br>"
+            "<b>圖形介面</b>：PySide6（Qt for Python）與 Qt 6，採 LGPL-3.0 授權；條款見 licenses 資料夾與「第三方授權聲明」。<br><br>"
             "<b>你的資料會去哪裡</b>：設定、記憶與紀錄存放在你電腦的「文件\\Syntra」。"
             "執行任務時，AI 需要看的畫面截圖、檔案內容與對話會傳給<b>你自己選用的模型服務商</b>"
             "（依該服務商的隱私政策處理；使用本機模型則不會離開電腦）。Syntra 不內建任何遙測或廣告追蹤。"
-            "兌換 DLC 時只會送出兌換碼與一組隨機的匿名安裝代號。<br><br>"
+            "兌換 DLC 時只會送出兌換碼與一組隨機的匿名安裝代號。"
+            "檢查軟體更新、下載最新版條款時只會從官網和 GitHub 下載，不會送出你的任何資料。<br><br>"
             f"<b>年齡限制</b>：使用者須年滿 {MIN_AGE} 歲；未成年人須取得法定代理人（家長或監護人）同意後使用。"
         )
         info.setWordWrap(True)
@@ -74,9 +76,13 @@ class AboutLegalDialog(QDialog):
         lay.addWidget(info)
 
         row = QHBoxLayout()
-        row.addWidget(_btn("隱私權政策", "在瀏覽器開啟官網的隱私權政策", lambda: webbrowser.open(LINKS["privacy"])))
-        row.addWidget(_btn("服務條款", "在瀏覽器開啟官網的服務條款", lambda: webbrowser.open(LINKS["terms"])))
-        row.addWidget(_btn("退款政策", "在瀏覽器開啟官網的退款政策", lambda: webbrowser.open(LINKS["refund"])))
+        # 直接在程式裡看（內建一份，背景自動抓官網最新版）；沒網路也看得到
+        row.addWidget(_btn("隱私權政策", "在 Syntra 裡閱讀隱私權政策（會自動更新成官網最新版）",
+                           lambda: LegalDocDialog("privacy", self).exec()))
+        row.addWidget(_btn("服務條款", "在 Syntra 裡閱讀服務條款（會自動更新成官網最新版）",
+                           lambda: LegalDocDialog("terms", self).exec()))
+        row.addWidget(_btn("退款政策", "在 Syntra 裡閱讀退款政策（會自動更新成官網最新版）",
+                           lambda: LegalDocDialog("refund", self).exec()))
         row.addWidget(_btn("聯絡客服", "在瀏覽器開啟官網的客服頁面", lambda: webbrowser.open(LINKS["support"])))
         lay.addLayout(row)
 
@@ -93,6 +99,11 @@ class AboutLegalDialog(QDialog):
             close.setDefault(True)
             lay.addWidget(close, alignment=Qt.AlignRight)
         lay.addStretch(1)
+        try:  # 背景先把三份文件更新好（一天最多查一次），之後打開就是最新版
+            from core import legal_docs
+            legal_docs.refresh()
+        except Exception:
+            pass
 
     def _open_notices(self):
         try:
@@ -128,7 +139,7 @@ class AboutLegalDialog(QDialog):
         box.setDefaultButton(QMessageBox.Cancel)
         box.button(QMessageBox.Yes).setText("刪除並結束 Syntra")
         box.button(QMessageBox.Cancel).setText("取消")
-        if box.exec_() != QMessageBox.Yes:
+        if box.exec() != QMessageBox.Yes:
             return
         res = user_data_wipe.schedule_after_exit()
         if not res.get("ok"):
@@ -138,3 +149,63 @@ class AboutLegalDialog(QDialog):
             self.accept()
         if self._on_wipe_confirmed:
             self._on_wipe_confirmed()
+
+
+class _Bridge(QObject):
+    done = Signal(str, object)
+
+
+class LegalDocDialog(QDialog):
+    """在程式裡讀條款：先顯示本機的版本，同時到官網檢查有沒有更新，有就直接換上。"""
+
+    def __init__(self, doc: str, parent: Optional[QWidget] = None):
+        super().__init__(parent)
+        from core import legal_docs
+        self._doc = doc
+        self.setWindowTitle(f"Syntra · {legal_docs.DOCS.get(doc, doc)}")
+        try:
+            av = (parent.screen() if parent is not None else None).availableGeometry()
+            self.resize(min(900, int(av.width() * 0.85)), min(760, int(av.height() * 0.85)))
+        except Exception:
+            self.resize(860, 700)
+        self.setStyleSheet("QDialog{background:#161922;} QLabel{color:#94a3b8;font-size:12px;}"
+                           "QTextBrowser{background:#0e1015;color:#e2e8f0;border:1px solid rgba(255,255,255,.08);"
+                           "border-radius:8px;padding:14px 18px;font-size:14px;}"
+                           "QPushButton{background:#283044;color:#f8fafc;border:1px solid #475569;border-radius:6px;padding:6px 12px;}")
+        lay = QVBoxLayout(self)
+        self.view = QTextBrowser()
+        self.view.setOpenExternalLinks(True)
+        self.view.document().setDefaultStyleSheet(
+            "h1{font-size:20px;color:#f8fafc;margin:0 0 6px 0} h2{font-size:16px;color:#38bdf8;margin:18px 0 4px 0}"
+            "h3{font-size:14px;color:#e2e8f0} li{margin:3px 0} a{color:#38bdf8}")
+        lay.addWidget(self.view, 1)
+        bottom = QHBoxLayout()
+        self.lbl_status = QLabel("")
+        bottom.addWidget(self.lbl_status, 1)
+        bottom.addWidget(_btn("在瀏覽器開啟", "到官網看這份文件", lambda: webbrowser.open(legal_docs.url(doc))))
+        close = _btn("關閉", "關閉這個視窗", self.accept)
+        close.setDefault(True)
+        bottom.addWidget(close)
+        lay.addLayout(bottom)
+        self._bridge = _Bridge(self)
+        self._bridge.done.connect(self._on_checked)
+        self._show_local(checking=True)
+        legal_docs.refresh(doc, force=True, on_done=lambda d, ch: self._bridge.done.emit(d, ch))
+
+    def _show_local(self, checking: bool = False, note: str = ""):
+        from core import legal_docs
+        d = legal_docs.load(self._doc)
+        if d["html"]:
+            self.view.setHtml(d["html"])
+        else:
+            self.view.setHtml("<p>這台電腦上還沒有這份文件，請按右下角「在瀏覽器開啟」到官網閱讀。</p>")
+        src = {"latest": "已從官網更新", "bundled": "程式內建版本"}.get(d["source"], "")
+        parts = [p for p in (src, f"最後更新 {d['updated']}" if d["updated"] else "",
+                             "正在檢查官網有沒有新版…" if checking else note) if p]
+        self.lbl_status.setText("　·　".join(parts))
+
+    def _on_checked(self, doc: str, changed):
+        if doc != self._doc:
+            return
+        note = {True: "剛剛更新成官網最新版", False: "已是官網最新版"}.get(changed, "目前連不上官網，先顯示本機的版本")
+        self._show_local(note=note)

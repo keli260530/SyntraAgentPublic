@@ -1198,7 +1198,8 @@ def system_tool_reason(app_entry: Dict[str, Any], profile: Optional[Dict[str, An
     target = str(app_entry.get("launch_target") or "")
     low_target = target.lower().replace("/", "\\")
     exe = os.path.splitext(os.path.basename(low_target.rstrip("\\")))[0]
-    windir = os.environ.get("WINDIR", r"C:\Windows").lower().rstrip("\\") + "\\"
+    from core import runtime_paths as _sysp
+    windir = str(_sysp.system_root()).lower().rstrip("\\") + "\\"
 
     if low_target.endswith((".msc", ".cpl", ".msi")):
         return "系統管理主控台或安裝套件"
@@ -2019,6 +2020,15 @@ def remove_never_scan(keys: List[str], data_dir: Optional[Path] = None) -> Dict[
     save_state(st, data_dir)
     return {"ok": True, "removed": sorted(keys_set),
             "message": f"已把 {shown} 移出「永遠不掃」，之後需要時可以再學。"}
+
+
+def learning_active_brief() -> Dict[str, Any]:
+    """只看記憶體的學習狀態（正在學什麼、是否停止中），不讀任何檔案。
+    給每幾百毫秒輪詢一次的介面用；要排隊數、等待說明等完整資訊用 learning_status()。"""
+    with _LEARN_LOCK:
+        active = _LEARN_ACTIVE["count"] > 0
+        what = _LEARN_ACTIVE["what"]
+    return {"active": active, "what": what, "stopping": active and _LEARN_STOP.is_set()}
 
 
 def learning_status(data_dir: Optional[Path] = None) -> Dict[str, Any]:

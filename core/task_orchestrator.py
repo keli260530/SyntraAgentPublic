@@ -135,9 +135,9 @@ class TaskPlan:
                 )
             rows.append(
                 "<tr>"
-                f"<td width='26' valign='top' style='color:#c9d1d9;font-size:12.5px;'>{idx}.</td>"
-                f"<td valign='top' style='color:#e6edf3;font-size:12.5px;'>{html.escape(st.title)}{result_line}</td>"
-                f"<td width='86' align='right' valign='top' style='color:{color};font-size:11.5px;'>{dot} {label}</td>"
+                f"<td width='26' valign='top' style='color:#c9d1d9;'>{idx}.</td>"
+                f"<td valign='top' style='color:#e6edf3;'>{html.escape(st.title)}{result_line}</td>"
+                f"<td width='86' align='right' valign='top' style='color:{color};'>{dot} {label}</td>"
                 "</tr>"
             )
 
@@ -150,7 +150,7 @@ class TaskPlan:
             "<tr><td colspan='3' style='color:#58a6ff;font-weight:bold;font-size:13px;'>📋 我打算這樣做</td></tr>"
             f"<tr><td colspan='3' style='color:#c9d1d9;font-size:12px;'>你的要求：{html.escape(self.user_prompt.strip()[:200])}</td></tr>"
             f"{''.join(rows)}"
-            f"<tr><td colspan='3' style='color:#6e7681;font-size:10.5px;'>{html.escape(self.category)} · {planner_hint} · 使用{model_hint}</td></tr>"
+            f"<tr><td colspan='3' style='color:#6e7681;'>{html.escape(self.category)} · {planner_hint} · 使用{model_hint}</td></tr>"
             "</table>"
         )
 

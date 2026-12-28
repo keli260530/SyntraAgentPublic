@@ -52,15 +52,8 @@ def resolve_model_brand(
 def _draw_brand_qimage(brand: str, size: int = 32, phase: float = 0.0) -> Optional[Any]:
     """使用 Qt QPainter 繪製單幀抗鋸齒向量品牌圖標（支援 phase 0.0~1.0 旋轉與呼吸光暈動畫）。"""
     try:
-        from PyQt5.QtCore import QPointF, QRectF, Qt
-        from PyQt5.QtGui import (
-            QColor,
-            QImage,
-            QLinearGradient,
-            QPainter,
-            QPainterPath,
-            QPen,
-        )
+        from PySide6.QtCore import QPointF, QRectF, Qt
+        from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter, QPainterPath, QPen
     except Exception:
         return None
 

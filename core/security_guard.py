@@ -87,6 +87,21 @@ def sensitive_path_reason(name_low: str, parts_low) -> str:
     return ""
 
 
+class _NoSelfLockSettings:
+    """緊急模式：讓自我防衛只提供狀態與手動按鈕，不在建立時自動鎖檔或啟動看門狗。"""
+
+    def __init__(self, inner):
+        self._inner = inner
+
+    def get(self, key, default=None):
+        if key == "enable_self_file_lock":
+            return False
+        return self._inner.get(key, default) if self._inner is not None else default
+
+    def __getattr__(self, name):
+        return getattr(self._inner, name)
+
+
 class SecurityGuard:
     """
     分級資安防護與交易攔截核心：
@@ -164,7 +179,10 @@ class SecurityGuard:
         (re.compile(r"(?i)(bearer\s+)[a-zA-Z0-9_\-\.]{15,}"), r"\1[🔒 REDACTED_BEARER_TOKEN]"),
     ]
 
-    def __init__(self, settings_manager, api_manager: Optional[Any] = None):
+    def __init__(self, settings_manager, api_manager: Optional[Any] = None, headless: bool = False):
+        # headless=True：給「緊急模式安全中心」用——載入同一套資安功能，但不啟動任何常駐哨兵、
+        # 不鎖檔、不啟動無限復活看門狗（那些由主程式與防護服務負責），只供按鈕呼叫。
+        self.headless = bool(headless)
         self.settings_manager = settings_manager
         self.api_manager = api_manager
         self.pending_approvals: Dict[str, Dict[str, Any]] = {}
@@ -301,33 +319,39 @@ class SecurityGuard:
         (HyperAntivirusSentinel,) = _opt_import("core.hyper_antivirus_sentinel", "HyperAntivirusSentinel")
         self.hyper_sentinel = HyperAntivirusSentinel(self.settings_manager, self) if HyperAntivirusSentinel is not None else _null
         if HyperAntivirusSentinel is not None and _on("antivirus", "realtime_sentinel"):
-            self.hyper_sentinel.start_sentinel()
+            if not self.headless:
+                self.hyper_sentinel.start_sentinel()
 
         (FileIntegrityGuard,) = _opt_import("core.file_integrity_guard", "FileIntegrityGuard")
         self.integrity_guard = FileIntegrityGuard(self.settings_manager, self) if FileIntegrityGuard is not None else _null
         if FileIntegrityGuard is not None and hasattr(self.integrity_guard, "start_ransom_watch"):
-            self.integrity_guard.start_ransom_watch()   # 被勒索病毒加密的文件自動救回（只看大小／時間，很輕）
+            if not self.headless:
+                self.integrity_guard.start_ransom_watch()   # 被勒索病毒加密的文件自動救回（只看大小／時間，很輕）
 
         (KernelDriverBridge,) = _opt_import("core.kernel_driver_bridge", "KernelDriverBridge")
         self.kernel_bridge = KernelDriverBridge(self.settings_manager) if KernelDriverBridge is not None else _null
 
         (SelfDefenseImmortal,) = _opt_import("core.self_defense_immortal", "SelfDefenseImmortal")
-        self.self_defense = SelfDefenseImmortal(settings_manager=self.settings_manager) if SelfDefenseImmortal is not None else None
+        _sd_settings = _NoSelfLockSettings(self.settings_manager) if self.headless else self.settings_manager
+        self.self_defense = SelfDefenseImmortal(settings_manager=_sd_settings) if SelfDefenseImmortal is not None else None
 
         (MassMalwareStormShield,) = _opt_import("core.mass_malware_storm_shield", "MassMalwareStormShield")
         self.storm_shield = MassMalwareStormShield(settings_manager=self.settings_manager, security_guard=self) if MassMalwareStormShield is not None else _null
         if MassMalwareStormShield is not None and _on("antivirus", "storm_shield"):
-            self.storm_shield.start_storm_sentinel()
+            if not self.headless:
+                self.storm_shield.start_storm_sentinel()
 
         (AntiTakeoverGuard,) = _opt_import("core.anti_takeover_guard", "AntiTakeoverGuard")
         self.anti_takeover = AntiTakeoverGuard(settings_manager=self.settings_manager, security_guard=self) if AntiTakeoverGuard is not None else _null
         if AntiTakeoverGuard is not None and _on("self_protection", "anti_takeover"):
-            self.anti_takeover.start_takeover_sentinel()
+            if not self.headless:
+                self.anti_takeover.start_takeover_sentinel()
 
         (MemoryInjectionSentinel,) = _opt_import("core.memory_injection_sentinel", "MemoryInjectionSentinel")
         self.memory_sentinel = MemoryInjectionSentinel(settings_manager=self.settings_manager, security_guard=self) if MemoryInjectionSentinel is not None else _null
         if MemoryInjectionSentinel is not None and _on("antivirus", "memory_injection"):
-            self.memory_sentinel.start_sentinel()
+            if not self.headless:
+                self.memory_sentinel.start_sentinel()
 
         symbiotic_sub_on = _on("self_protection", "symbiotic_mesh")
         (predictive_immune_inst,) = _opt_import("core.predictive_immune_engine", "predictive_immune")
@@ -341,14 +365,16 @@ class SecurityGuard:
             self.citadel = doomsday_citadel_inst or _null
             self.self_healing = self_healing_inst or _null
             if self_healing_inst is not None and hasattr(self_healing_inst, "start_healing_sentinel"):
-                self_healing_inst.start_healing_sentinel()
+                if not self.headless:
+                    self_healing_inst.start_healing_sentinel()
             self.symbiotic_guardian = (
                 AdaptiveSymbioticGuardian(self_defense=self.self_defense)
                 if AdaptiveSymbioticGuardian is not None
                 else _null
             )
             if AdaptiveSymbioticGuardian is not None and self.can_enable_symbiotic_protection():
-                self.symbiotic_guardian.start_symbiotic_mesh()
+                if not self.headless:
+                    self.symbiotic_guardian.start_symbiotic_mesh()
         else:
             self.citadel = _null
             self.self_healing = _null
@@ -1090,6 +1116,17 @@ class SecurityGuard:
         self.settings_manager.append_audit_log(
             "SECURITY_CDR_RECONSTRUCT",
             {"file": file_path, "ok": res.get("ok"), "actions": res.get("disarmed_actions", [])},
+        )
+        return res
+
+    async def safe_preview_file(self, file_path: str, max_pages: int = 20) -> Dict[str, Any]:
+        """在 AppContainer 沙箱裡把可疑文件畫成圖片（只交出像素），產出 PNG 與只有圖片的安全版 PDF。"""
+        from core import safe_preview as _sp
+        res = await _sp.render_preview(file_path, max_pages=max_pages)
+        self.settings_manager.append_audit_log(
+            "SECURITY_SAFE_PREVIEW",
+            {"file": file_path, "ok": res.get("ok"), "pages": res.get("rendered"), "mode": res.get("mode"),
+             "error": res.get("error")},
         )
         return res
 

@@ -219,6 +219,14 @@ def _find_main_exe_in_dir(folder: str, app_name: str = "") -> str:
         return ""
 
 
+def peek_scan_cache() -> Optional[tuple]:
+    """不掃描，直接拿上次掃描的結果（不管多舊）：(清單, 是否還新鮮)；從沒掃過回傳 None。"""
+    if not _SCAN_CACHE:
+        return None
+    fresh = (time.time() - _SCAN_CACHE_TS) < _SCAN_CACHE_TTL
+    return [dict(item) for item in _SCAN_CACHE], fresh
+
+
 def scan_all_local_apps(force_refresh: bool = False) -> List[Dict[str, Any]]:
     """
     全面掃描本機已安裝與桌面/開始選單應用程式，回傳結構化清單：

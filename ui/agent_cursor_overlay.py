@@ -19,19 +19,11 @@ import os
 import time
 from typing import List, Optional, Tuple
 
-from PyQt5.QtCore import QPointF, QRect, QRectF, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import (
-    QBrush,
-    QColor,
-    QFont,
-    QFontMetrics,
-    QGuiApplication,
-    QPainter,
-    QPainterPath,
-    QPen,
-    QPolygonF,
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import (
+    QBrush, QColor, QFont, QFontMetrics, QGuiApplication, QPainter, QPainterPath, QPen, QPolygonF
 )
-from PyQt5.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QApplication, QWidget
 
 from core.agent_cursor_controller import AgentCursorController, AgentCursorEvent, agent_cursor
 
@@ -62,7 +54,7 @@ class _Ripple:
 class AgentCursorOverlay(QWidget):
     """桌面級透明穿透 Agent 專屬游標渲染器。"""
 
-    sig_cursor_event = pyqtSignal(object)
+    sig_cursor_event = Signal(object)
 
     IDLE_HIDE_SECONDS = 2.4
     FPS_INTERVAL_MS = 16  # ~60 FPS 僅在游標活動期間啟用

@@ -13,16 +13,18 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from PyQt5.QtCore import Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QCursor
-from PyQt5.QtWidgets import (QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser,
-                             QToolButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import (
+    QApplication, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTextBrowser, QToolButton, QVBoxLayout,
+    QWidget
+)
 
 
 class QuickInputBar(QWidget):
-    submitted = pyqtSignal(str)                    # 舊介面：只有文字（開主視窗處理）
-    submitted_with_context = pyqtSignal(str, dict, bool)   # 文字、上下文、是否原地回覆
-    open_main_requested = pyqtSignal()
+    submitted = Signal(str)                    # 舊介面：只有文字（開主視窗處理）
+    submitted_with_context = Signal(str, object, bool)   # 文字、上下文、是否原地回覆
+    open_main_requested = Signal()
 
     def __init__(self, parent=None):
         super().__init__(parent, Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint | Qt.Tool)
@@ -34,8 +36,7 @@ class QuickInputBar(QWidget):
             QLabel#ctx { color: #7dd3fc; background: rgba(56,189,248,0.12); border-radius: 8px; padding: 3px 8px; font-size: 12px; }
             QLabel#status { color: #94a3b8; font-size: 12px; }
             QLineEdit { background: transparent; border: none; color: #f8fafc; font-size: 18px; padding: 10px; }
-            QTextBrowser { background: #111827; color: #e2e8f0; border: 1px solid #1e293b; border-radius: 10px;
-                           font-size: 13.5px; padding: 6px; }
+            QTextBrowser { background: #111827; color: #e2e8f0; border: 1px solid #1e293b; border-radius: 10px; padding: 6px; }
             QPushButton { background: #1e293b; color: #e2e8f0; border-radius: 7px; padding: 5px 12px; font-size: 12px; }
             QPushButton:hover { background: #334155; }
             QToolButton { color: #94a3b8; background: transparent; border: none; font-size: 13px; }
@@ -281,7 +282,8 @@ class QuickInputBar(QWidget):
 
     def changeEvent(self, e):
         super().changeEvent(e)
-        if (e.type() == e.ActivationChange and not self.isActiveWindow() and self.isVisible()
+        # PySide6 的列舉只能從類別取（e.ActivationChange 這種從事件物件取會 AttributeError）
+        if (e.type() == QEvent.Type.ActivationChange and not self.isActiveWindow() and self.isVisible()
                 and not self._pinned):
             self.hide()  # 點到別的視窗就收起來（等回覆或已顯示回覆時保留）
 

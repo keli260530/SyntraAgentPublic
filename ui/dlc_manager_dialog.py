@@ -15,22 +15,11 @@ import webbrowser
 from pathlib import Path
 from typing import Optional, Dict, Any
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont, QIcon
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QDialog,
-    QVBoxLayout,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QWidget,
-    QFrame,
-    QFileDialog,
-    QMessageBox,
-    QInputDialog,
-    QLineEdit,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QIcon
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QWidget, QFrame,
+    QFileDialog, QMessageBox, QInputDialog, QLineEdit
 )
 
 from core.addon_module_manager import addon_module_manager
@@ -46,7 +35,7 @@ OFFICE_FLOW_ON_SALE = False  # 官網上架後改 True，並同步按鈕上的�
 class DlcManagerDialog(QDialog):
     """獨立高質感暗黑風 DLC / Mod 擴充管理器對話框"""
 
-    sig_dlc_changed = pyqtSignal()
+    sig_dlc_changed = Signal()
 
     def __init__(self, settings_manager=None, parent=None):
         # 傳入 parent=None 讓它成為完全獨立的頂級視窗，不再作為附屬子對話框
@@ -107,8 +96,7 @@ class DlcManagerDialog(QDialog):
                 border: 1px solid #334155;
                 border-radius: 6px;
                 padding: 6px 12px;
-                font-size: 11.5px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QPushButton:hover {
                 background-color: #334155;
@@ -357,7 +345,7 @@ class DlcManagerDialog(QDialog):
 
         if not is_enabled:
             msg = locked_hint or f"⚪ 模組目前未啟用（啟用後即可展開並獨立控制旗下 {len(subfeatures)} 項子功能）"
-            lbl_locked = QLabel(f"<span style='color:#94a3b8; font-size:11.5px;'>{msg}</span>")
+            lbl_locked = QLabel(f"<span style='color:#94a3b8;'>{msg}</span>")
             lbl_locked.setTextFormat(Qt.RichText)
             lbl_locked.setWordWrap(True)
             parent_layout.addWidget(lbl_locked)
@@ -372,7 +360,7 @@ class DlcManagerDialog(QDialog):
         sub_lay.setSpacing(4)
 
         hdr_row = QHBoxLayout()
-        hdr = QLabel("<span style='color:#93c5fd; font-size:11.5px; font-weight:700;'>⚙️ 獨立子功能開關</span>")
+        hdr = QLabel("<span style='color:#93c5fd; font-weight:700;'>⚙️ 獨立子功能開關</span>")
         hdr.setTextFormat(Qt.RichText)
         hdr_row.addWidget(hdr)
         hdr_row.addStretch()
@@ -505,7 +493,7 @@ class DlcManagerDialog(QDialog):
             """)
             lay = QVBoxLayout(card)
             r1 = QHBoxLayout()
-            title = QLabel("<b style='font-size:13.5px; color:#a1a1aa;'>📊 Office Flow DLC (辦公文檔批次自動化流水線)</b>")
+            title = QLabel("<b style='color:#a1a1aa;'>📊 Office Flow DLC (辦公文檔批次自動化流水線)</b>")
             r1.addWidget(title)
             r1.addStretch()
             btn_shop = QPushButton("🛒 獲取模組 (NT$ 99)")

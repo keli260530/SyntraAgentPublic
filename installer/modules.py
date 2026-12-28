@@ -64,8 +64,8 @@ MODULES: Tuple[Module, ...] = (
     Module(
         id="desktop-ui",
         name="桌面介面",
-        summary="PyQt5 桌面視窗、系統匣、快速輸入列、全域熱鍵",
-        packages=("PyQt5>=5.15.0", "pynput>=1.7.6"),
+        summary="PySide6 桌面視窗、系統匣、快速輸入列、全域熱鍵",
+        packages=("PySide6-Essentials>=6.8", "pynput>=1.7.6"),
         depends=("core",),
         paths=("desktop_app.py", "tray_launcher.py", "ui"),
         platforms=WIN,

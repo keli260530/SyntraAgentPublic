@@ -11,14 +11,14 @@ from __future__ import annotations
 import asyncio
 from typing import Any, Dict, Optional, Tuple
 
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QCheckBox, QDialog, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
 ICONS = {"ghost": "🫥", "wait": "⏳", "now": "🖱️"}
 
 
 class ScreenYieldDialog(QDialog):
-    chosen = pyqtSignal(object)   # (choice, remember) 或 None
+    chosen = Signal(object)   # (choice, remember) 或 None
 
     def __init__(self, info: Dict[str, Any], parent=None, timeout_ms: int = 85_000):
         super().__init__(parent)
@@ -66,7 +66,7 @@ class ScreenYieldDialog(QDialog):
 
 
 class _Bridge(QObject):
-    sig = pyqtSignal(object)
+    sig = Signal(object)
 
     def __init__(self, parent):
         super().__init__(parent)

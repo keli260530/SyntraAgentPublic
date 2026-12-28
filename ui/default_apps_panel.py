@@ -5,8 +5,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List
 
-from PyQt5.QtWidgets import (QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget,
-                             QHeaderView, QVBoxLayout, QWidget)
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QComboBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QTableWidget, QHeaderView, QVBoxLayout, QWidget
+)
 
 from core import default_apps
 
@@ -16,9 +18,12 @@ COMMON_KINDS = ["browser", ".pdf", ".docx", ".xlsx", ".pptx", ".txt", ".csv", ".
 
 
 class DefaultAppsPanel(QWidget):
-    def __init__(self, parent=None):
+    _sig_data = Signal(object)   # 背景讀完資料，回介面執行緒建表格
+
+    def __init__(self, parent=None, lazy: bool = False):
         super().__init__(parent)
         self._loading = False
+        self._loaded = False
         lay = QVBoxLayout(self)
         lay.setContentsMargins(14, 14, 14, 14)
         lay.setSpacing(10)
@@ -59,7 +64,61 @@ class DefaultAppsPanel(QWidget):
         self.lbl_status.setStyleSheet("color: #38bdf8; font-size: 12px;")
         lay.addWidget(self.lbl_status)
         self._extra: List[str] = []
-        self.reload()
+        # lazy：放在設定視窗的分頁裡時，等使用者點到這頁才讀（要查 Windows 預設程式、
+        # 掃描每種檔案能用的程式，很慢；不必每次打開設定都做）
+        if not lazy:
+            self.reload()
+
+    def showEvent(self, event):
+        super().showEvent(event)
+        if not self._loaded:
+            self.reload_async()
+
+    def reload_async(self) -> None:
+        """點到這頁才讀：查 Windows 預設程式、每種檔案能用的程式、技能清單都在背景做，介面不卡"""
+        self._loaded = True
+        from ui import busy
+        busy.start(self.lbl_status, "正在讀取這台電腦的預設程式…")
+        busy.start(self.table, "正在讀取這台電腦的預設程式…")
+        import threading
+        import weakref
+        ref = weakref.ref(self)
+        if not getattr(self, "_sig_hooked", False):
+            self._sig_data.connect(self._apply_data)
+            self._sig_hooked = True
+
+        def work():
+            try:
+                data = self._gather()
+            except Exception:
+                data = None
+            me = ref()
+            if me is not None:
+                try:
+                    me._sig_data.emit(data)
+                except RuntimeError:
+                    pass
+        threading.Thread(target=work, name="default-apps-load", daemon=True).start()
+
+    def _gather(self) -> Dict[str, Any]:
+        skills = default_apps.list_skills()
+        rows = []
+        for kind in self._kinds():
+            cur = default_apps.get(kind)
+            win_exe = default_apps.windows_default(kind)
+            rows.append((kind, cur, win_exe, default_apps._display_name(win_exe) if win_exe else "未設定",
+                         default_apps.candidates(kind)))
+        return {"skills": skills, "rows": rows}
+
+    def _apply_data(self, data) -> None:
+        from ui import busy
+        busy.stop(self.lbl_status)
+        busy.stop(self.table)
+        if data is None:
+            self.lbl_status.setText("⚠️ 讀取預設程式失敗")
+            return
+        self.lbl_status.setText("")
+        self._build(data)
 
     # ------------------------------------------------------------ 資料
     def _kinds(self) -> List[str]:
@@ -70,26 +129,27 @@ class DefaultAppsPanel(QWidget):
         return kinds
 
     def reload(self) -> None:
+        self._loaded = True
+        self._build(self._gather())
+
+    def _build(self, data: Dict[str, Any]) -> None:
         self._loading = True
         try:
-            skills = default_apps.list_skills()
-            kinds = self._kinds()
-            self.table.setRowCount(len(kinds))
-            for r, kind in enumerate(kinds):
+            rows = data["rows"]
+            self.table.setRowCount(len(rows))
+            for r, (kind, cur, _exe, win_name, cands) in enumerate(rows):
                 label = "網址（瀏覽器）" if kind == default_apps.BROWSER else kind
                 self.table.setCellWidget(r, 0, QLabel(f"  {label}  "))
-                self.table.setCellWidget(r, 1, self._combo(kind, skills))
+                self.table.setCellWidget(r, 1, self._combo(kind, data["skills"], cur, win_name, cands))
         finally:
             self._loading = False
 
-    def _combo(self, kind: str, skills: List[Dict[str, Any]]) -> QComboBox:
+    def _combo(self, kind: str, skills: List[Dict[str, Any]], cur: Dict[str, Any], win_name: str,
+               cands: List[Dict[str, Any]]) -> QComboBox:
         cb = QComboBox()
-        cur = default_apps.get(kind)
-        win_exe = default_apps.windows_default(kind)
-        win_name = default_apps._display_name(win_exe) if win_exe else "未設定"
         cb.addItem(f"Windows 預設（{win_name}）", {"type": "windows"})
         sel = 0
-        for c in default_apps.candidates(kind):
+        for c in cands:
             cb.addItem(f"程式：{c['name']}", {"type": "app", "name": c["name"], "exe": c["exe"]})
             if cur.get("type") == "app" and str(cur.get("exe", "")).lower() == c["exe"].lower():
                 sel = cb.count() - 1

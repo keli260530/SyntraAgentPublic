@@ -36,7 +36,7 @@ OUT_EXE = DIST / "Syntra_Setup.exe"
 ICON = ROOT / "assets" / "syntra_icon.ico"
 
 # ----------------------------------------------------------------------------- 程式檔白名單（僅含主程式，嚴禁夾帶閉源 DLC 或個人資料）
-APP_DIRS = ["core", "ui", "cli", "assets", "scripts", "installer"]
+APP_DIRS = ["core", "ui", "cli", "assets", "scripts", "installer", "licenses"]   # licenses/：GPL／LGPL 授權全文（LGPL 義務）
 APP_FILES = [
     "desktop_app.py", "syntra_headless.py", "tray_launcher.py",
     "requirements.txt", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "VERSION",
@@ -112,18 +112,29 @@ PORTABLE_ROOT = ('__import__("os").path.dirname(__import__("os").path.dirname('
                  '__import__("os").path.abspath(__file__)))')
 
 # ----------------------------------------------------------------------------- 執行環境（僅含桌面 UI、工具鏈與本機沙箱必要相依，不含任何 AI 模型或廠商 AI SDK）
-ROOT_DISTS = ['PyQt5', 'PyYAML', 'WMI', 'beautifulsoup4', 'cryptography', 'fastapi',
+ROOT_DISTS = ['PySide6-Essentials', 'PyYAML', 'WMI', 'beautifulsoup4', 'cryptography', 'fastapi',
               'google-api-core', 'google-api-python-client', 'google-auth', 'google-auth-oauthlib',
               'googleapis-common-protos', 'httpx', 'numpy', 'pillow', 'protobuf', 'psutil',
               'pydantic', 'pynput', 'pywin32', 'qrcode', 'requests', 'uiautomation', 'uvicorn', 'websockets',
-              'windows-capture']
+              'windows-capture',
+              # 文件產生／讀取（以前漏帶：別台電腦上做 PPT、Word、Excel、讀 PDF 會失敗）。授權都是 MIT／BSD，可閉源
+              'python-pptx', 'lxml', 'XlsxWriter', 'pypdf']
 # opencv-python（118MB）只有螢幕錄影才用到，而且是延遲載入；不放進安裝檔
 SKIP_DISTS = {"opencv-python", "pip", "setuptools", "wheel"}
 STDLIB_SKIP = {"site-packages", "test", "idlelib", "tkinter", "turtledemo", "ensurepip", "lib2to3", "__pycache__"}
 DLLS_SKIP = {"_tkinter.pyd", "tcl86t.dll", "tk86t.dll"}
 GOOGLE_DOCS_KEEP = {"gmail.v1.json", "drive.v3.json", "calendar.v3.json", "docs.v1.json", "sheets.v4.json"}
-QT_DROP = re.compile(r"(Quick|Qml|Designer|Location|Positioning|Bluetooth|Nfc|Sensors|RemoteObjects|Multimedia|"
-                     r"WebChannel|XmlPatterns|SerialPort|TextToSpeech|Help|Test)", re.I)
+# PySide6（LGPL v3）：只留桌面介面用到的 Widgets／Gui／Core／Network／Svg，QML、設計工具、說明檔等都不打包。
+# 注意：Qt 的 DLL 必須保持「一般動態函式庫」形式、使用者可自行替換（LGPL 義務），不要加密、合併或簽章鎖定。
+QT_DROP = re.compile(r"(Quick|Qml|Designer|Labs|Lottie|VectorImage|Help|Test|UiTools|Sql|Concurrent|DBus|"
+                     r"OpenGL|pyside6qml)", re.I)   # OpenGL：程式完全沒用到（Qt6OpenGL、QtOpenGL.pyd 約 11 MB）
+# opengl32sw.dll（20 MB）是「沒有顯示卡驅動時」給 OpenGL 用的軟體備援；本程式只用一般視窗元件，不需要
+QT_DROP_FILES = {"opengl32sw.dll"}
+# Qt 內建對話框（開檔、確認）的翻譯：跟程式支援的 5 種介面語言一致
+QT_TRANSLATIONS_KEEP = {f"{a}_{b}.qm" for a in ("qt", "qtbase")   # Qt 自己的按鈕（確定／取消…）跟著介面語言
+                        for b in ("zh_TW", "zh_CN", "ja", "ko", "en", "de", "fr", "es", "pt_BR", "it", "nl", "ru")}
+QT_DROP_DIRS = {"qml", "include", "lib", "metatypes", "typesystems", "doc", "glue", "scripts", "resources"}
+QT_DROP_PLUGINS = {"designer", "qmltooling", "sqldrivers", "vectorimageformats"}
 
 
 def _norm(name: str) -> str:
@@ -172,12 +183,18 @@ def _keep_site_file(rel: Path) -> bool:
         return False
     if parts[0] == "googleapiclient" and "documents" in parts and rel.suffix == ".json":
         return rel.name in GOOGLE_DOCS_KEEP
-    if parts[0] == "PyQt5":
-        if "qml" in parts:
+    if parts[0] == "PySide6":
+        if len(parts) > 1 and parts[1] in QT_DROP_DIRS:
+            return False
+        if len(parts) > 2 and parts[1] == "plugins" and parts[2] in QT_DROP_PLUGINS:
             return False
         if "translations" in parts:
-            return rel.name.endswith("zh_TW.qm")
-        if QT_DROP.search(rel.name) and rel.suffix.lower() in (".dll", ".pyd", ".exe"):
+            return rel.name in QT_TRANSLATIONS_KEEP
+        if rel.name.lower() in QT_DROP_FILES:
+            return False
+        if rel.suffix.lower() in (".exe", ".lib"):
+            return False   # designer.exe、uic.exe 等開發工具
+        if QT_DROP.search(rel.name) and rel.suffix.lower() in (".dll", ".pyd"):
             return False
     return True
 
@@ -282,11 +299,11 @@ def audit(stage: Path) -> List[str]:
 
 # ----------------------------------------------------------------------------- 編譯
 def _system_root() -> Path:
-    sr = (os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "").strip()
-    if sr:
-        return Path(sr)
-    sd = (os.environ.get("SystemDrive") or Path(sys.executable).resolve().anchor.rstrip("\\/") or "C:").rstrip("\\/")
-    return Path(f"{sd}\\Windows")
+    """Windows 資料夾：交給 core.runtime_paths（環境變數 → Windows API），不猜 C 槽。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from core import runtime_paths
+    return runtime_paths.system_root()
 
 
 def _csc() -> Path:
@@ -356,16 +373,17 @@ sys.path.insert(0, root)
 os.chdir(root)
 outside = [p for p in sys.path if p and not os.path.abspath(p).lower().startswith(root.lower())]
 import importlib
-mods = ["PyQt5.QtWidgets", "PyQt5.QtSvg", "PyQt5.QtNetwork", "win32api", "win32crypt", "pythoncom", "psutil",
+mods = ["PySide6.QtWidgets", "PySide6.QtSvg", "PySide6.QtNetwork", "win32api", "win32crypt", "pythoncom", "psutil",
         "httpx", "numpy", "PIL.Image", "google.oauth2.credentials", "google_auth_oauthlib.flow",
-        "googleapiclient.discovery", "uiautomation", "pynput", "cryptography", "yaml", "bs4"]
+        "googleapiclient.discovery", "uiautomation", "pynput", "cryptography", "yaml", "bs4",
+        "pptx", "lxml.etree", "xlsxwriter", "pypdf"]   # PPT／Word／Excel／PDF：以前漏裝，別台電腦做不出檔案
 failed = {}
 for m in mods:
     try:
         importlib.import_module(m)
     except Exception as e:
         failed[m] = repr(e)[:200]
-from PyQt5.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication
 app = QApplication([])
 try:
     import desktop_app

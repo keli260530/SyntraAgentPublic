@@ -2,6 +2,7 @@
 import asyncio
 import ctypes
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -14,7 +15,10 @@ class SandboxExecutor:
     """
     本機安全沙箱執行核心：
     1. Windows Job Object 資源邊界防護：限制記憶體 (Max 512MB)、限制子進程數量 (Max 4)、超時自動熔斷、退出時連帶強制清除所有衍生進程。
-    2. 環境變數脫敏 (Environment Scrubbing)：自動剝離 API Key、Token、密碼等本機機密，防止代碼外洩憑證。
+    2. 環境變數白名單 (Environment Allowlist)：只帶入系統執行必要的變數（系統路徑、處理器資訊等），
+       使用者自己設的 HF_TOKEN、*_PASSWORD 這類變數一律不帶入，防止代碼外洩憑證。
+    3'. DPAPI：AppContainer 擋不住「拿到加密資料後用目前使用者身分解密」，所以指令裡出現 DPAPI 解密 API
+       或加密資料特徵就拒絕執行，要帶進沙箱的檔案含 DPAPI 加密資料也會被剔除（盡力而為的文字檢查）。
     3. 獨立沙箱目錄 (Isolated Scratchpad)：在專屬隔離空間中執行，限制檔案破壞範圍。
     4. 支援動態生成 Windows Sandbox (.wsb) 虛擬化沙箱配置，以實體隔離執行極高危可疑檔案。
     """
@@ -39,22 +43,54 @@ class SandboxExecutor:
         except Exception:
             pass
 
+    # 只帶入這些環境變數（白名單，比對不分大小寫）；其餘一律不給沙箱，避免帶入使用者自己設的金鑰
+    ENV_ALLOWLIST = {
+        "SYSTEMROOT", "WINDIR", "SYSTEMDRIVE", "COMSPEC", "PATHEXT", "PATH", "PSMODULEPATH", "OS",
+        "PROCESSOR_ARCHITECTURE", "PROCESSOR_IDENTIFIER", "PROCESSOR_LEVEL", "PROCESSOR_REVISION",
+        "NUMBER_OF_PROCESSORS", "PROGRAMFILES", "PROGRAMFILES(X86)", "PROGRAMW6432", "COMMONPROGRAMFILES",
+        "COMMONPROGRAMFILES(X86)", "COMMONPROGRAMW6432", "PROGRAMDATA", "ALLUSERSPROFILE", "PUBLIC",
+        "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH", "USERNAME", "USERDOMAIN",
+        "COMPUTERNAME", "TEMP", "TMP", "LANG", "LC_ALL", "PYTHONIOENCODING", "PYTHONUTF8",
+    }
+
     def _get_clean_env(self, custom_env: Optional[Dict[str, str]] = None) -> Dict[str, str]:
         """
-        過濾掉所有敏感金鑰與機密環境變數。
+        只保留白名單內的環境變數（系統路徑、處理器資訊等執行必要項目）。
+        舊版是黑名單：只清掉名稱含 API_KEY／SECRET 的變數，HF_TOKEN、NPM_TOKEN、*_PASSWORD 都會漏進沙箱。
         """
-        env = dict(os.environ)
-        for var in self.SENSITIVE_ENV_VARS:
-            env.pop(var, None)
-        # 清除任何含 KEY、TOKEN、SECRET、PASSWORD 的環境變數
-        for k in list(env.keys()):
-            k_upper = k.upper()
-            if any(term in k_upper for term in ("API_KEY", "SECRET", "PRIVATE_KEY", "AUTH_TOKEN")):
-                env.pop(k, None)
-
+        env = {k: v for k, v in os.environ.items() if k.upper() in self.ENV_ALLOWLIST}
         if custom_env:
             env.update(custom_env)
         return env
+
+    # DPAPI：CryptProtectData 產生的資料固定以這段開頭（版本 1 + DPAPI provider GUID）
+    _DPAPI_BLOB_RAW = bytes.fromhex("01000000d08c9ddf0115d1118c7a00c04fc297eb")
+    _DPAPI_BLOB_MARKS = ("AQAAANCMnd8BFdERjHoAwE/Cl+s", "01000000d08c9ddf0115d1118c7a00c04fc297eb")
+    _DPAPI_API_RE = re.compile(
+        r"CryptUnprotectData|ProtectedData\]?\s*::\s*Unprotect|ProtectedData.{0,40}Unprotect|"
+        r"Import-Clixml|NCryptUnprotectSecret|DataProtectionScope",
+        re.IGNORECASE | re.DOTALL)
+
+    @classmethod
+    def dpapi_reason(cls, command: str) -> str:
+        """指令是否企圖在沙箱裡解開 DPAPI 加密資料；是的話回傳原因。盡力而為的文字檢查，不是完整防護。"""
+        text = command or ""
+        low = text.lower()
+        for mark in cls._DPAPI_BLOB_MARKS:
+            if mark.lower() in low:
+                return "指令裡含有 Windows DPAPI 加密資料"
+        if cls._DPAPI_API_RE.search(text):
+            return "指令呼叫 DPAPI 解密功能"
+        if "convertto-securestring" in low and "-asplaintext" not in low:
+            return "指令用 ConvertTo-SecureString 還原加密字串（會用目前使用者的 DPAPI 金鑰解密）"
+        return ""
+
+    @classmethod
+    def _has_dpapi_blob(cls, data: bytes) -> bool:
+        if cls._DPAPI_BLOB_RAW in data:
+            return True
+        low = data.lower()
+        return any(m.lower().encode() in low for m in cls._DPAPI_BLOB_MARKS)
 
     def _setup_job_object(self, max_memory_mb: int = 512, max_processes: int = 4):
         """
@@ -106,14 +142,31 @@ class SandboxExecutor:
         在 Job Object 與受控環境中執行腳本或指令。
         優先用 Windows AppContainer 真隔離（讀不到使用者文件／AppData、解不開 DPAPI 金鑰、預設不能連網），
         只能讀寫這次的沙箱暫存目錄；無法建立隔離時拒絕執行，不會默默改成一般權限執行。
+        注意：AppContainer 擋不住 DPAPI 解密（解密由系統以目前使用者身分進行），所以這裡另外擋
+        DPAPI 解密指令與加密資料；真正的隔離要靠「讀不到加密資料」。
         """
+        why_dpapi = self.dpapi_reason(command)
+        if why_dpapi:
+            return {
+                "ok": False,
+                "exit_code": -4,
+                "output": f"為了保護本機加密金鑰，沒有執行這個指令：{why_dpapi}。",
+                "session_id": "",
+                "sandbox_dir": "",
+                "isolation": "none",
+            }
         session_id = f"box_{uuid.uuid4().hex[:8]}"
         scratch_dir = self.sandbox_root / session_id
         scratch_dir.mkdir(parents=True, exist_ok=True)
         # 要一起放進沙箱的檔案（例如審查時複製進來的成品）：只接受沙箱目錄底下的相對路徑
+        dropped_dpapi: List[str] = []
         for rel, data in (extra_files or {}).items():
             rp = Path(str(rel).replace("\\", "/"))
             if rp.is_absolute() or rp.drive or ".." in rp.parts or not rp.parts:
+                continue
+            raw = data if isinstance(data, bytes) else str(data).encode("utf-8")
+            if self._has_dpapi_blob(raw):
+                dropped_dpapi.append(str(rel))   # 含 DPAPI 加密資料的檔案不帶進沙箱
                 continue
             dest = scratch_dir / rp
             dest.parent.mkdir(parents=True, exist_ok=True)
@@ -168,6 +221,8 @@ class SandboxExecutor:
                             "output": f"沙箱執行超時（超過 {timeout} 秒限制），行程已安全強制熔斷終止！",
                             "session_id": session_id, "sandbox_dir": str(scratch_dir), "isolation": "appcontainer"}
                 out = (res.get("stdout") or "") + (("\n" + res["stderr"]) if res.get("stderr") else "")
+                if dropped_dpapi:
+                    out += "\n（為了保護本機加密金鑰，這些含 DPAPI 加密資料的檔案沒有放進沙箱：" + "、".join(dropped_dpapi[:10]) + "）"
                 return {"ok": res.get("exit_code") == 0, "exit_code": res.get("exit_code"),
                         "output": out.strip()[:10000], "session_id": session_id,
                         "sandbox_dir": str(scratch_dir), "isolation": "appcontainer",

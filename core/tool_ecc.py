@@ -169,6 +169,12 @@ class ToolCallECC:
             "types": {"file_path": str},
             "description": "執行檔案 CDR 內容威脅解除與重構",
         },
+        "safe_preview_file": {
+            "required": ["file_path"],
+            "optional": ["max_pages"],
+            "types": {"file_path": str, "max_pages": int},
+            "description": "在隔離沙箱裡把可疑文件逐頁轉成圖片（PNG＋只有圖片的安全版 PDF），原檔內容不會執行",
+        },
         "sandbox_execute": {
             "required": ["command"],
             "optional": ["timeout", "allow_network"],
@@ -382,6 +388,8 @@ class ToolCallECC:
         "disarm": "cdr_sanitize_file",
         "sanitize": "cdr_sanitize_file",
         "sandbox": "sandbox_execute",
+        "safe_preview": "safe_preview_file",
+        "preview_file": "safe_preview_file",
         "discord": "notify_discord",
         "notify": "notify_discord",
     }
