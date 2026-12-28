@@ -261,7 +261,8 @@ class HotUpdateManager:
                     rel = str(fpath.relative_to(folder)).replace("\\", "/")
                     if _is_runtime_data(rel, runtime_rules):
                         continue
-                    files_hashes[rel] = _sha256_file(fpath)
+                    # 文字檔一律以 LF 內容簽章：Windows（CRLF）與 Linux／CI（LF）取出的檔案都驗得過
+                    files_hashes[rel] = _sha256_lf(fpath) if ext in _LINE_ENDING_TOLERANT else _sha256_file(fpath)
                     if ext in (".dll", ".pyd", ".so"):
                         dll_list.append(rel)
 
@@ -378,9 +379,16 @@ class HotUpdateManager:
             act_hash = actual_files.get(rel)
             if not act_hash:
                 return {"ok": False, "verified": False, "error": f"DLC 簽章驗證失敗：缺少列管檔案 `{rel}`"}
-            if act_hash != exp_hash and Path(rel).suffix.lower() in _LINE_ENDING_TOLERANT \
-                    and _sha256_lf(actual_paths[rel]) == exp_hash:
-                continue   # 只差在 Git 換行轉換（CRLF），內容相同
+            if act_hash != exp_hash and Path(rel).suffix.lower() in _LINE_ENDING_TOLERANT:
+                fp = actual_paths[rel]
+                if _sha256_lf(fp) == exp_hash:
+                    continue   # 只差在 Git 換行轉換（簽章時是 LF、現在是 CRLF）
+                try:   # 舊版簽章是在 Windows 用 CRLF 原始內容簽的；現在取出的是 LF（Linux／CI）
+                    lf = fp.read_bytes().replace(b"\r\n", b"\n")
+                    if _sha256_bytes(lf.replace(b"\n", b"\r\n")) == exp_hash:
+                        continue
+                except OSError:
+                    pass
             if act_hash != exp_hash:
                 return {"ok": False, "verified": False, "error": f"DLC 簽章驗證失敗：檔案 `{rel}` 內容已被修改（雜湊不符）！"}
 
