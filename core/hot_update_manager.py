@@ -261,7 +261,8 @@ class HotUpdateManager:
                     rel = str(fpath.relative_to(folder)).replace("\\", "/")
                     if _is_runtime_data(rel, runtime_rules):
                         continue
-                    files_hashes[rel] = _sha256_file(fpath)
+                    # 文字檔一律以 LF 內容簽章：Windows（CRLF）與 Linux／CI（LF）取出的檔案都驗得過
+                    files_hashes[rel] = _sha256_lf(fpath) if ext in _LINE_ENDING_TOLERANT else _sha256_file(fpath)
                     if ext in (".dll", ".pyd", ".so"):
                         dll_list.append(rel)
 
@@ -378,9 +379,16 @@ class HotUpdateManager:
             act_hash = actual_files.get(rel)
             if not act_hash:
                 return {"ok": False, "verified": False, "error": f"DLC 簽章驗證失敗：缺少列管檔案 `{rel}`"}
-            if act_hash != exp_hash and Path(rel).suffix.lower() in _LINE_ENDING_TOLERANT \
-                    and _sha256_lf(actual_paths[rel]) == exp_hash:
-                continue   # 只差在 Git 換行轉換（CRLF），內容相同
+            if act_hash != exp_hash and Path(rel).suffix.lower() in _LINE_ENDING_TOLERANT:
+                fp = actual_paths[rel]
+                if _sha256_lf(fp) == exp_hash:
+                    continue   # 只差在 Git 換行轉換（簽章時是 LF、現在是 CRLF）
+                try:   # 舊版簽章是在 Windows 用 CRLF 原始內容簽的；現在取出的是 LF（Linux／CI）
+                    lf = fp.read_bytes().replace(b"\r\n", b"\n")
+                    if _sha256_bytes(lf.replace(b"\n", b"\r\n")) == exp_hash:
+                        continue
+                except OSError:
+                    pass
             if act_hash != exp_hash:
                 return {"ok": False, "verified": False, "error": f"DLC 簽章驗證失敗：檔案 `{rel}` 內容已被修改（雜湊不符）！"}
 
@@ -944,12 +952,35 @@ def install_hot_update_and_dlc_hooks() -> None:
     # 2. 包裝 AddonModuleManager.discover_modules：附上 signature_verified 與 signature_info
     _orig_discover = AddonModuleManager.discover_modules
 
+    # 列清單用的驗證結果短暫快取：設定頁一次會列很多遍（同一秒內 30 幾次完整雜湊）。
+    # 只給「顯示清單」用、最多 5 秒、資料夾內任何檔案的大小或修改時間一變就重驗；
+    # 啟用模組（set_module_enabled）與載入時仍然每次完整驗證。
+    _list_verify_cache: Dict[str, Tuple[float, Any, Dict[str, Any]]] = {}
+
+    def _folder_stamp(folder: str):
+        try:
+            return tuple(sorted((str(f), f.stat().st_size, f.stat().st_mtime_ns)
+                                for f in Path(folder).rglob("*") if f.is_file()))
+        except Exception:
+            return None
+
+    def _verify_for_listing(folder: str) -> Dict[str, Any]:
+        now = time.time()
+        stamp = _folder_stamp(folder)
+        hit = _list_verify_cache.get(folder)
+        if hit and stamp is not None and hit[1] == stamp and now - hit[0] < 5.0:
+            return dict(hit[2])
+        res = hot_update_manager.verify_dlc_directory(folder)
+        if stamp is not None:
+            _list_verify_cache[folder] = (now, stamp, dict(res))
+        return res
+
     def _patched_discover_modules(self) -> List[Dict[str, Any]]:
         mods = _orig_discover(self)
         for m in mods:
             folder = m.get("folder_path", "")
             if folder:
-                v_res = hot_update_manager.verify_dlc_directory(folder)
+                v_res = _verify_for_listing(str(folder))
                 m["signature_verified"] = bool(v_res.get("verified", False))
                 m["signature_info"] = v_res
         return mods

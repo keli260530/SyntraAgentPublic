@@ -30,6 +30,14 @@ def is_chat_capable_model_name(name: str) -> bool:
     return not any(k in nl for k in _NON_CHAT_MODEL_KEYWORDS)
 
 
+def is_voice_only_endpoint(base_url: str) -> bool:
+    """只能即時語音、沒有聊天模型的端點（豆包語音）：不排進聊天模型。"""
+    try:
+        return (urllib.parse.urlparse((base_url or "").strip()).hostname or "").lower() == "openspeech.bytedance.com"
+    except ValueError:
+        return False
+
+
 def is_local_endpoint(base_url: str) -> bool:
     """端點是否為本機回環位址（本地模型免填 API Key）"""
     try:
@@ -339,14 +347,19 @@ class ApiManager:
         """是否至少接好一個能用的模型（任一家雲端填了 Key，或本機端點免 Key）。不假設哪一家。"""
         return any(item.get("has_key") for item in self.get_models_catalog())
 
-    def get_models_catalog(self) -> List[Dict[str, Any]]:
+    def get_models_catalog(self, with_meta: bool = True) -> List[Dict[str, Any]]:
+        """with_meta=False：不查官方資訊（只要找連線時用，模型上千個時差很多）。"""
         catalog = []
-        try:
-            from core import model_meta as _mm
-        except Exception:
-            _mm = None
+        _mm = None
+        if with_meta:
+            try:
+                from core import model_meta as _mm
+            except Exception:
+                _mm = None
         for p in self.providers:
             if not p.get("enabled", True):
+                continue
+            if is_voice_only_endpoint(p.get("base_url", "")):
                 continue
             # 本地端點免 Key 即可使用，視同「有 Key」以免被路由器排除
             has_key = bool(p.get("api_key", "").strip()) or is_local_endpoint(p.get("base_url", ""))
@@ -364,13 +377,16 @@ class ApiManager:
                     "base_url": p.get("base_url", ""),
                     "protocol": p.get("protocol", "openai"),
                     # 抓模型清單時各家官方給的資訊（看圖／工具／思考／上下文…）；沒有就是 None
-                    "meta": _mm.lookup(m_str, p.get("base_url", "")) if _mm else None,
+                    "meta": None,
                 })
+        if _mm:
+            for it, meta in zip(catalog, _mm.lookup_many([(c["model_id"], c["base_url"]) for c in catalog])):
+                it["meta"] = meta
         return catalog
 
     def get_connection(self, full_model_id: Optional[str] = None) -> Dict[str, Any]:
         """依 full_model_id (格式 'provider_id:model_name') 取得連線設定"""
-        catalog = self.get_models_catalog()
+        catalog = self.get_models_catalog(with_meta=False)
 
         target_item = None
         if full_model_id:
@@ -561,6 +577,9 @@ class ApiManager:
             if gemini_models.get("ok"):
                 return gemini_models
             # 若專有管道未成功，繼續執行通用 OpenAI 相容邏輯
+
+        if is_voice_only_endpoint(url_base):
+            return {"ok": True, "models": ["doubao-seeduplex-realtime"], "error": ""}
 
         if not url_base:
             return {"ok": False, "error": "Base URL 端點不能為空！", "models": []}
@@ -920,6 +939,17 @@ class ApiManager:
 
         if not url_base:
             return {"ok": False, "error": "端點 Base URL 不得為空！"}
+
+        if is_voice_only_endpoint(url_base):                # 沒有聊天功能可測：真的接通一次就掛斷
+            try:
+                from core import live_vendors
+            except ImportError:                             # 沒附語音功能的版本
+                return {"ok": False, "error": "這個版本還沒有語音通話，暫時用不到豆包語音的金鑰。"}
+            err = await live_vendors.check_doubao(key)
+            if err:
+                return {"ok": False, "error": f"豆包語音接不上：{err}"}
+            return {"ok": True, "working_model": live_vendors.DOUBAO_MODEL, "fetched_models": [live_vendors.DOUBAO_MODEL],
+                    "message": "✅ 豆包語音接通了！到「設定 → 語音對話」可以選它來通話。"}
 
         models_verified_ok = False
         fetched_chat_models: List[str] = []

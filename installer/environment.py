@@ -42,7 +42,7 @@ _NO_WINDOW = 0x08000000 if sys.platform.startswith("win") else 0
 def _run(cmd, timeout: float = 8.0) -> str:
     try:
         out = subprocess.run(
-            cmd, capture_output=True, text=True, timeout=timeout, creationflags=_NO_WINDOW
+            cmd, capture_output=True, text=True, errors="replace", timeout=timeout, creationflags=_NO_WINDOW
         )
         return out.stdout or ""
     except (OSError, subprocess.SubprocessError):

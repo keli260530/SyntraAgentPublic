@@ -135,9 +135,9 @@ class TaskPlan:
                 )
             rows.append(
                 "<tr>"
-                f"<td width='26' valign='top' style='color:#c9d1d9;font-size:12.5px;'>{idx}.</td>"
-                f"<td valign='top' style='color:#e6edf3;font-size:12.5px;'>{html.escape(st.title)}{result_line}</td>"
-                f"<td width='86' align='right' valign='top' style='color:{color};font-size:11.5px;'>{dot} {label}</td>"
+                f"<td width='26' valign='top' style='color:#c9d1d9;'>{idx}.</td>"
+                f"<td valign='top' style='color:#e6edf3;'>{html.escape(st.title)}{result_line}</td>"
+                f"<td width='86' align='right' valign='top' style='color:{color};'>{dot} {label}</td>"
                 "</tr>"
             )
 
@@ -150,7 +150,7 @@ class TaskPlan:
             "<tr><td colspan='3' style='color:#58a6ff;font-weight:bold;font-size:13px;'>📋 我打算這樣做</td></tr>"
             f"<tr><td colspan='3' style='color:#c9d1d9;font-size:12px;'>你的要求：{html.escape(self.user_prompt.strip()[:200])}</td></tr>"
             f"{''.join(rows)}"
-            f"<tr><td colspan='3' style='color:#6e7681;font-size:10.5px;'>{html.escape(self.category)} · {planner_hint} · 使用{model_hint}</td></tr>"
+            f"<tr><td colspan='3' style='color:#6e7681;'>{html.escape(self.category)} · {planner_hint} · 使用{model_hint}</td></tr>"
             "</table>"
         )
 
@@ -512,9 +512,9 @@ class SemanticTaskOrchestrator:
    （簡單的交給快速輕量模型，不浪費旗艦；困難的交給最強的模型，不讓小模型硬撐）。請依任務本身判斷，不要看字面關鍵字：
    - `difficulty_level`（整數）：
      - `1` 簡單：打招呼、閒聊、一句話就能答的知識、單一步驟的簡單操作。
-     - `2` 一般：一般問答與說明、幾個步驟的工具操作、短腳本或小修改。
-     - `3` 複雜：跨多個軟體／檔案的多步驟操作、中大型程式修改或除錯、需要整理多份資料的研究。
-     - `4` 高難：大型架構設計或重構、深度研究與長篇分析、高難度推理或數學、很容易出錯且要求精準的關鍵任務。
+     - `2` 中等：一般問答與說明、幾個步驟的工具操作、短腳本或小修改。
+     - `3` 困難：跨多個軟體／檔案的多步驟操作、中大型程式修改或除錯、需要整理多份資料的研究。
+     - `4` 終極：大型架構設計或重構、深度研究與長篇分析、高難度推理或數學、很容易出錯且要求精準的關鍵任務。
    - `task_type`：這個任務最需要哪種能力（系統會挑「這項專長」強的模型）——`"vision"` 看圖／看畫面、
      `"reasoning"` 深度推理分析、`"coding"` 寫或改程式、`"agent"` 操作電腦／連續呼叫多個工具、
      `"writing"` 中文寫作／翻譯／摘要、`"fast"` 只需要快速簡短回應、`"general"` 其他。

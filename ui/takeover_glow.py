@@ -16,9 +16,9 @@ import ctypes
 import os
 import time
 
-from PyQt5.QtCore import QPointF, QRect, QRectF, Qt, QTimer
-from PyQt5.QtGui import QBrush, QColor, QConicalGradient, QGuiApplication, QPainter, QPen
-from PyQt5.QtWidgets import QWidget
+from PySide6.QtCore import QPointF, QRect, QRectF, Qt, QTimer
+from PySide6.QtGui import QBrush, QColor, QConicalGradient, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import QWidget
 
 THICK = 14            # 光暈總寬度（含外暈），邏輯像素
 CORE = 4              # 中間最亮那條線的寬度

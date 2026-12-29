@@ -282,7 +282,9 @@ def target_for(brain, tool: str, args: Dict[str, Any]) -> Optional[Dict[str, Any
         except Exception:
             exe_path = ""
         from . import app_auto_mapper
-        if app_auto_mapper.system_tool_auto_learn_blocked({"name": proc.name(), "launch_target": exe_path}):
+        entry = {"name": proc.name(), "launch_target": exe_path}
+        # 使用者正在玩的遊戲永遠不旁觀（就算允許學習遊戲）
+        if app_auto_mapper.game_reason(entry) or app_auto_mapper.system_tool_auto_learn_blocked(entry):
             return None  # 會動到系統的程式：做事時只做任務，不順便記錄按鈕效果
         return {"hwnd": hwnd, "pid": pid, "process_name": proc.name(),
                 "name": node.name, "kind": _kind_of(node.control_type)}

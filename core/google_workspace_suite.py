@@ -88,7 +88,13 @@ class GoogleWorkspaceSuite:
             if (not self.creds or not self.creds.valid) and interactive:
                 if os.path.exists(self.creds_path):
                     flow = _google().InstalledAppFlow.from_client_secrets_file(self.creds_path, WORKSPACE_SCOPES)
-                    self.creds = flow.run_local_server(port=0)
+                    try:
+                        from core import google_account
+                        google_account.install_html_success_page()
+                        _msg = google_account.success_page_html()
+                    except Exception:
+                        _msg = "Syntra: Google sign-in completed. You can close this tab."
+                    self.creds = flow.run_local_server(port=0, success_message=_msg)
                     from .secure_store import write_text as _write_secret
                     _write_secret(self.token_path, self.creds.to_json())
 

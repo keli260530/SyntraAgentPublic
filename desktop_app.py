@@ -1,4 +1,24 @@
 # -*- coding: utf-8 -*-
+# 啟動畫面要最先出現：後面的 import 在剛開機時可能要等十幾秒，所以在讀入其他模組之前就先叫出來。
+# 另開一個小程式顯示（主程式忙著讀檔時動畫才不會停）；主視窗出現就自己淡出關掉。
+if __name__ == "__main__":
+    def _syntra_show_splash():
+        import os as _os
+        import sys as _sys
+        if _os.name != "nt" or "--tray" in _sys.argv[1:] or _os.environ.get("SYNTRA_NO_SPLASH"):
+            return
+        try:
+            import subprocess as _sp
+            _here = _os.path.dirname(_os.path.abspath(__file__))
+            _sp.Popen([_sys.executable, "-I", _os.path.join(_here, "ui", "splash_screen.py"),
+                       "--parent-pid", str(_os.getpid())],
+                      cwd=_here, creationflags=0x08000000,   # CREATE_NO_WINDOW：不跳黑色視窗
+                      stdin=_sp.DEVNULL, stdout=_sp.DEVNULL, stderr=_sp.DEVNULL, close_fds=True)
+        except Exception:
+            pass
+    _syntra_show_splash()
+    del _syntra_show_splash
+
 import asyncio
 import base64
 import datetime
@@ -30,55 +50,26 @@ if sys.stderr is None:
     except Exception:
         pass
 
-# 在載入 PyQt5 與建立任何 HWND 前先行鎖定 Per-Monitor DPI Awareness V2，防止副螢幕混合縮放點擊偏移
+# 在載入 PySide6（Qt）與建立任何 HWND 前先行鎖定 Per-Monitor DPI Awareness V2，防止副螢幕混合縮放點擊偏移
 from core.process_utils import ensure_dpi_aware as _boot_ensure_dpi_aware
 _boot_ensure_dpi_aware()
 
-from PyQt5.QtCore import QEvent, QEventLoop, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QThread, QTimer, QUrl, pyqtSignal
-from PyQt5.QtGui import QCursor, QTextCursor, QTextBlockFormat, QColor, QDrag, QFont, QIcon, QImage, QKeySequence, QPainter, QPixmap
-from PyQt5.QtWidgets import (
-    QAction,
-    QApplication,
-    QCheckBox,
-    QComboBox,
-    QCompleter,
-    QDialog,
-    QFileDialog,
-    QFormLayout,
-    QFrame,
-    QGroupBox,
-    QHBoxLayout,
-    QHeaderView,
-    QInputDialog,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QMainWindow,
-    QMenu,
-    QMessageBox,
-    QPushButton,
-    QScrollArea,
-    QShortcut,
-    QSizePolicy,
-    QSpinBox,
-    QSplitter,
-    QStackedWidget,
-    QSystemTrayIcon,
-    QTableWidget,
-    QTableWidgetItem,
-    QTabWidget,
-    QTextBrowser,
-    QTextEdit,
-    QToolButton,
-    QToolTip,
-    QTreeWidget,
-    QTreeWidgetItem,
-    QVBoxLayout,
-    QWhatsThis,
-    QWidget,
+from PySide6.QtCore import (
+    QEvent, QEventLoop, QMimeData, QPoint, QRect, QSettings, QSize, Qt, QThread, QTimer, QUrl, Signal
 )
-from PyQt5.QtNetwork import QLocalServer, QLocalSocket
+from PySide6.QtGui import (
+    QCursor, QTextCursor, QTextBlockFormat, QColor, QDrag, QFont, QIcon, QImage, QKeySequence, QPainter,
+    QPixmap
+)
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QComboBox, QCompleter, QDialog, QFileDialog, QFormLayout, QFrame, QGroupBox,
+    QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QListWidgetItem, QMainWindow,
+    QMenu, QMessageBox, QPushButton, QScrollArea, QSizePolicy, QSpinBox, QSplitter, QStackedWidget,
+    QSystemTrayIcon, QTableWidget, QTableWidgetItem, QTabWidget, QTextBrowser, QTextEdit, QToolButton,
+    QToolTip, QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWhatsThis, QWidget
+)
+from PySide6.QtGui import QAction, QShortcut
+from PySide6.QtNetwork import QLocalServer, QLocalSocket
 
 from core.agent_brain import AgentBrain
 from core.api_manager import ApiManager, is_local_endpoint
@@ -170,7 +161,7 @@ QPushButton {
     border: 1px solid rgba(255, 255, 255, 0.12);
     border-radius: 8px;
     padding: 6px 14px;
-    font-weight: 600;
+    font-weight: 700;
 }
 QPushButton:hover {
     background-color: #283044;
@@ -223,7 +214,7 @@ QTabBar::tab {
     background: #0e1015;
     color: #94a3b8;
     padding: 8px 14px;
-    font-weight: 600;
+    font-weight: 700;
     border-top-left-radius: 8px;
     border-top-right-radius: 8px;
     margin-right: 2px;
@@ -274,7 +265,7 @@ QHeaderView::section {
     background-color: #1e2230;
     color: #94a3b8;
     padding: 6px 10px;
-    font-weight: 600;
+    font-weight: 700;
     border: none;
     border-right: 1px solid rgba(255, 255, 255, 0.08);
     border-bottom: 1px solid rgba(255, 255, 255, 0.12);
@@ -325,7 +316,6 @@ QMenu {
 QMenu::item {
     padding: 6px 18px;
     border-radius: 4px;
-    font-size: 12.5px;
 }
 QMenu::item:selected {
     background-color: #283044;
@@ -356,6 +346,7 @@ class AgentSlot:
         self.lbl_status_tag: Optional[QLabel] = None
         self.parent_id: Optional[str] = None      # 子代理：所屬的主代理
         self.model_id: Optional[str] = None       # 這個代理自己選的模型（None＝跟隨全域）
+        self.quick_model_id: Optional[str] = None # 做事中「簡單的先回答」用的模型（None＝智慧模式才先回答）
         self.container: Optional[QWidget] = None  # 分頁內容（用量條＋對話＋終端）
         self.terminal_widget = None
         self.usage_bar = None
@@ -426,7 +417,7 @@ class DraggableHistoryList(QListWidget):
         mime.setText(f"session:{sess_id}:{self.category}")
         drag = QDrag(self)
         drag.setMimeData(mime)
-        drag.exec_(Qt.MoveAction)
+        drag.exec(Qt.MoveAction)
 
     def dragEnterEvent(self, event):
         if event.mimeData().hasText() and event.mimeData().text().startswith("session:"):
@@ -468,56 +459,186 @@ class AsyncWorkerThread(QThread):
     def submit(self, coro):
         return asyncio.run_coroutine_threadsafe(coro, self.loop)
 
+    def stop_and_wait(self, timeout_ms: int = 3000) -> bool:
+        """結束前停掉事件循環並等執行緒結束。PySide6 結束時會真的銷毀 Qt 物件，
+        執行緒還在跑就被銷毀會讓整個程式異常終止（0xC0000409）；PyQt5 結束時不銷毀，所以以前沒事。"""
+        if not self.isRunning():
+            return True
+        try:
+            self.loop.call_soon_threadsafe(self.loop.stop)
+        except RuntimeError:
+            pass
+        return bool(self.wait(timeout_ms))
+
+
+_APP_NAMES = {"chrome.exe": "Google Chrome", "msedge.exe": "Microsoft Edge", "firefox.exe": "Firefox",
+              "explorer.exe": "檔案總管", "code.exe": "VS Code", "winword.exe": "Word", "excel.exe": "Excel",
+              "powerpnt.exe": "PowerPoint", "outlook.exe": "Outlook", "notepad.exe": "記事本", "line.exe": "LINE",
+              "discord.exe": "Discord", "teams.exe": "Teams", "ms-teams.exe": "Teams", "spotify.exe": "Spotify",
+              "windowsterminal.exe": "終端機", "claude.exe": "Claude", "telegram.exe": "Telegram",
+              "syntra.exe": "Syntra", "python.exe": "Python", "pythonw.exe": "Python"}
+_APP_COLORS = ["#60a5fa", "#f472b6", "#34d399", "#fbbf24", "#a78bfa", "#f87171", "#22d3ee", "#fb923c", "#a3e635"]
+
+
+def _app_display_name(process_name: str, title: str) -> str:
+    pn = (process_name or "").lower()
+    if pn in _APP_NAMES:
+        return _APP_NAMES[pn]
+    if pn.endswith(".exe"):
+        base = process_name[:-4]
+        return base[:1].upper() + base[1:]
+    return (title or "視窗").split(" - ")[-1][:24]
+
+
+def _app_color(process_name: str) -> str:
+    import zlib
+    return _APP_COLORS[zlib.crc32((process_name or "").lower().encode("utf-8")) % len(_APP_COLORS)]
+
+
+_EXE_ICON_CACHE: Dict[str, Any] = {}
+
+
+def _exe_icon(pid: int):
+    """視窗所屬程式的圖示（從 exe 讀，同一個 exe 只讀一次）。讀不到回傳 None。"""
+    try:
+        import psutil
+        exe = psutil.Process(int(pid)).exe() if pid else ""
+    except Exception:
+        exe = ""
+    if not exe:
+        return None
+    if exe not in _EXE_ICON_CACHE:
+        try:
+            from PySide6.QtCore import QFileInfo
+            from PySide6.QtWidgets import QFileIconProvider
+            ic = QFileIconProvider().icon(QFileInfo(exe))
+            _EXE_ICON_CACHE[exe] = ic if not ic.isNull() else None
+        except Exception:
+            _EXE_ICON_CACHE[exe] = None
+    return _EXE_ICON_CACHE[exe]
+
 
 class WindowCardWidget(QFrame):
     """
-    職責：即時切換視窗卡片（類似 Windows Alt+Tab / Discord 螢幕分享卡片），
-    呈現縮圖、標題、選中外框與 HWND 綁定。
+    即時畫面的視窗選擇列（一列一個視窗，上下捲動、點一下選取）：
+    左邊色帶＋軟體圖示＋粗體軟體名稱，下面一行視窗標題；右邊縮圖（抓不到畫面時改顯示軟體圖示）。
+    選中的那列亮藍框並標「● 正在看」。
     """
-    clicked = pyqtSignal(int)  # 傳遞 hwnd
+    clicked = Signal(int)  # 傳遞 hwnd
+    THUMB_W, THUMB_H = 96, 54
 
-    def __init__(self, hwnd: int, title: str, is_screen: bool = False, parent=None):
+    def __init__(self, hwnd: int, title: str, is_screen: bool = False, parent=None,
+                 process_name: str = "", pid: int = 0):
         super().__init__(parent)
+        self.setObjectName("winCard")
         self.hwnd = hwnd
         self.title_text = title
         self.is_screen = is_screen
         self.is_selected = False
+        self.app_name = "整個螢幕" if is_screen else _app_display_name(process_name, title)
+        self.color = "#38bdf8" if is_screen else _app_color(process_name)
+        self.app_icon = None if is_screen else _exe_icon(pid)
 
-        self.setFixedSize(160, 110)
+        self.setFixedHeight(68)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.setCursor(Qt.PointingHandCursor)
-        self.update_style()
+        self.setToolTip(f"{self.app_name}\n{title}\n點一下改看這個視窗" if not is_screen else "看整個螢幕")
 
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(6, 6, 6, 6)
-        layout.setSpacing(4)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(10, 6, 8, 6)
+        row.setSpacing(10)
+        self.stripe = QFrame()
+        self.stripe.setFixedWidth(4)
+        row.addWidget(self.stripe)
+
+        self.lbl_icon = QLabel()
+        self.lbl_icon.setFixedSize(28, 28)
+        self.lbl_icon.setAlignment(Qt.AlignCenter)
+        self.lbl_icon.setStyleSheet("background: transparent; border: none;")
+        if self.app_icon is not None:
+            self.lbl_icon.setPixmap(self.app_icon.pixmap(28, 28))
+        else:
+            self.lbl_icon.setText("🖥️" if is_screen else "🪟")
+            self.lbl_icon.setStyleSheet("background: transparent; border: none; font-size: 20px;")
+        row.addWidget(self.lbl_icon)
+
+        text = QVBoxLayout()
+        text.setSpacing(2)
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        self.lbl_app = QLabel(self.app_name)
+        self.lbl_app.setStyleSheet("background: transparent; border: none; font-size: 13px; font-weight: 700; color: #f1f5f9;")
+        top.addWidget(self.lbl_app)
+        self.lbl_badge = QLabel("● 正在看")
+        self.lbl_badge.setStyleSheet("background: transparent; border: none; color: #38bdf8; font-size: 11px; font-weight: 700;")
+        self.lbl_badge.hide()
+        top.addWidget(self.lbl_badge)
+        top.addStretch(1)
+        text.addLayout(top)
+        self.lbl_title = QLabel()
+        self.lbl_title.setStyleSheet("background: transparent; border: none; font-size: 11px; color: #94a3b8;")
+        self.lbl_title.setMinimumWidth(40)
+        text.addWidget(self.lbl_title)
+        row.addLayout(text, 1)
 
         self.lbl_thumb = QLabel()
-        self.lbl_thumb.setFixedHeight(66)
+        self.lbl_thumb.setFixedSize(self.THUMB_W, self.THUMB_H)
         self.lbl_thumb.setAlignment(Qt.AlignCenter)
-        self.lbl_thumb.setStyleSheet("background: #0b0d12; border-radius: 4px;")
-        layout.addWidget(self.lbl_thumb)
+        self.lbl_thumb.setStyleSheet("background: #0b0d12; border: 1px solid rgba(255,255,255,0.08); border-radius: 5px;")
+        row.addWidget(self.lbl_thumb)
+        self._show_icon_placeholder()
+        self.update_style()
 
-        self.lbl_title = QLabel(title)
-        self.lbl_title.setStyleSheet("font-size: 11px; font-weight: 600; color: #f1f5f9;")
-        self.lbl_title.setWordWrap(False)
-        layout.addWidget(self.lbl_title)
+    def resizeEvent(self, e):  # noqa: N802
+        super().resizeEvent(e)
+        sub = "" if self.is_screen else self.title_text
+        w = max(40, self.lbl_title.width())
+        self.lbl_title.setText(self.lbl_title.fontMetrics().elidedText(sub, Qt.ElideRight, w))
+
+    def _show_icon_placeholder(self):
+        """沒有縮圖或縮圖是全黑（瀏覽器硬體加速在背景抓不到畫面）：放大的軟體圖示＋顏色底。"""
+        self.lbl_thumb.setStyleSheet(
+            f"background: {self.color}22; border: 1px solid {self.color}66; border-radius: 5px;")
+        if self.app_icon is not None:
+            self.lbl_thumb.setPixmap(self.app_icon.pixmap(30, 30))
+        else:
+            self.lbl_thumb.setText("🖥️" if self.is_screen else "🪟")
+
+    @staticmethod
+    def _is_blank(pixmap: QPixmap) -> bool:
+        img = pixmap.toImage().scaled(16, 9)
+        total, n = 0, 0
+        for x in range(img.width()):
+            for y in range(img.height()):
+                c = img.pixelColor(x, y)
+                total += c.red() + c.green() + c.blue()
+                n += 1
+        return n == 0 or total / (n * 3) < 10
 
     def set_thumbnail(self, pixmap: QPixmap):
-        scaled = pixmap.scaled(148, 64, Qt.KeepAspectRatio, Qt.SmoothTransformation)
-        self.lbl_thumb.setPixmap(scaled)
+        if pixmap.isNull() or self._is_blank(pixmap):
+            self._show_icon_placeholder()
+            return
+        self.lbl_thumb.setStyleSheet("background: #0b0d12; border: 1px solid rgba(255,255,255,0.08); border-radius: 5px;")
+        self.lbl_thumb.setPixmap(pixmap.scaled(self.THUMB_W - 2, self.THUMB_H - 2, Qt.KeepAspectRatio,
+                                               Qt.SmoothTransformation))
 
     def set_selected(self, selected: bool):
         self.is_selected = selected
+        self.lbl_badge.setVisible(selected)
         self.update_style()
 
     def update_style(self):
+        self.stripe.setStyleSheet(f"background: {self.color}; border: none; border-radius: 2px;")
         if self.is_selected:
-            self.setStyleSheet("QFrame { background: #1f293d; border: 2px solid #38bdf8; border-radius: 8px; }")
+            self.setStyleSheet("QFrame#winCard { background: #1c2a40; border: 2px solid #38bdf8; border-radius: 10px; }")
         else:
-            self.setStyleSheet("QFrame { background: #161922; border: 1px solid rgba(255,255,255,0.1); border-radius: 8px; } QFrame:hover { border-color: #60a5fa; }")
+            self.setStyleSheet("QFrame#winCard { background: #151821; border: 1px solid rgba(255,255,255,0.08); border-radius: 10px; }"
+                               "QFrame#winCard:hover { background: #1b1f2b; border-color: #60a5fa; }")
 
     def mousePressEvent(self, event):
-        self.clicked.emit(self.hwnd)
+        if event.button() == Qt.LeftButton:
+            self.clicked.emit(self.hwnd)
         super().mousePressEvent(event)
 
 
@@ -528,7 +649,7 @@ class FilterableModelComboBox(QComboBox):
     2. 逐字元即時篩選匹配模型並更新下拉項目與彈出候選
     3. 點選或按下 Enter 時自動發出 modelSelected 信號
     """
-    modelSelected = pyqtSignal(str)
+    modelSelected = Signal(str)
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -604,7 +725,7 @@ class ApiManagerDialog(QDialog):
     職責：管理多組 API Key，根據 API 編碼特徵自動識別公司並智慧命名「公司 (金鑰 #N)」，
     同時支援獨立彈窗與直接內嵌於系統設定分頁（embedded=True），消除雙層視窗跳轉。
     """
-    sig_usage_ready = pyqtSignal(str)  # 背景查好每日用量／剩餘額度 → 回 UI 執行緒顯示
+    sig_usage_ready = Signal(str)  # 背景查好每日用量／剩餘額度 → 回 UI 執行緒顯示
 
     def __init__(self, api_manager: ApiManager, async_worker: AsyncWorkerThread, parent=None, embedded: bool = False):
         super().__init__(parent)
@@ -652,14 +773,14 @@ class ApiManagerDialog(QDialog):
         top_row = QHBoxLayout()
         top_row.setContentsMargins(2, 0, 2, 0)
         top_info = QLabel("💡 <b>貼上 API Key 自動辨識服務商與可用模型</b>（點擊列或「編輯」可載入修改；滑鼠懸停可檢視完整模型與端點）")
-        top_info.setStyleSheet("color: #cbd5e1; font-size: 12.5px;")
+        top_info.setStyleSheet("color: #cbd5e1;")
         top_info.setWordWrap(True)
         top_row.addWidget(top_info, stretch=1)
         btn_help = QPushButton("❓ 接入說明")
         btn_help.setCursor(Qt.PointingHandCursor)
         btn_help.setFixedHeight(28)
         btn_help.setStyleSheet(
-            "QPushButton { background: #1e293b; color: #93c5fd; border: 1px solid #334155; border-radius: 6px; padding: 2px 12px; font-size: 12px; font-weight: 600; }"
+            "QPushButton { background: #1e293b; color: #93c5fd; border: 1px solid #334155; border-radius: 6px; padding: 2px 12px; font-size: 12px; font-weight: 700; }"
             "QPushButton:hover { background: #334155; color: #ffffff; }"
         )
         btn_help.clicked.connect(self.show_help_dialog)
@@ -681,7 +802,7 @@ class ApiManagerDialog(QDialog):
             h_item.setTextAlignment(Qt.AlignCenter if col_idx == 4 else (Qt.AlignLeft | Qt.AlignVCenter))
             self.table.setHorizontalHeaderItem(col_idx, h_item)
 
-        self.table.setMinimumHeight(165)
+        self.table.setMinimumHeight(120)   # 至少看得到兩家；多的空間給下面的新增表單
         self.table.setAlternatingRowColors(True)
         self.table.setSelectionBehavior(QTableWidget.SelectRows)
         self.table.setSelectionMode(QTableWidget.SingleSelection)
@@ -726,7 +847,7 @@ class ApiManagerDialog(QDialog):
         self.lbl_auto_detect = QLabel("🔍 請在下方貼上 API Key，系統將自動辨識服務商與可用模型...")
         self.lbl_auto_detect.setStyleSheet(
             "color: #93c5fd; background: rgba(30, 58, 138, 0.22); border: 1px solid rgba(96, 165, 250, 0.25); "
-            "border-radius: 7px; padding: 8px 12px; font-weight: 600; font-size: 13px;"
+            "border-radius: 7px; padding: 8px 12px; font-weight: 700; font-size: 13px;"
         )
         self.lbl_auto_detect.setWordWrap(True)
         self.lbl_auto_detect.linkActivated.connect(self._on_pick_candidate)
@@ -736,9 +857,9 @@ class ApiManagerDialog(QDialog):
         self.candidate_bar = QWidget()
         self.candidate_bar.setObjectName("candidateBar")
         self.candidate_bar.setStyleSheet(
-            "#candidateBar QLabel { color: #fbbf24; font-weight: 600; font-size: 12.5px; }"
+            "#candidateBar QLabel { color: #fbbf24; font-weight: 700; }"
             "#candidateBar QPushButton { background: #1e293b; color: #e2e8f0; border: 1px solid #475569;"
-            " border-radius: 14px; padding: 5px 14px; font-size: 12.5px; font-weight: 600; }"
+            " border-radius: 14px; padding: 5px 14px; font-weight: 700; }"
             "#candidateBar QPushButton:hover { background: #334155; color: #fbbf24; border-color: #fbbf24; }"
             "#candidateBar QPushButton:checked { background: #b45309; color: #ffffff; border-color: #fbbf24; }"
         )
@@ -771,7 +892,7 @@ class ApiManagerDialog(QDialog):
         self.btn_toggle_eye.setMinimumHeight(38)
         self.btn_toggle_eye.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_eye.setStyleSheet(
-            "QPushButton { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; padding: 4px 14px; font-size: 12.5px; font-weight: 600; }"
+            "QPushButton { background: #1e293b; color: #cbd5e1; border: 1px solid #334155; border-radius: 6px; padding: 4px 14px; font-weight: 700; }"
             "QPushButton:hover { background: #334155; color: #ffffff; }"
         )
         self.btn_toggle_eye.setToolTip("切換顯示／隱藏完整 API Key")
@@ -804,7 +925,7 @@ class ApiManagerDialog(QDialog):
         self.btn_fetch_models.setMinimumHeight(38)
         self.btn_fetch_models.setCursor(Qt.PointingHandCursor)
         self.btn_fetch_models.setStyleSheet(
-            "QPushButton { background: #1e293b; color: #93c5fd; border: 1px solid #334155; border-radius: 6px; padding: 4px 16px; font-size: 12.5px; font-weight: 600; }"
+            "QPushButton { background: #1e293b; color: #93c5fd; border: 1px solid #334155; border-radius: 6px; padding: 4px 16px; font-weight: 700; }"
             "QPushButton:hover { background: #334155; color: #ffffff; }"
         )
         self.btn_fetch_models.setToolTip("向服務商端點動態查詢該 API Key 支援的所有可用模型清單")
@@ -830,11 +951,11 @@ class ApiManagerDialog(QDialog):
         edit_layout.addLayout(form_layout)
 
         # 可折疊進階選項（橫向雙欄寬敞卡片排版，展開時清晰好讀不擠壓）
-        self.btn_toggle_adv = QPushButton("▶ ⚙️ 進階網路選項（自建／第三方中轉站才需修改，官方金鑰自動帶入）")
+        self.btn_toggle_adv = QPushButton("▶ ⚙️ 進階網路選項（自建或中轉站才需要）")
         self.btn_toggle_adv.setCursor(Qt.PointingHandCursor)
         self.btn_toggle_adv.setStyleSheet(
             "QPushButton { text-align: left; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.2); "
-            "border-radius: 7px; color: #7dd3fc; font-weight: 600; font-size: 12.5px; padding: 7px 12px; }"
+            "border-radius: 7px; color: #7dd3fc; font-weight: 700; padding: 7px 12px; }"
             "QPushButton:hover { background: rgba(30, 41, 59, 0.8); border-color: #38bdf8; color: #ffffff; }"
         )
         self.btn_toggle_adv.clicked.connect(self._toggle_advanced)
@@ -853,14 +974,14 @@ class ApiManagerDialog(QDialog):
         adv_row.setSpacing(16)
 
         lbl_proto = QLabel("協定類型：")
-        lbl_proto.setStyleSheet("font-weight: 600; color: #cbd5e1;")
+        lbl_proto.setStyleSheet("font-weight: 700; color: #cbd5e1;")
         self.input_proto = QComboBox()
         self.input_proto.setMinimumHeight(36)
         self.input_proto.setMinimumWidth(160)
         self.input_proto.addItems(["openai", "anthropic"])
 
         lbl_url = QLabel("自訂 Base URL：")
-        lbl_url.setStyleSheet("font-weight: 600; color: #cbd5e1;")
+        lbl_url.setStyleSheet("font-weight: 700; color: #cbd5e1;")
         self.input_url = QLineEdit()
         self.input_url.setMinimumHeight(36)
         self.input_url.setPlaceholderText("https://... （官方金鑰留空即可自動帶入端點）")
@@ -874,7 +995,7 @@ class ApiManagerDialog(QDialog):
         adv_vbox.addLayout(adv_row)
 
         adv_hint = QLabel("💡 提示：OpenRouter、DeepSeek、Mistral、Groq、Ollama 等皆走相容 openai 協定；僅原生 Claude 端點需選 anthropic。")
-        adv_hint.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        adv_hint.setStyleSheet("color: #94a3b8;")
         adv_hint.setWordWrap(True)
         adv_vbox.addWidget(adv_hint)
 
@@ -896,11 +1017,11 @@ class ApiManagerDialog(QDialog):
         btn_row.setSpacing(10)
 
         sec_btn_qss = (
-            "QPushButton { background: #1a2234; color: #cbd5e1; border: 1px solid rgba(148,163,184,0.28); border-radius: 6px; padding: 6px 16px; font-size: 12.5px; font-weight: 600; }"
+            "QPushButton { background: #1a2234; color: #cbd5e1; border: 1px solid rgba(148,163,184,0.28); border-radius: 6px; padding: 6px 16px; font-weight: 700; }"
             "QPushButton:hover { background: #26324d; color: #ffffff; border-color: #60a5fa; }"
         )
         test_btn_qss = (
-            "QPushButton { background: rgba(14, 116, 144, 0.25); color: #67e8f9; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px; padding: 6px 18px; font-size: 12.5px; font-weight: 700; }"
+            "QPushButton { background: rgba(14, 116, 144, 0.25); color: #67e8f9; border: 1px solid rgba(56, 189, 248, 0.45); border-radius: 6px; padding: 6px 18px; font-weight: 700; }"
             "QPushButton:hover { background: rgba(14, 116, 144, 0.48); color: #ffffff; border-color: #38bdf8; }"
         )
 
@@ -942,17 +1063,18 @@ class ApiManagerDialog(QDialog):
         # 📊 每個 API 今天的用量與剩餘額度（夾在金鑰清單與編輯表單之間）
         self._build_usage_panel()
         self.v_splitter.insertWidget(1, self.usage_box)
-        self.v_splitter.setStretchFactor(0, 4)
-        self.v_splitter.setStretchFactor(1, 3)
-        self.v_splitter.setStretchFactor(2, 6)
-        self.v_splitter.setSizes([220, 230, 380])
+        # 金鑰清單／用量摘要／新增表單：多出來的高度優先給新增表單
+        self.v_splitter.setStretchFactor(0, 3)
+        self.v_splitter.setStretchFactor(1, 0)
+        self.v_splitter.setStretchFactor(2, 7)
+        self.v_splitter.setSizes([190, 100, 520])
         main_layout.addWidget(self.v_splitter, stretch=1)
 
         if not self.embedded:
             footer_btn = QPushButton("完成並關閉")
             footer_btn.setMinimumHeight(34)
             footer_btn.setCursor(Qt.PointingHandCursor)
-            footer_btn.setStyleSheet("padding: 5px 20px; font-weight: 600;")
+            footer_btn.setStyleSheet("padding: 5px 20px; font-weight: 700;")
             footer_btn.clicked.connect(self.accept)
             main_layout.addWidget(footer_btn, alignment=Qt.AlignRight)
 
@@ -961,7 +1083,7 @@ class ApiManagerDialog(QDialog):
         self.user_manually_edited_url = False
         self.user_manually_edited_models = False
         self._apply_placeholder_palettes()
-        self.load_table_data()
+        self.load_table_data(notify_main=False)   # 剛打開時資料沒變，不必重建主視窗模型選單
 
     def _apply_high_contrast_api_style(self):
         extra_qss = """
@@ -976,7 +1098,6 @@ class ApiManagerDialog(QDialog):
                 gridline-color: rgba(148, 163, 184, 0.14);
                 border: 1px solid rgba(148, 163, 184, 0.28);
                 border-radius: 8px;
-                font-size: 12.5px;
                 outline: 0;
             }
             QTableWidget::item {
@@ -991,7 +1112,6 @@ class ApiManagerDialog(QDialog):
                 background-color: #1e293b;
                 color: #93c5fd;
                 font-weight: 700;
-                font-size: 12.5px;
                 padding: 7px 8px;
                 border: none;
                 border-right: 1px solid rgba(148, 163, 184, 0.14);
@@ -1054,7 +1174,6 @@ class ApiManagerDialog(QDialog):
                 border-radius: 6px;
                 padding: 5px 10px;
                 min-height: 22px;
-                font-size: 12.5px;
             }
             QLineEdit:focus, QComboBox:focus {
                 border: 1px solid #38bdf8;
@@ -1065,7 +1184,7 @@ class ApiManagerDialog(QDialog):
         self.setStyleSheet(base + "\n" + extra_qss)
 
     def _apply_placeholder_palettes(self):
-        from PyQt5.QtGui import QPalette
+        from PySide6.QtGui import QPalette
         edits = [self.input_key, self.input_name, self.input_models, self.input_url]
         if self.combo_available_models.lineEdit():
             edits.append(self.combo_available_models.lineEdit())
@@ -1113,6 +1232,12 @@ class ApiManagerDialog(QDialog):
         p = self.parent()
         while p is not None:
             if hasattr(p, "scan_local_models"):
+                btn = self.sender()
+                from PySide6.QtWidgets import QAbstractButton
+                if isinstance(btn, QAbstractButton) and not getattr(p, "_local_scan_running", False):
+                    from ui import busy
+                    busy.start(btn, "正在找本機模型…")
+                    p._local_scan_btn = btn
                 p.scan_local_models(manual=True)
                 return
             p = p.parent()
@@ -1120,7 +1245,7 @@ class ApiManagerDialog(QDialog):
     def show_help_dialog(self):
         """跳出 API Key 智慧接入與管理之完整說明指南"""
         dlg = ApiHelpDialog(self)
-        dlg.exec_()
+        dlg.exec()
 
     def event(self, e: QEvent) -> bool:
         """捕捉 Windows 標題列右上角『?』問號按鈕點擊事件，立即重置鼠標模式並直接彈出完整說明視窗"""
@@ -1138,23 +1263,33 @@ class ApiManagerDialog(QDialog):
             return True
         return super().event(e)
 
+    def eventFilter(self, obj, ev):
+        # 用量表格雙擊＝打開大視窗
+        if (ev.type() == QEvent.MouseButtonDblClick and getattr(self, "usage_view", None) is not None
+                and obj is self.usage_view.viewport()):
+            self.open_usage_full_view()
+            return True
+        return super().eventFilter(obj, ev)
+
     def _toggle_advanced(self):
         vis = self.adv_frame.isVisible()
         self.adv_frame.setVisible(not vis)
-        self.btn_toggle_adv.setText(f"{'▼' if not vis else '▶'} ⚙️ 進階網路選項（自建／第三方中轉站才需修改，官方金鑰自動帶入）")
+        self.btn_toggle_adv.setText(f"{'▼' if not vis else '▶'} ⚙️ 進階網路選項（自建或中轉站才需要）")
         sizes = self.v_splitter.sizes()
-        if len(sizes) == 2 and sum(sizes) > 300:
-            total = sum(sizes)
+        if len(sizes) >= 2 and sum(sizes) > 300:
+            # 三塊：金鑰清單／用量（中間，保持原本高度）／編輯表單；只在第一塊和最後一塊之間挪
+            mid = sizes[1:-1]
+            total = sum(sizes) - sum(mid)
             if not vis:
                 body_w = self.form_scroll.widget()
                 body_h = body_w.sizeHint().height() if body_w is not None else 360
-                need_h = max(sizes[1], body_h + 92)
+                need_h = max(sizes[-1], body_h + 92)
                 top_h = max(210, total - need_h)
-                self.v_splitter.setSizes([top_h, total - top_h])
+                self.v_splitter.setSizes([top_h, *mid, total - top_h])
                 QTimer.singleShot(0, lambda: self.form_scroll.ensureWidgetVisible(self.adv_frame))
             else:
                 top_h = min(total - 390, max(255, int(total * 0.37)))
-                self.v_splitter.setSizes([top_h, total - top_h])
+                self.v_splitter.setSizes([top_h, *mid, total - top_h])
 
     def _toggle_key_visibility(self):
         if self.input_key.echoMode() == QLineEdit.Password:
@@ -1176,7 +1311,7 @@ class ApiManagerDialog(QDialog):
         current.insert(0, selected_model)
         self.input_models.setText(", ".join(current))
         self.lbl_models_status.setText(f"🎯 已將「{selected_model}」設為首選模型！")
-        self.lbl_models_status.setStyleSheet("color: #60a5fa; font-size: 11.5px;")
+        self.lbl_models_status.setStyleSheet("color: #60a5fa;")
         self.lbl_models_status.show()
 
     def _on_input_models_text_edited(self, text: str):
@@ -1222,9 +1357,10 @@ class ApiManagerDialog(QDialog):
 
         if not self._begin_api_busy():
             return
-        self.btn_fetch_models.setText("⏳ 抓取中...")
-        self.lbl_models_status.setText("⏳ 正在向端點查詢模型清單...")
-        self.lbl_models_status.setStyleSheet("color: #60a5fa; font-size: 11.5px;")
+        from ui import busy
+        busy.start(self.btn_fetch_models, "抓取中…")
+        busy.start(self.lbl_models_status, "正在向端點查詢模型清單…")
+        self.lbl_models_status.setStyleSheet("color: #60a5fa;")
         self.lbl_models_status.show()
 
         try:
@@ -1243,22 +1379,24 @@ class ApiManagerDialog(QDialog):
                     self.input_url.setText(res["base_url"])
 
                 self.lbl_models_status.setText(f"✅ 成功取得 {len(models)} 個可用模型！可在選單直接輸入關鍵字過濾或挑選。")
-                self.lbl_models_status.setStyleSheet("color: #4ade80; font-size: 11.5px;")
+                self.lbl_models_status.setStyleSheet("color: #4ade80;")
 
                 curr_txt = self.input_models.text().strip()
                 if not curr_txt or "default-model" in curr_txt:
                     self.input_models.setText(", ".join(models[:3]))
             else:
                 self.lbl_models_status.setText(f"❌ 抓取失敗：{res.get('error')}")
-                self.lbl_models_status.setStyleSheet("color: #f87171; font-size: 11.5px;")
+                self.lbl_models_status.setStyleSheet("color: #f87171;")
                 QMessageBox.warning(self, "抓取模型失敗", f"無法取得模型清單：\n\n{res.get('error')}")
         except Exception as e:
             self.lbl_models_status.setText(f"❌ 查詢例外：{e}")
-            self.lbl_models_status.setStyleSheet("color: #f87171; font-size: 11.5px;")
+            self.lbl_models_status.setStyleSheet("color: #f87171;")
             QMessageBox.critical(self, "錯誤", f"抓取模型超時或例外：{e}")
         finally:
             self._end_api_busy()
-            self.btn_fetch_models.setText("🔍 自動抓取可用模型")
+            from ui import busy
+            busy.stop(self.lbl_models_status)
+            busy.stop(self.btn_fetch_models, "🔍 自動抓取可用模型")
 
     def _auto_fetch_models_quiet(self):
         """背景靜態防抖自動抓取模型清單 (不跳彈出警告窗，無感更新下拉選單)"""
@@ -1274,11 +1412,14 @@ class ApiManagerDialog(QDialog):
             url = det["base_url"]
             proto = det["protocol"]
 
-        self.lbl_models_status.setText("⏳ 正在線上自動搜尋該 Key 支援的所有可用模型清單...")
-        self.lbl_models_status.setStyleSheet("color: #60a5fa; font-size: 11.5px;")
+        from ui import busy
+        busy.start(self.lbl_models_status, "正在線上自動搜尋該 Key 支援的所有可用模型清單…")
+        self.lbl_models_status.setStyleSheet("color: #60a5fa;")
         self.lbl_models_status.show()
 
         def _on_done(future):
+            from ui import busy
+            busy.stop(self.lbl_models_status)
             try:
                 res = future.result()
                 if res.get("ok"):
@@ -1291,7 +1432,7 @@ class ApiManagerDialog(QDialog):
                             self.input_url.setText(res["base_url"])   # 同一家公司的另一個區域端點
 
                         self.lbl_models_status.setText(f"✅ 線上成功取得 {len(models)} 個可用模型！可在選單直接輸入關鍵字過濾或挑選。")
-                        self.lbl_models_status.setStyleSheet("color: #4ade80; font-size: 11.5px;")
+                        self.lbl_models_status.setStyleSheet("color: #4ade80;")
 
                         # 若使用者尚未手動自訂模型清單，保留預設高可用首選並併入線上實際可用模型
                         curr_txt = self.input_models.text().strip()
@@ -1307,10 +1448,10 @@ class ApiManagerDialog(QDialog):
                 else:
                     err = res.get("error", "未明原因")
                     self.lbl_models_status.setText(f"⚠️ 線上搜尋未成功 ({err})，已保留本地推薦模型。可點右側按鈕手動重試。")
-                    self.lbl_models_status.setStyleSheet("color: #f59e0b; font-size: 11.5px;")
+                    self.lbl_models_status.setStyleSheet("color: #f59e0b;")
             except Exception as e:
                 self.lbl_models_status.setText(f"⚠️ 連線逾時或異常 ({e})，已保留本地推薦模型。")
-                self.lbl_models_status.setStyleSheet("color: #f59e0b; font-size: 11.5px;")
+                self.lbl_models_status.setStyleSheet("color: #f59e0b;")
 
         fut = self.async_worker.submit(
             self.api_manager.fetch_available_models(api_key=key, base_url=url, protocol=proto)
@@ -1453,7 +1594,8 @@ class ApiManagerDialog(QDialog):
         if sig == getattr(self, "_discovery_sig", None):
             return
         self._discovery_sig = sig
-        self.lbl_auto_detect.setText("🔎 正在上網查這種 Key 的官方 API 端點…（查找過程不會送出你的 Key）")
+        from ui import busy
+        busy.start(self.lbl_auto_detect, "正在上網查這種 Key 的官方 API 端點…（查找過程不會送出你的 Key）")
 
         brain = self._find_brain()
         call_llm = None
@@ -1462,6 +1604,8 @@ class ApiManagerDialog(QDialog):
                 return await brain.call_llm(msgs, temperature=0.0)
 
         def _apply(fut):
+            from ui import busy
+            busy.stop(self.lbl_auto_detect)
             try:
                 res = fut.result()
             except Exception as e:
@@ -1583,13 +1727,13 @@ class ApiManagerDialog(QDialog):
                     if role == "edit":
                         b.setStyleSheet(
                             f"QPushButton {{ background: #1e3a8a; color: #dbeafe; border: 1px solid #2563eb; border-radius: 5px; "
-                            f"padding: 0px {pad_x}px; min-height: {inner_h}px; max-height: {inner_h}px; font-size: {font_px}px; font-weight: 600; }}"
+                            f"padding: 0px {pad_x}px; min-height: {inner_h}px; max-height: {inner_h}px; font-size: {font_px}px; font-weight: 700; }}"
                             "QPushButton:hover { background: #2563eb; color: #ffffff; border-color: #60a5fa; }"
                         )
                     elif role == "delete":
                         b.setStyleSheet(
                             f"QPushButton {{ background: rgba(127, 29, 29, 0.65); color: #fecaca; border: 1px solid #991b1b; border-radius: 5px; "
-                            f"padding: 0px {pad_x}px; min-height: {inner_h}px; max-height: {inner_h}px; font-size: {font_px}px; font-weight: 600; }}"
+                            f"padding: 0px {pad_x}px; min-height: {inner_h}px; max-height: {inner_h}px; font-size: {font_px}px; font-weight: 700; }}"
                             "QPushButton:hover { background: #dc2626; color: #ffffff; border-color: #f87171; }"
                         )
                     b.setFixedHeight(btn_h)
@@ -1608,38 +1752,98 @@ class ApiManagerDialog(QDialog):
     # ───────────── 每日用量與剩餘額度 ─────────────
     def _build_usage_panel(self):
         self.usage_box = QGroupBox("📊 今天各 API 用量與剩餘額度")
+        # 這裡只放一行摘要，不佔「新增 API Key」表單的空間；完整表格按「＋ 放大看」開大視窗
+        self.usage_box.setMaximumHeight(130)
         v = QVBoxLayout(self.usage_box)
         v.setContentsMargins(12, 14, 12, 10)
         v.setSpacing(6)
         row = QHBoxLayout()
-        self.lbl_usage_hint = QLabel("每次呼叫模型都會自動記錄；有提供額度查詢的服務商會一併顯示餘額。")
-        self.lbl_usage_hint.setStyleSheet("color: #94a3b8; font-size: 12px;")
+        self.lbl_usage_hint = QLabel("正在讀取今天的用量…")
+        self.lbl_usage_hint.setStyleSheet("color: #cbd5e1; font-size: 13px;")
+        self.lbl_usage_hint.setToolTip("每次呼叫模型都會自動記錄；有提供額度查詢的服務商會一併顯示餘額。")
         self.lbl_usage_hint.setWordWrap(True)
-        self.btn_usage_refresh = QPushButton("🔄 立即查詢剩餘額度")
+        self.btn_usage_refresh = QPushButton("🔄 查詢餘額")
         self.btn_usage_refresh.setCursor(Qt.PointingHandCursor)
         self.btn_usage_refresh.setToolTip("向有提供查詢的服務商重新查詢帳戶餘額（不會呼叫模型、不花額度）")
         self.btn_usage_refresh.clicked.connect(lambda: self.refresh_usage_panel(force=True))
+        self.btn_usage_expand = QPushButton("＋ 放大看")
+        self.btn_usage_expand.setCursor(Qt.PointingHandCursor)
+        self.btn_usage_expand.setToolTip("開一個大視窗看完整的用量與剩餘額度（也可以雙擊下面的表格）")
+        self.btn_usage_expand.clicked.connect(self.open_usage_full_view)
         row.addWidget(self.lbl_usage_hint, stretch=1)
+        row.addWidget(self.btn_usage_expand)
         row.addWidget(self.btn_usage_refresh)
         v.addLayout(row)
         self.usage_view = QTextBrowser()
         self.usage_view.setOpenLinks(False)
         self.usage_view.setStyleSheet("QTextBrowser { background: #0e1015; border: 1px solid rgba(255,255,255,0.08); "
-                                      "border-radius: 6px; padding: 6px; color: #cbd5e1; font-size: 12.5px; }")
+                                      "border-radius: 6px; padding: 6px; color: #cbd5e1; }")
         v.addWidget(self.usage_view, stretch=1)
+        self.usage_view.hide()                       # 完整表格只在大視窗裡看
+        self._usage_last_html = ""
+        self._usage_summary = ""
+        self.usage_view.viewport().installEventFilter(self)
         self.sig_usage_ready.connect(self.usage_view.setHtml)
+        self.sig_usage_ready.connect(self._on_usage_html)
+        self.sig_usage_ready.connect(lambda *_: __import__("ui.busy", fromlist=["stop"]).stop(self.usage_view))
         self._usage_busy = False
         self._usage_timer = QTimer(self)
         self._usage_timer.timeout.connect(lambda: self.refresh_usage_panel(force=False))
         self._usage_timer.start(60_000)  # 本機統計每分鐘更新；帳戶餘額最多每 10 分鐘查一次
         QTimer.singleShot(300, lambda: self.refresh_usage_panel(force=False))
 
+    def _on_usage_html(self, html: str):
+        self._usage_last_html = html
+        if getattr(self, "_usage_summary", ""):
+            self.lbl_usage_hint.setText(self._usage_summary)
+        dlg = getattr(self, "_usage_full_dlg", None)
+        if dlg is not None and dlg.isVisible():
+            dlg._view.setHtml(html)
+
+    def open_usage_full_view(self):
+        """大視窗看用量：字放大、整個表格攤開，不用在小框裡捲來捲去。"""
+        from PySide6.QtWidgets import QDialog
+        dlg = getattr(self, "_usage_full_dlg", None)
+        if dlg is None:
+            dlg = QDialog(self)
+            dlg.setWindowTitle("今天各 API 用量與剩餘額度")
+            lay = QVBoxLayout(dlg)
+            view = QTextBrowser()
+            view.setOpenLinks(False)
+            view.setStyleSheet("QTextBrowser { background: #0e1015; border: 1px solid rgba(255,255,255,0.08);"
+                               " border-radius: 8px; padding: 14px; color: #cbd5e1; font-size: 15px; }")
+            lay.addWidget(view, 1)
+            bot = QHBoxLayout()
+            bot.addStretch(1)
+            b_ref = QPushButton("🔄 立即查詢剩餘額度")
+            b_ref.clicked.connect(lambda: self.refresh_usage_panel(force=True))
+            b_close = QPushButton("關閉")
+            b_close.clicked.connect(dlg.accept)
+            bot.addWidget(b_ref)
+            bot.addWidget(b_close)
+            lay.addLayout(bot)
+            dlg._view = view
+            self._usage_full_dlg = dlg
+        try:
+            av = self.screen().availableGeometry()
+            dlg.resize(int(av.width() * 0.8), int(av.height() * 0.8))
+        except Exception:
+            dlg.resize(1100, 760)
+        html = self._usage_last_html or self.usage_view.toHtml()
+        # 大視窗裡字放大一級
+        dlg._view.setHtml(html.replace("font-size:13px", "font-size:16px").replace("font-size:11px", "font-size:13px"))
+        dlg.show()
+        dlg.raise_()
+        if not self._usage_last_html:
+            self.refresh_usage_panel(force=True)
+
     def refresh_usage_panel(self, force: bool = False):
         if self._usage_busy or (not force and not self.isVisible()):  # 看不到就不更新，省資源
             return
         self._usage_busy = True
         if force:
-            self.usage_view.setHtml("<span style='color:#94a3b8'>查詢中…</span>")
+            from ui import busy
+            busy.start(self.usage_view, "正在查詢用量與剩餘額度…")
         threading.Thread(target=self._usage_worker, args=(force,), daemon=True, name="ApiUsage").start()
 
     def _usage_worker(self, force: bool):
@@ -1658,20 +1862,52 @@ class ApiManagerDialog(QDialog):
                     except Exception:
                         pass
                 s = api_usage.provider_summary(pid, base)
-                text = api_usage.format_summary(str(p.get("name") or pid), s)
-                lines = _html.escape(text).replace(chr(10), "<br>")
-                color = "#4ade80" if s["remaining_known"] else "#fbbf24"
-                parts.append(f"<div style='margin-bottom:8px'><b style='color:#f8fafc'>{_html.escape(str(p.get('name') or pid))}</b>"
-                             f" <span style='color:{color}'>●</span><br>{lines}</div>")
+                name = _html.escape(str(p.get("name") or pid))
+                if s["remaining"]:
+                    left, lcolor = "、".join(_html.escape(r) for r in s["remaining"]), "#4ade80"
+                elif s["is_local"]:
+                    left, lcolor = "本機模型，不限額度", "#4ade80"
+                else:
+                    left, lcolor = "服務商沒提供查詢", "#94a3b8"
+                models = []
+                for m in s["models"][:4]:
+                    t = f"{_html.escape(m['model'])} {m['req']} 次"
+                    if "day_left_req" in m:
+                        t += f"（約剩 {m['day_left_req']} 次）"
+                    if m.get("paused_until"):
+                        t += " ⏳暫停中"
+                    models.append(t)
+                more = f"<br><span style='color:#7b8494;font-size:11px'>{'　'.join(models)}</span>" if models else ""
+                parts.append(
+                    "<tr>"
+                    f"<td style='padding:6px 10px 6px 0'><b style='color:#f8fafc'>{name}</b>{more}</td>"
+                    f"<td style='padding:6px 10px;white-space:nowrap'>{s['today_req']} 次</td>"
+                    f"<td style='padding:6px 10px;white-space:nowrap'>{s['today_tok']:,}</td>"
+                    f"<td style='padding:6px 0 6px 10px;color:{lcolor}'>{left}</td></tr>")
             stamp = datetime.datetime.now().strftime("%H:%M:%S")
-            body = "".join(parts) or "<span style='color:#94a3b8'>尚未設定任何 API。</span>"
+            try:
+                used = [(str(p.get("name") or p.get("id")), api_usage.provider_summary(str(p.get("id") or ""),
+                         str(p.get("base_url") or ""))) for p in self.api_manager.get_providers(mask_keys=True)]
+                n_req = sum(x[1]["today_req"] for x in used)
+                n_tok = sum(x[1]["today_tok"] for x in used)
+                top = "、".join(f"{n} {x['today_req']} 次" for n, x in sorted(used, key=lambda y: -y[1]["today_req"])
+                               if x["today_req"])[:120]
+                self._usage_summary = (f"今天共呼叫 <b>{n_req}</b> 次、<b>{n_tok:,}</b> tokens"
+                                       + (f"（{_html.escape(top)}）" if top else "") + f"　· 更新 {stamp[:5]}")
+            except Exception:
+                self._usage_summary = ""
+            head = ("<tr style='color:#94a3b8;font-size:11px'><td style='padding:0 10px 4px 0'>服務商（今天用到的模型）</td>"
+                    "<td style='padding:0 10px 4px'>呼叫</td><td style='padding:0 10px 4px'>tokens</td>"
+                    "<td style='padding:0 0 4px 10px'>剩餘額度</td></tr>")
+            body = (f"<table width='100%' cellspacing='0' style='font-size:13px;color:#cbd5e1'>{head}{''.join(parts)}</table>"
+                    if parts else "<span style='color:#94a3b8'>尚未設定任何 API。</span>")
             self.sig_usage_ready.emit(body + f"<div style='color:#94a3b8;font-size:11px'>更新時間 {stamp}</div>")
         except Exception as e:
             self.sig_usage_ready.emit(f"<span style='color:#f87171'>讀取用量失敗：{e}</span>")
         finally:
             self._usage_busy = False
 
-    def load_table_data(self):
+    def load_table_data(self, notify_main: bool = True):
         providers = self.api_manager.get_providers(mask_keys=True)
         self._table_providers = providers
         self._clear_table_widgets()
@@ -1770,7 +2006,7 @@ class ApiManagerDialog(QDialog):
                     break
 
         # 同步通知主視窗即時刷新模型選單（內嵌於系統設定時免關閉視窗即刻生效）
-        p_win = self.parent()
+        p_win = self.parent() if notify_main else None
         while p_win is not None:
             if hasattr(p_win, "reload_models_combo"):
                 try:
@@ -1866,7 +2102,7 @@ class ApiManagerDialog(QDialog):
             timer.timeout.connect(_check)
             timer.start()
             try:
-                loop.exec_()
+                loop.exec()
             finally:
                 timer.stop()
                 timer.deleteLater()
@@ -1958,7 +2194,8 @@ class ApiManagerDialog(QDialog):
         # ▼ 儲存時自動測試 API 連線有無通（自動容錯單一模型無配額/已下架，並切至真實可用模型）
         if not self._begin_api_busy():
             return
-        self.btn_save.setText("⏳ 正在自動測試 API 連線...")
+        from ui import busy
+        busy.start(self.btn_save, "正在自動測試 API 連線…")
         test_passed = False
         err_msg = ""
         res: Dict[str, Any] = {}
@@ -2000,7 +2237,8 @@ class ApiManagerDialog(QDialog):
             err_msg = str(e) or type(e).__name__
         finally:
             self._end_api_busy()
-            self.btn_save.setText("💾 儲存這組 API Key")
+            from ui import busy
+            busy.stop(self.btn_save, "💾 儲存這組 API Key")
         if not self.isVisible():
             return  # 等待期間使用者已關掉視窗，不在背後偷偷儲存
 
@@ -2069,7 +2307,8 @@ class ApiManagerDialog(QDialog):
 
         if not self._begin_api_busy():
             return
-        self.btn_test.setText("⏳ 測試中...")
+        from ui import busy
+        busy.start(self.btn_test, "測試中…")
         try:
             future = self.async_worker.submit(
                 self.api_manager.test_connection_params(
@@ -2105,7 +2344,8 @@ class ApiManagerDialog(QDialog):
             QMessageBox.critical(self, "錯誤", f"測試失敗：{e or type(e).__name__}")
         finally:
             self._end_api_busy()
-            self.btn_test.setText("⚡ 測試連線")
+            from ui import busy
+            busy.stop(self.btn_test, "⚡ 測試連線")
 
     def delete_provider(self, pid: str):
         if QMessageBox.question(self, "確認刪除", "確定要刪除這組 API 設定嗎？") == QMessageBox.Yes:
@@ -2220,7 +2460,7 @@ class SecurityPinDialog(QDialog):
         layout.addLayout(btn_row)
 
         tip = QLabel("永久允許後，可在 設定 → 🔐 權限與功能 →「AI 可使用的應用程式」隨時移除。")
-        tip.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        tip.setStyleSheet("color: #94a3b8;")
         layout.addWidget(tip)
         self.pin_input = QLineEdit()  # accept_approval 需要；程式請求不需要 PIN
 
@@ -2288,7 +2528,7 @@ class SecurityPinDialog(QDialog):
 
         tip = QLabel("提示：按 Enter 等同「允許（單次）」；按「永久允許」則下次同類操作不再詢問。")
         tip.setWordWrap(True)
-        tip.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        tip.setStyleSheet("color: #94a3b8;")
         layout.addWidget(tip)
         self.pin_input = QLineEdit()  # accept_approval 需要；一般詢問不需要 PIN
         btn_ok.setFocus()
@@ -2305,7 +2545,7 @@ class SecurityPinDialog(QDialog):
 _TOPBAR_GHOST_QSS = """
 QToolButton, QPushButton {
     background: transparent; color: #cbd5e1; border: 1px solid transparent;
-    border-radius: 7px; padding: 5px 10px; font-weight: 600; font-size: 12.5px;
+    border-radius: 7px; padding: 5px 10px; font-weight: 700;
 }
 QToolButton:hover, QPushButton:hover { background: #222838; color: #f1f5f9; }
 QToolButton:pressed, QPushButton:pressed { background: #1a1f2c; }
@@ -2315,7 +2555,7 @@ QToolButton::menu-indicator { image: none; width: 0px; }
 _KILL_QSS = """
 QPushButton {
     background: transparent; color: #f87171; border: 1px solid rgba(239,68,68,0.35);
-    border-radius: 7px; padding: 5px 12px; font-weight: 600; font-size: 12.5px;
+    border-radius: 7px; padding: 5px 12px; font-weight: 700;
 }
 QPushButton:hover { background: rgba(239,68,68,0.18); border-color: rgba(239,68,68,0.6); }
 """
@@ -2323,7 +2563,7 @@ QPushButton:hover { background: rgba(239,68,68,0.18); border-color: rgba(239,68,
 _KILL_LOCKED_QSS = """
 QPushButton {
     background: #dc2626; color: white; border: 1px solid #dc2626;
-    border-radius: 7px; padding: 5px 12px; font-weight: 700; font-size: 12.5px;
+    border-radius: 7px; padding: 5px 12px; font-weight: 700;
 }
 """
 
@@ -2381,12 +2621,14 @@ class _StatusLabel(QLabel):
         # 依原本的顏色判斷狀態，換成低調的樣式
         color = "#fbbf24" if ("245,158,11" in qss or "fbbf24" in qss) else "#4ade80"
         super().setStyleSheet(
-            f"color: {color}; background: transparent; font-size: 12px; font-weight: 600; padding: 0 6px;"
+            f"color: {color}; background: transparent; font-size: 12px; font-weight: 700; padding: 0 6px;"
         )
 
 
 
-from PyQt5.QtWidgets import QStackedWidget as _QStackedWidget, QLayout as _QLayout, QSizePolicy as _QSizePolicy
+from PySide6.QtWidgets import (
+    QStackedWidget as _QStackedWidget, QLayout as _QLayout, QSizePolicy as _QSizePolicy
+)
 
 def _write_dropdown_arrows():
     """產生下拉箭頭 SVG（Qt 樣式表只能用圖片畫箭頭）"""
@@ -2413,7 +2655,7 @@ _ARROWS = _write_dropdown_arrows()
 _DROPDOWN_QSS = """
 QComboBox {
     background: #1b1f2a; color: #e2e8f0; border: 1px solid #4b5563;
-    border-radius: 7px; padding: 6px 34px 6px 10px; font-weight: 600; font-size: 12.5px;
+    border-radius: 7px; padding: 6px 34px 6px 10px; font-weight: 700;
 }
 QComboBox:hover { border-color: #60a5fa; background: #20263a; }
 QComboBox:on { border-color: #60a5fa; }
@@ -2532,7 +2774,7 @@ class _FlowLayout(_QLayout):
 
 
 class _HealthCheckThread(QThread):
-    done = pyqtSignal(str, int)  # 報告文字, 問題數
+    done = Signal(str, int)  # 報告文字, 問題數
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
@@ -2548,7 +2790,7 @@ class _HealthCheckThread(QThread):
 
 class _RescueJobThread(QThread):
     """救援工具（修復畫面／隨身碟）的系統管理員工作：在背景跑，做完回傳結果。"""
-    done = pyqtSignal(dict)
+    done = Signal(object)  # PySide6 的 Signal(object) 會轉 QVariantMap，用 object 原樣傳遞
 
     def __init__(self, fn, parent=None):
         super().__init__(parent)
@@ -2567,30 +2809,41 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     """
     純原生 Windows 獨立桌面應用程式 (落實 OOP 模組化，支援即時畫面同步串流、視窗錄影、Skills/MCP 管理)
     """
-    sig_agent_reply = pyqtSignal(dict)
-    sig_agent_step = pyqtSignal(dict)
-    sig_agent_token = pyqtSignal(str, str)  # (agent_id, 文字片段) 串流逐字顯示
-    sig_console_result = pyqtSignal(str, str, str, bool)  # (agent_id, 指令, 輸出, 是否成功) — 「!指令」結果
-    sig_web_activity = pyqtSignal(dict)
-    sig_supervisor_event = pyqtSignal(dict)
-    sig_security_ticket = pyqtSignal(dict)
-    sig_app_consent = pyqtSignal(object)
-    sig_file_review = pyqtSignal(object)
-    sig_hotkey_kill = pyqtSignal()  # 全域熱鍵執行緒 → UI 執行緒
-    sig_hotkey_summon = pyqtSignal()  # 全域呼叫熱鍵 → 跳出快速輸入列
-    sig_hotkey_snip = pyqtSignal()  # 框選即問熱鍵 → 凍結畫面讓使用者框選區域
-    sig_mcp_ready = pyqtSignal()  # MCP 伺服器暖機完成 → 更新狀態表
-    sig_context_update = pyqtSignal(dict)
-    sig_api_mutation = pyqtSignal(str, dict, str, str)
-    sig_local_models_found = pyqtSignal(list, bool)  # (新偵測到的本地模型服務, 是否為使用者手動觸發)
-    sig_carousel_thumb_ready = pyqtSignal(int, int, QImage)  # (gen, hwnd, thumbnail QImage)
-    sig_queue_absorbed = pyqtSignal(str, list)  # (agent_id, 於階段間吸收的排隊訊息清單)
+    # 注意：PySide6 的 Signal(object)/Signal(object) 會轉成 QVariantMap/QVariantList（非字串鍵會讓整包變成空 dict），
+    # PyQt5 則是原封不動傳 Python 物件 → 一律用 object 保持原本行為。
+    sig_setting_needed = Signal(object)   # 做事需要的設定沒打開 → 跳通知讓使用者決定
+    sig_ai_bridge = Signal(str)    # 遠端 AI 交代了工作 → 在電腦上讓使用者知道
+    sig_agent_reply = Signal(object)
+    sig_agent_step = Signal(object)
+    sig_agent_token = Signal(str, str)  # (agent_id, 文字片段) 串流逐字顯示
+    sig_console_result = Signal(str, str, str, bool)  # (agent_id, 指令, 輸出, 是否成功) — 「!指令」結果
+    sig_web_activity = Signal(object)
+    sig_supervisor_event = Signal(object)
+    sig_security_ticket = Signal(object)
+    sig_app_consent = Signal(object)
+    sig_file_review = Signal(object)
+    sig_hotkey_kill = Signal()  # 全域熱鍵執行緒 → UI 執行緒
+    sig_hotkey_summon = Signal()  # 全域呼叫熱鍵 → 跳出快速輸入列
+    sig_hotkey_snip = Signal()  # 框選即問熱鍵 → 凍結畫面讓使用者框選區域
+    sig_mcp_ready = Signal()  # MCP 伺服器暖機完成 → 更新狀態表
+    sig_context_update = Signal(object)
+    sig_api_mutation = Signal(str, object, str, str)
+    sig_local_models_found = Signal(object, bool)  # (新偵測到的本地模型服務, 是否為使用者手動觸發)
+    sig_carousel_thumb_ready = Signal(int, int, QImage)  # (gen, hwnd, thumbnail QImage)
+    sig_queue_absorbed = Signal(str, object)  # (agent_id, 於階段間吸收的排隊訊息清單)
+    sig_busy_route = Signal(str, str, str)    # (agent_id, 文字, steer/quick/later)：做事中又送一句話要走哪條路
+    sig_quick_reply = Signal(str, object)     # (agent_id, 快速通道結果)
 
     def __init__(self):
         super().__init__()
         bootstrap_user_isolation()
         self.settings_manager = SettingsManager()
         i18n.init_from_settings(self.settings_manager)
+        try:   # 深淺色主題（跟隨系統／淺色／深色）：要在建立任何介面之前裝好，之後建立的元件才會自動套用
+            from ui import theme as _theme
+            _theme.install(QApplication.instance(), self.settings_manager)
+        except Exception as _e:  # noqa: BLE001
+            print(f"[Theme] 主題初始化失敗，使用深色：{_e}")
         i18n.register_listener(self._on_language_changed_global)
         self.setWindowTitle(t("app_title"))
         self.resize(1420, 890)
@@ -2643,6 +2896,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                                           supervisor=self.supervisor)
         except Exception:
             self.line_bridge = None
+        try:   # AI 連線（Grok Bot、Muse…）：使用者沒同意前只是一個物件，不會監聽也不會對外連線
+            from core import ai_bridge as _ai_bridge
+            self.ai_bridge = _ai_bridge.AiBridge(self.settings_manager, self.agent_brain, self.security_guard)
+            self.sig_ai_bridge.connect(self._on_ai_bridge_event)
+            self.ai_bridge.on_event = self.sig_ai_bridge.emit
+            _ai_bridge.BRIDGE = self.ai_bridge
+        except Exception as e:
+            self.ai_bridge = None
+            print(f"[ai_bridge] 無法載入：{e}", flush=True)
         self.webhook_server = None
 
         # 即時畫面串流與錄影引擎 (12 FPS 流暢同步)
@@ -2655,6 +2917,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         self.current_session_id = f"qt_sess_{int(time.time())}"
         self.attached_screenshot_b64: Optional[str] = None
+        self._screen_share: Optional[Dict[str, Any]] = None   # 分享中的視窗 {"hwnd", "title"}；hwnd 0 = 整個螢幕
+        self._work_folder: Optional[Path] = None   # 「＋ → 工作資料夾」：交代 AI 在這個資料夾裡找檔案、存檔
         # 免打擾狀態要跟設定檔一致（之前固定 False：選單顯示「關」，實際上設定檔是開的，輸入會被擋）
         try:
             self.manual_dnd = bool(self.settings_manager.get_raw().get("dnd", {}).get("manual_dnd", False))
@@ -2713,6 +2977,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 啟動非同步背景線程
         self.async_worker = AsyncWorkerThread()
         self.async_worker.start()
+        QApplication.instance().aboutToQuit.connect(self.async_worker.stop_and_wait)
 
         self._bind_signals()
         self._init_ui()
@@ -2722,6 +2987,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         # 系統層級緊急停止熱鍵：在遊戲、瀏覽器等任何視窗都能按（原本只寫在按鈕文字上，從未註冊）
         self._running_turns = set()
+        self._turn_stop: Dict[str, threading.Event] = {}   # 每個代理這一輪自己的停止旗標（工具在執行緒裡會看它）
+        self._just_stopped: set = set()                    # 剛按停止的代理：還在路上的文字、步驟一律不顯示
+        self._quick_futs: Dict[str, set] = {}              # 正在「先回答」的那幾題
         self._turn_by_agent = {}  # agent_id → 執行中的回合（給「停止這一輪」按鈕用）
         # agent_id → 本輪「處理過程」區塊狀態 {t0, start, items: [(key, html)]}
         self._work: Dict[str, Dict[str, Any]] = {}
@@ -2748,6 +3016,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._hotkeys.add(summon_key, self._hotkey_summon_with_context)
         if snip_key and str(snip_key).lower() not in ("off", "none", "false"):
             self._hotkeys.add(snip_key, self.sig_hotkey_snip.emit)
+        voice_key = (self.settings_manager.get_raw().get("voice") or {}).get("hotkey", "ctrl+alt+v")
+        try:
+            from ui.voice_ui import feature_enabled as _voice_on
+        except Exception:
+            _voice_on = lambda: False  # noqa: E731
+        if _voice_on() and voice_key and str(voice_key).lower() not in ("off", "none", "false"):
+            # 用講的下指令（在任何程式裡都能按）；從熱鍵執行緒轉回介面執行緒
+            self._hotkeys.add(voice_key, lambda: getattr(self, "voice", None) is not None and self.voice.sig_toggle.emit())
         # 複製錯誤訊息時右下角提示「要解釋嗎？」（打遊戲、或在 agent 視窗裡複製時不提示）
         self.clipboard_assist = None
         if self.settings_manager.get_raw().get("clipboard_assist", True):
@@ -2885,6 +3161,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.sig_web_activity.connect(self._on_web_activity)
         self.sig_supervisor_event.connect(self._on_supervisor_event)
         self.sig_security_ticket.connect(self._on_security_ticket)
+        from core import setting_gate
+        self.sig_setting_needed.connect(self._on_setting_needed)
+        setting_gate.NOTIFIER = self.sig_setting_needed.emit
         self.sig_app_consent.connect(self._on_app_consent_request)
         self.sig_file_review.connect(self._on_file_review_request)
         try:   # 使用者在用電腦、AI 又要用到畫面時：跳出不搶焦點的詢問視窗（背景桌面／等我離開／現在做）
@@ -2958,7 +3237,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         self.menu_file.addSeparator()
         act_exit = self.menu_file.addAction(t("menu_exit"))
-        act_exit.triggered.connect(self.close)
+        # 「結束」要真的結束（和系統列的同名項目一樣）；self.close 只會縮到系統列
+        act_exit.triggered.connect(self._safe_quit)
 
         # 2. 設定選單 (包含系統設定與 5 國語言切換)
         self.menu_settings = menubar.addMenu(t("menu_settings"))
@@ -3021,12 +3301,29 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.main_splitter.setStretchFactor(0, 0)
         self.main_splitter.setStretchFactor(1, 1)
         self.main_splitter.setStretchFactor(2, 0)
-        self.main_splitter.setSizes([290, 820, 420])
+        self.main_splitter.setSizes([330, 820, 420])   # 左欄預設 330（使用者指定的寬度）
         self.main_splitter.setChildrenCollapsible(True)
         for w in (self.sidebar_widget, self.center_widget, self.right_widget):
             w.setMinimumWidth(1)  # 明確設 1px，取代內容的最小寬度 → 可自由拉到任意寬度
         self.main_splitter.splitterMoved.connect(self._on_main_split_moved)
         self._restore_layout_state()
+        try:  # 新版外殼：左側圖示列、對話分組、代理卡片列、總覽、待處理輪播
+            from ui.shell_v2_install import install_shell_v2
+            install_shell_v2(self)
+        except Exception as e:
+            print(f"[shell_v2] 新版外殼載入失敗，使用原本版面：{e}")
+        try:  # 語音輸入：輸入框旁的麥克風鈕
+            from ui import voice_ui
+            voice_ui.install(self)
+        except Exception as e:
+            print(f"[voice] 語音輸入載入失敗：{e}")
+        # 開機後在背景先掃一次已安裝的程式：第一次打開設定時不用等
+        def _prewarm_app_scan():
+            import threading
+            from core.app_discovery_and_launcher import scan_all_local_apps
+            threading.Thread(target=lambda: scan_all_local_apps(False), name="prewarm-app-scan", daemon=True).start()
+        QTimer.singleShot(6000, _prewarm_app_scan)
+        QTimer.singleShot(9000, self.prebuild_settings_dialog)
 
     # ───────────── 版面：左右欄顯示/隱藏、輸入框高度、記住設定 ─────────────
 
@@ -3078,7 +3375,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             idx = 0 if kind == 'left' else 2
             sizes = self.main_splitter.sizes()
             if sizes[idx] <= 0:
-                want = 290 if kind == 'left' else 420
+                want = 330 if kind == 'left' else 420
                 sizes[1] = max(0, sizes[1] - want)
                 sizes[idx] = want
                 self.main_splitter.setSizes(sizes)
@@ -3089,6 +3386,50 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             btn.blockSignals(False)
         self._save_layout_state()
 
+    def _populate_hamburger_menu(self):
+        """☰ 選單：每次打開時依目前狀態重建（右側面板開著的頁面打勾）"""
+        m = self._hamburger_menu
+        m.clear()
+
+        def header(text):
+            a = m.addAction(text)
+            a.setEnabled(False)
+
+        right_on = self.right_widget.isVisibleTo(self)
+        header("面板（在左側欄打開）")
+        for i in range(self.tabs.count()):
+            if not self.tabs.isTabVisible(i):
+                continue
+            act = m.addAction(self.tabs.tabText(i), lambda i=i: self.open_right_panel_page(i))
+            act.setCheckable(True)
+            act.setChecked(right_on and self.tabs.currentIndex() == i)
+        if right_on:
+            m.addAction("⇤ 收起這個面板", lambda: self._set_side_panel_visible('right', False))
+        m.addSeparator()
+        header("左側欄")
+        for i in range(self.sidebar_tabs.count()):
+            m.addAction(self.sidebar_tabs.tabText(i), lambda i=i: self.open_left_panel_page(i))
+        m.addSeparator()
+        m.addAction(t("btn_sidebar_settings"), lambda: self.open_settings_dialog(0))
+        m.addAction(t("btn_manage_api"), self.open_api_manager_dialog)
+        m.addAction("🧩 DLC 擴充模組中心", self.open_dlc_manager_dialog)
+
+    def open_right_panel_page(self, index: int):
+        self._set_side_panel_visible('right', True)
+        self.tabs.setCurrentIndex(index)
+        # 右側面板太窄會看不清楚：打開時至少給 視窗寬 的 35%（不超過 640px）
+        sizes = self.main_splitter.sizes()
+        want = min(640, max(480, int(sum(sizes) * 0.35)))
+        if sizes[2] < want:
+            take = want - sizes[2]
+            sizes[1] = max(300, sizes[1] - take)
+            sizes[2] = want
+            self.main_splitter.setSizes(sizes)
+
+    def open_left_panel_page(self, index: int):
+        self._set_side_panel_visible('left', True)
+        self.sidebar_tabs.setCurrentIndex(index)
+
     def _on_main_split_moved(self, *_):
         """左右分隔線拖曳後：被拉到 0 寬的欄位，按鈕顯示為未選取"""
         sizes = self.main_splitter.sizes()
@@ -3097,12 +3438,24 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             if btn is None:
                 continue
             widget = self.sidebar_widget if kind == 'left' else self.right_widget
+            if idx >= len(sizes):   # 新版把右側欄併進左欄後，分隔器只剩兩欄
+                continue
             on = widget.isVisibleTo(self) and sizes[idx] > 0
             if btn.isChecked() != on:
                 btn.blockSignals(True)
                 btn.setChecked(on)
                 btn.blockSignals(False)
-        self._save_layout_state()
+        self._save_layout_state_later()
+
+    def _save_layout_state_later(self):
+        """拖曳分隔線時每移動 1px 就會呼叫：不要每次都寫登錄檔，停下來 0.5 秒後才存一次"""
+        t = getattr(self, "_layout_save_timer", None)
+        if t is None:
+            t = self._layout_save_timer = QTimer(self)
+            t.setSingleShot(True)
+            t.setInterval(500)
+            t.timeout.connect(self._save_layout_state)
+        t.start()
 
     def _set_input_manual(self, manual: bool):
         te = self.chat_input_card.text_edit
@@ -3115,7 +3468,30 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         """上下分隔線拖曳後：輸入框改為填滿分到的高度（沒有上下限）"""
         if self.chat_input_card.text_edit._manual_height is None:
             self._set_input_manual(True)
-        self._save_layout_state()
+        self._save_layout_state_later()
+
+    def _fit_input_area_later(self):
+        QTimer.singleShot(0, self._fit_input_area)
+
+    def _fit_input_area(self):
+        """通話條或排隊清單出現時，輸入區不夠高就往上借；它們收起來後還回去。使用者之後自己拉過就不動。"""
+        lay = self.card_wrapper.layout()
+        sizes = self.chat_vsplit.sizes()
+        if lay is None or len(sizes) < 2 or sum(sizes) <= 0 or sizes[1] <= 0:
+            return
+        te = self.chat_input_card.text_edit
+        extra = 0 if te.minimumHeight() >= 38 else 44          # 手動高度時輸入框沒有最小高度：至少留一行字
+        need = min(lay.minimumSize().height() + extra, max(120, sum(sizes) - 120))
+        lent = getattr(self, "_input_lent", None)               # (原本高度, 借到的高度)
+        if lent and abs(sizes[1] - lent[1]) > 3:
+            lent = self._input_lent = None
+        want = max(lent[0] if lent else sizes[1], need)
+        if abs(want - sizes[1]) <= 2:
+            return
+        base = lent[0] if lent else sizes[1]
+        self.chat_vsplit.setSizes([sum(sizes) - want, want])
+        got = self.chat_vsplit.sizes()[1]
+        self._input_lent = (base, got) if got > base else None
 
     def _reset_input_height(self):
         """雙擊分隔線：輸入框恢復依內容自動長高"""
@@ -3140,9 +3516,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return
         try:
             st = self._layout_settings()
-            st.setValue('layout/main_sizes', [int(x) for x in self.main_splitter.sizes()])
+            st.setValue('layout/main_sizes_v2', [int(x) for x in self.main_splitter.sizes()])
             st.setValue('layout/left_visible', bool(self.sidebar_widget.isVisibleTo(self)))
-            st.setValue('layout/right_visible', bool(self.right_widget.isVisibleTo(self)))
+            st.setValue('layout/right_visible_v2', bool(self.right_widget.isVisibleTo(self)))
             manual = self.chat_input_card.text_edit._manual_height is not None
             st.setValue('layout/input_manual', bool(manual))
             st.setValue('layout/input_split', [int(x) for x in self.chat_vsplit.sizes()])
@@ -3153,13 +3529,20 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._restoring_layout = True
         try:
             st = self._layout_settings()
-            sizes = st.value('layout/main_sizes')
-            if isinstance(sizes, (list, tuple)) and len(sizes) == 3:
+            # v2：新介面左右欄合併後只剩 2 欄（舊的 3 欄判斷讓拖過的寬度從來沒被還原）；
+            # 改用新的鍵，舊版留下的寬度不沿用，預設回到 330
+            sizes = st.value('layout/main_sizes_v2')
+            if isinstance(sizes, (list, tuple)) and len(sizes) in (2, 3):
                 vals = [int(x) for x in sizes]
                 if all(v >= 0 for v in vals) and sum(vals) > 0:
                     self.main_splitter.setSizes(vals)
-            for kind, key in (('left', 'layout/left_visible'), ('right', 'layout/right_visible')):
+                    self._saved_left_w = vals[0]   # 視窗還沒顯示前 sizes() 不準，顯示後再套一次
+            # 右側面板預設收起（v2：舊版存的「顯示」不沿用），從 ☰ 打開後才記住
+            for kind, key, default in (('left', 'layout/left_visible', None),
+                                       ('right', 'layout/right_visible_v2', False)):
                 v = st.value(key)
+                if v is None:
+                    v = default
                 if v is not None:
                     self._set_side_panel_visible(kind, str(v).lower() in ('true', '1'))
             if str(st.value('layout/input_manual')).lower() in ('true', '1'):
@@ -3293,6 +3676,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         th_layout.setContentsMargins(4, 6, 4, 6)
         th_layout.setSpacing(6)
 
+        # 搜尋對話：輸入關鍵字即時篩選兩區
+        self.history_search = QLineEdit()
+        self.history_search.setPlaceholderText("🔍 搜尋對話…")
+        self.history_search.setClearButtonEnabled(True)
+        self.history_search.textChanged.connect(self._filter_history_lists)
+        th_layout.addWidget(self.history_search)
+
         # 永久保存區
         th_layout.addWidget(QLabel("<b>💾 永久保存區</b> <span style='font-size:10px;color:#94a3b8;'>(手動保留)</span>"))
         self.list_history_perm = DraggableHistoryList("permanent", on_drop_callback=self._on_history_dropped)
@@ -3302,7 +3692,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         th_layout.addWidget(self.list_history_perm, stretch=1)
 
         # 暫存區
-        th_layout.addWidget(QLabel("<b>⏳ 暫存區</b> <span style='font-size:10px;color:#f87171;'>(逾 2 週無對話自動清理)</span><br><span style='font-size:10.5px;color:#94a3b8;'>💡 拖曳項目至上方即可永久保存</span>"))
+        th_layout.addWidget(QLabel("<b>⏳ 暫存區</b> <span style='font-size:10px;color:#f87171;'>(逾 2 週無對話自動清理)</span><br><span style='color:#94a3b8;'>💡 拖曳項目至上方即可永久保存</span>"))
         self.list_history_temp = DraggableHistoryList("temp", on_drop_callback=self._on_history_dropped)
         self.list_history_temp.itemClicked.connect(self._on_history_item_clicked)
         self.list_history_temp.setContextMenuPolicy(Qt.CustomContextMenu)
@@ -3336,11 +3726,12 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         self.sidebar_tabs.addTab(tab_schedule, t("tab_schedule"))
 
+        self.sidebar_tabs.setCurrentWidget(tab_history)   # 打開就看到對話清單（像一般 AI 聊天軟體）
         layout.addWidget(self.sidebar_tabs.selector)
         layout.addWidget(self.sidebar_tabs, stretch=1)
 
         self.lbl_status_models = QLabel(t("lbl_status_models_empty"))
-        self.lbl_status_models.setStyleSheet("color:#60a5fa;font-size:11.5px;")
+        self.lbl_status_models.setStyleSheet("color:#60a5fa;")
         layout.addWidget(self.lbl_status_models)
 
         self.btn_sidebar_settings = QPushButton(t("btn_sidebar_settings"))
@@ -3390,6 +3781,19 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.btn_toggle_left = self._make_panel_toggle('left')
         top_layout.addWidget(self.btn_toggle_left)
 
+        # ☰ 全部功能：右側面板預設收起，要看螢幕串流／監督／Skills 等都從這裡打開；
+        # 左側欄頁面、設定、API、DLC 也列在這裡，找不到東西時點這裡就對了
+        self.btn_hamburger = _IconMenuButton("☰")
+        self.btn_hamburger.setPopupMode(QToolButton.InstantPopup)
+        self.btn_hamburger.setToolTip("全部功能：打開右側面板（螢幕串流與監督…）、側欄頁面、設定")
+        self.btn_hamburger.setFixedSize(32, 32)
+        self.btn_hamburger.setStyleSheet("QToolButton { font-size: 17px; padding: 0; }"
+                                         "QToolButton::menu-indicator { image: none; width: 0; }")
+        self._hamburger_menu = QMenu(self.btn_hamburger)
+        self._hamburger_menu.aboutToShow.connect(self._populate_hamburger_menu)
+        self.btn_hamburger.setMenu(self._hamburger_menu)
+        top_layout.addWidget(self.btn_hamburger)
+
         # 模型選單：輸入框下方已有「模型」按鈕，這裡保留物件給舊程式使用但不顯示
         self.combo_models = QComboBox()
         self.combo_models.currentIndexChanged.connect(self._on_model_changed)
@@ -3407,6 +3811,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._team_build_view_menu(menu_agents)  # 分頁 / 並排監控 / 代理畫布 三選一
         self.lbl_agent_summary.setMenu(menu_agents)
         top_layout.addWidget(self.lbl_agent_summary)
+
+        # 檢視方式直接放在頂端（原本藏在代理選單裡找不到）
+        view_box = QFrame()
+        view_box.setObjectName("viewSwitch")
+        view_box.setStyleSheet(
+            "QFrame#viewSwitch { background: #161922; border: 1px solid rgba(255,255,255,0.10); border-radius: 8px; }"
+            "QFrame#viewSwitch QToolButton { background: transparent; border: none; border-radius: 6px;"
+            " padding: 3px 9px; color: #cbd5e1; }"
+            "QFrame#viewSwitch QToolButton:hover { background: #283044; }"
+            "QFrame#viewSwitch QToolButton:checked { background: #0284c7; color: #ffffff; }")
+        view_lay = QHBoxLayout(view_box)
+        view_lay.setContentsMargins(2, 2, 2, 2)
+        view_lay.setSpacing(2)
+        self._view_switch_btns = {}
+        for mode, label, tip in (("tab", "🗖 分頁", "一次看一個代理（最大、最清楚）"),
+                                 ("split", "🗗 並排", "多個代理並排監控"),
+                                 ("canvas", "🕸 畫布", "代理畫布：拖線串接代理")):
+            b = QToolButton()
+            b.setText(label)
+            b.setToolTip(tip)
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.clicked.connect(lambda _=False, m=mode: self.set_agent_view(m))
+            view_lay.addWidget(b)
+            self._view_switch_btns[mode] = b
+        self._view_switch_btns["tab"].setChecked(True)
+        top_layout.addWidget(view_box)
 
         # 舊按鈕保留物件（其他程式會改它的文字），不顯示
         self.btn_toggle_split = QPushButton("🗗 並排監控")
@@ -3457,6 +3888,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         # 右側欄顯示/隱藏
         self.btn_toggle_right = self._make_panel_toggle('right')
+        self.btn_toggle_right.hide()   # 改由左邊 ☰ 打開右側面板；保留物件讓同步勾選狀態的程式照常運作
         top_layout.addWidget(self.btn_toggle_right)
 
         layout.addWidget(top_bar)
@@ -3479,7 +3911,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         av_outer.setSpacing(0)
 
         self.nav_rail_widget = QWidget()
-        self.nav_rail_widget.setFixedWidth(20)
+        self.nav_rail_widget.setFixedWidth(26)
+        self.nav_rail_widget.setToolTip("你在這個對話輸入過的訊息：一顆點＝一則，點一下跳過去")
         self.nav_rail_widget.setStyleSheet("background: #0b0d14; border-right: 1px solid rgba(255,255,255,0.05);")
         nav_rail_outer = QVBoxLayout(self.nav_rail_widget)
         nav_rail_outer.setContentsMargins(0, 8, 0, 8)
@@ -3544,6 +3977,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.queued_messages_card.sig_edit_item.connect(self._on_queue_edit_item)
         self.queued_messages_card.sig_delete_item.connect(self._on_queue_delete_item)
         self.sig_queue_absorbed.connect(self._on_queue_absorbed)
+        self.sig_busy_route.connect(self._route_busy_message)
+        self.sig_quick_reply.connect(self._on_quick_reply)
         card_wrapper_layout.addWidget(self.queued_messages_card)
 
         self.chat_input_card = ChatInputCard(self)
@@ -3552,6 +3987,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.chat_input_card.sig_request_files.connect(self.select_files_to_attach)
         self.chat_input_card.sig_request_folder.connect(self.select_workspace_folder)
         self.chat_input_card.sig_request_snap.connect(self.capture_current_selection_to_chat)
+        self.chat_input_card.sig_request_share.connect(self.show_screen_share_menu)
         self.chat_input_card.sig_request_browser.connect(self._prompt_browser_url)
         self.chat_input_card.sig_request_mentions.connect(self._prompt_window_mention)
         self.chat_input_card.sig_model_changed.connect(self._on_card_model_changed)
@@ -3610,17 +4046,24 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         ts_layout.addLayout(top_act_row)
 
-        # 水平捲動視窗卡片流 (類似 Windows Alt+Tab / Discord 螢幕分享選擇)
+        # 要看哪個視窗：一列一個（上下捲動、點一下選），不用左右拖
+        lbl_pick = QLabel("要看哪個畫面（點一下切換）")
+        lbl_pick.setStyleSheet("color: #94a3b8; font-size: 11px; background: transparent;")
+        ts_layout.addWidget(lbl_pick)
         scroll_area = QScrollArea()
-        scroll_area.setFixedHeight(126)
+        scroll_area.setMinimumHeight(150)
+        scroll_area.setMaximumHeight(300)
         scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("background: transparent; border: none;")
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
+        self.window_cards_scroll = scroll_area
 
         self.carousel_container = QWidget()
-        self.carousel_layout = QHBoxLayout(self.carousel_container)
-        self.carousel_layout.setContentsMargins(2, 2, 2, 2)
-        self.carousel_layout.setSpacing(8)
-        self.carousel_layout.setAlignment(Qt.AlignLeft)
+        self.carousel_container.setStyleSheet("background: transparent;")
+        self.carousel_layout = QVBoxLayout(self.carousel_container)
+        self.carousel_layout.setContentsMargins(2, 2, 6, 2)
+        self.carousel_layout.setSpacing(6)
+        self.carousel_layout.setAlignment(Qt.AlignTop)
         scroll_area.setWidget(self.carousel_container)
 
         ts_layout.addWidget(scroll_area)
@@ -3632,27 +4075,36 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         live_layout.setContentsMargins(4, 4, 4, 4)
 
         self.lbl_live_title = QLabel("即時畫面：🖥️ 目前桌面全螢幕 (12 FPS 同步中)")
-        self.lbl_live_title.setStyleSheet("font-size: 11px; color: #38bdf8; font-weight: 600;")
+        self.lbl_live_title.setStyleSheet("font-size: 11px; color: #38bdf8; font-weight: 700;")
         live_layout.addWidget(self.lbl_live_title)
 
         self.lbl_live_stream = QLabel()
         self.lbl_live_stream.setFixedHeight(190)
         self.lbl_live_stream.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self.lbl_live_stream.setAlignment(Qt.AlignCenter)
-        self.lbl_live_stream.setText("正在同步即時畫面串流...")
         self.lbl_live_stream.setStyleSheet("background-color: #0b0f19; border-radius: 6px; border: 1px solid #1e293b;")
+        from ui import busy
+        busy.start(self.lbl_live_stream, "正在同步即時畫面串流…", overlay=True)
         live_layout.addWidget(self.lbl_live_stream)
 
         # 錄影狀態列 (錄影時顯示)
         self.lbl_record_status = QLabel("● 錄影中: 0.0s (0 frames)")
-        self.lbl_record_status.setStyleSheet("color: #f87171; font-weight: 700; font-size: 11.5px;")
+        self.lbl_record_status.setStyleSheet("color: #f87171; font-weight: 700;")
         self.lbl_record_status.hide()
         live_layout.addWidget(self.lbl_record_status)
 
         ts_layout.addWidget(live_box)
 
         # 自動監督閉環設定
-        ts_layout.addWidget(QLabel("<b>🤖 自動閉環監督設定 (含 3 次卡關熔斷)</b>"))
+        sup_head = QHBoxLayout()
+        self.lbl_sup_header = QLabel()
+        sup_head.addWidget(self.lbl_sup_header, 1)
+        btn_sup_cfg = QPushButton("調整…")
+        btn_sup_cfg.setToolTip("到設定裡調整：卡關幾次停下來、多久檢查一次")
+        btn_sup_cfg.setCursor(Qt.PointingHandCursor)
+        btn_sup_cfg.clicked.connect(lambda: self.open_settings_dialog(0))
+        sup_head.addWidget(btn_sup_cfg)
+        ts_layout.addLayout(sup_head)
         self.input_sup_goal = QLineEdit("監督目前選定畫面上的 AI 寫程式進度，檢查有無報錯，有錯自動整理指令回報修好")
         ts_layout.addWidget(self.input_sup_goal)
 
@@ -3674,7 +4126,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_row_sup.addWidget(self.btn_stop_sup)
         ts_layout.addLayout(btn_row_sup)
 
-        self.btn_resume_sup = QPushButton("🔄 重置熔斷計數並重試 3 次")
+        self.btn_resume_sup = QPushButton()
         self.btn_resume_sup.setStyleSheet("background-color: #16a34a; color: white;")
         self.btn_resume_sup.clicked.connect(self.resume_supervisor)
         self.btn_resume_sup.hide()
@@ -3682,6 +4134,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         self.list_sup_logs = QListWidget()
         ts_layout.addWidget(self.list_sup_logs, stretch=1)
+        self._refresh_supervisor_labels()
 
         self.tabs.addTab(tab_stream, t("tab_stream"))
 
@@ -3691,8 +4144,38 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         tm_layout.setContentsMargins(6, 6, 6, 6)
         tm_layout.setSpacing(10)
 
-        # 頂部切換檢視
-        tm_layout.addWidget(QLabel("<b>🧩 本機 Skills 技能模組庫</b>"))
+        # 窄面板放不下寬表格：改成「技能／MCP 伺服器」兩個分頁＋卡片清單（點一張看完整說明）
+        from ui.item_cards import CardList
+        seg_row = QHBoxLayout()
+        seg_row.setSpacing(6)
+        self.btn_seg_skills = QPushButton("技能")
+        self.btn_seg_mcp = QPushButton("MCP 伺服器")
+        for b in (self.btn_seg_skills, self.btn_seg_mcp):
+            b.setCheckable(True)
+            b.setCursor(Qt.PointingHandCursor)
+            b.setMinimumHeight(30)
+            b.setStyleSheet("QPushButton { background: #151821; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.1);"
+                            " border-radius: 8px; padding: 0 14px; font-weight: 600; }"
+                            "QPushButton:checked { background: #2563eb; color: white; border-color: #2563eb; }")
+            seg_row.addWidget(b)
+        seg_row.addStretch(1)
+        tm_layout.addLayout(seg_row)
+        self.cards_skills = CardList("還沒有任何技能。")
+        self.cards_mcp = CardList("還沒有 MCP 伺服器，按下方「新增 MCP 伺服器」加一個。")
+        tm_layout.addWidget(self.cards_skills, stretch=1)
+        tm_layout.addWidget(self.cards_mcp, stretch=1)
+
+        def _show_seg(which: str):
+            self.btn_seg_skills.setChecked(which == "skills")
+            self.btn_seg_mcp.setChecked(which == "mcp")
+            self.cards_skills.setVisible(which == "skills")
+            self.cards_mcp.setVisible(which == "mcp")
+        self.btn_seg_skills.clicked.connect(lambda: _show_seg("skills"))
+        self.btn_seg_mcp.clicked.connect(lambda: _show_seg("mcp"))
+        _show_seg("skills")
+        self.lbl_skill_mcp_detail_box = None      # 舊的「點表格看詳情」說明框不再需要（卡片點了就展開）
+
+        # 舊表格保留物件（其他程式可能讀它），但不顯示
         self.table_skills = QTableWidget()
         self.table_skills.setColumnCount(3)
         self.table_skills.setHorizontalHeaderLabels(["技能名稱", "類別", "說明與路徑"])
@@ -3701,9 +4184,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.table_skills.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
         self.table_skills.verticalHeader().setVisible(False)
         self.table_skills.setFixedHeight(170)
-        tm_layout.addWidget(self.table_skills)
+        self.table_skills.hide()
 
-        tm_layout.addWidget(QLabel("<b>🔌 MCP (Model Context Protocol) 伺服器與工具</b>"))
         self.table_mcp = QTableWidget()
         self.table_mcp.setColumnCount(4)
         self.table_mcp.setHorizontalHeaderLabels(["MCP 伺服器", "狀態", "Tools 數", "指令/說明"])
@@ -3712,10 +4194,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.table_mcp.horizontalHeader().setSectionResizeMode(2, QHeaderView.ResizeToContents)
         self.table_mcp.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.table_mcp.verticalHeader().setVisible(False)
-        tm_layout.addWidget(self.table_mcp, stretch=1)
+        self.table_mcp.hide()
 
         btn_row_mcp = QHBoxLayout()
-        btn_refresh_mcp = QPushButton("🔄 重新掃描 Skills / MCP")
+        btn_refresh_mcp = QPushButton("🔄 重新掃描")
         btn_refresh_mcp.clicked.connect(self.reload_mcp_and_skills)
         btn_add_mcp = QPushButton("＋ 新增 MCP 伺服器")
         btn_add_mcp.clicked.connect(self.add_custom_mcp_server)
@@ -3769,14 +4251,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         auth_layout.setSpacing(8)
 
         self.lbl_main_google_status = QLabel("")
-        self.lbl_main_google_status.setStyleSheet("font-size: 12.5px; font-weight: 600;")
+        self.lbl_main_google_status.setStyleSheet(" font-weight: 700;")
         auth_layout.addWidget(self.lbl_main_google_status)
 
         row_auth_btns = QHBoxLayout()
-        btn_login = QPushButton("🚀 登入 Google 帳號授權")
-        btn_login.setStyleSheet("background-color: #2563eb; color: white; font-weight: 600; padding: 6px 12px;")
-        btn_login.clicked.connect(self._main_login_google)
-        row_auth_btns.addWidget(btn_login)
+        # 跟 Google 一樣的帳號按鈕：沒登入是「使用 Google 帳戶登入」，登入後是「以 xxx 的身分繼續使用」＋頭像、Email
+        from ui.google_signin_button import GoogleSignInButton
+        self.btn_main_google_account = btn_login = GoogleSignInButton()
+        btn_login.clicked.connect(self._on_main_google_account_clicked)
+        row_auth_btns.addWidget(btn_login, 1)
 
         btn_cfg = QPushButton("⚙️ 開啟進階設定")
         btn_cfg.clicked.connect(lambda: self.open_settings_dialog(initial_tab=5))
@@ -3804,7 +4287,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         row_sync = QHBoxLayout()
         btn_sync_chrome = QPushButton("⚡ 一鍵同步本機習慣 (免密碼快照)")
-        btn_sync_chrome.setStyleSheet("background-color: #059669; color: white; font-weight: 600; padding: 7px 12px;")
+        btn_sync_chrome.setStyleSheet("background-color: #059669; color: white; font-weight: 700; padding: 7px 12px;")
         btn_sync_chrome.clicked.connect(self._main_sync_habits)
         row_sync.addWidget(btn_sync_chrome)
 
@@ -3822,7 +4305,6 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 border: 1px solid rgba(255, 255, 255, 0.1);
                 border-radius: 6px;
                 font-family: Consolas, monospace;
-                font-size: 11.5px;
             }
         """)
         habit_layout.addWidget(self.txt_main_habit_view)
@@ -3863,13 +4345,39 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_clear_tl.clicked.connect(self._clear_activity_timeline)
         assist_layout.addWidget(btn_clear_tl)
         lbl_keys = QLabel("熱鍵：Ctrl+Shift+Space 快速輸入列　Ctrl+Alt+S 框選畫面發問（可在 settings.json 的 hotkeys 修改）")
-        lbl_keys.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        lbl_keys.setStyleSheet("color: #94a3b8;")
         lbl_keys.setWordWrap(True)
         assist_layout.addWidget(lbl_keys)
         layout.addWidget(grp_assist)
 
         self._refresh_main_google_hub()
-        return widget
+        # 預設只看重點：「同步到的內容」和「桌面助手功能」收起來，點標題才展開
+        def _collapsible(box: QGroupBox, inner: list, label_open: str, label_closed: str):
+            btn = QPushButton(label_closed)
+            btn.setCheckable(True)
+            btn.setStyleSheet("QPushButton { text-align: left; background: transparent; border: none;"
+                              " color: #93a4bf; padding: 2px 0; } QPushButton:hover { color: #e6e8ec; }")
+            for w in inner:
+                w.setVisible(False)
+
+            def _t(on, ws=inner, b=btn):
+                for w in ws:
+                    w.setVisible(on)
+                b.setText(label_open if on else label_closed)
+            btn.toggled.connect(_t)
+            return btn
+        hv_btn = _collapsible(grp_habit, [self.txt_main_habit_view], "▾ 收起同步到的內容", "▸ 查看同步到的內容")
+        habit_layout.insertWidget(habit_layout.indexOf(self.txt_main_habit_view), hv_btn)
+        assist_items = [assist_layout.itemAt(i).widget() for i in range(assist_layout.count())]
+        assist_items = [w for w in assist_items if w is not None]
+        as_btn = _collapsible(grp_assist, assist_items, "▾ 收起", "▸ 展開（活動時間軸、快速輸入、複製提示、錄製操作）")
+        assist_layout.insertWidget(0, as_btn)
+        layout.addStretch(1)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.NoFrame)
+        scroll.setWidget(widget)
+        return scroll
 
     def _apply_activity_timeline(self, enabled: bool):
         try:
@@ -3907,7 +4415,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if not steps:
             QMessageBox.information(self, "沒有錄到步驟", "這次沒有錄到任何點擊或輸入。")
             return
-        from PyQt5.QtWidgets import QInputDialog
+        from PySide6.QtWidgets import QInputDialog
         name, ok = QInputDialog.getText(self, "儲存操作劇本", f"錄到 {len(steps)} 個步驟，幫這個劇本取個名字（例如：每月報帳）：")
         if not ok or not name.strip():
             return
@@ -3928,9 +4436,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         except Exception as e:
             QMessageBox.warning(self, "清除失敗", str(e))
 
+    def _on_main_google_account_clicked(self):
+        btn = getattr(self, "btn_main_google_account", None)
+        if not google_suite.is_authenticated() or btn is None:
+            self._main_login_google()
+            return
+        m = QMenu(btn)
+        m.addAction("切換帳號／重新授權", self._main_login_google)
+        def _logout():
+            from ui.google_signin_button import revoke_google_access
+            ok, msg = revoke_google_access(google_suite)
+            self._refresh_main_google_hub()
+            self._update_google_login_button()
+            QMessageBox.information(self, "Google 帳號", msg) if ok else QMessageBox.warning(self, "Google 帳號", msg)
+        m.addAction("登出", _logout)
+        m.exec(btn.mapToGlobal(btn.rect().bottomLeft()))
+
     def _refresh_main_google_hub(self):
         if not hasattr(self, "lbl_main_google_status"):
             return
+        if getattr(self, "btn_main_google_account", None) is not None:
+            self.btn_main_google_account.set_signed_in(google_suite.is_authenticated())
+            self.lbl_main_google_status.setVisible(not google_suite.is_authenticated())
         if google_suite.is_authenticated():
             self.lbl_main_google_status.setText("🟢 <b>已授權登入</b>：Workspace 全套 API 運作中")
             self.lbl_main_google_status.setStyleSheet("color: #4ade80;")
@@ -4113,6 +4640,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         except Exception:
             pass
         self._team_shutdown()
+        if getattr(self, "ai_bridge", None) is not None:
+            try:
+                self.ai_bridge.stop()
+            except Exception:
+                pass
         if getattr(self, "line_bridge", None) is not None:
             try:
                 self.line_bridge.stop()     # 關掉自己開的 Cloudflare 通道，不留在背景
@@ -4393,12 +4925,19 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.window_cards.clear()
 
         windows = self.desktop_controller.list_open_windows()
+        # 只留全螢幕＋使用者開的軟體視窗（跟 Alt+Tab 一樣）；顯示卡浮層、輸入法、工具小視窗不列
+        try:
+            from core.window_filter import is_app_window
+            windows = [w for w in windows if w["hwnd"] == 0 or is_app_window(w["hwnd"])]
+        except Exception:
+            pass
         for w in windows:
             hwnd = w["hwnd"]
             title = w["title"]
             is_screen = hwnd == 0
 
-            card = WindowCardWidget(hwnd=hwnd, title=title, is_screen=is_screen, parent=self.carousel_container)
+            card = WindowCardWidget(hwnd=hwnd, title=title, is_screen=is_screen, parent=self.carousel_container,
+                                    process_name=str(w.get("process_name") or ""), pid=int(w.get("pid") or 0))
             card.clicked.connect(self.select_window_card)
             self.carousel_layout.addWidget(card)
             self.window_cards[hwnd] = card
@@ -4456,8 +4995,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             card.set_selected(h == hwnd)
 
         self.streamer.set_target_window(hwnd)
-        card_title = self.window_cards.get(hwnd).title_text if hwnd in self.window_cards else f"視窗 HWND:{hwnd}"
-        self.lbl_live_title.setText(f"即時同步：{card_title[:34]} (12 FPS 即時串流)")
+        card = self.window_cards.get(hwnd)
+        if card is None:
+            name = f"視窗 HWND:{hwnd}"
+        elif card.is_screen:
+            name = "整個螢幕"
+        else:
+            name = f"{card.app_name}｜{card.title_text[:30]}"
+        self.lbl_live_title.setText(f"正在看：{name}")
 
     def extract_accessibility_tree_to_chat(self):
         """以作業系統無障礙功能提取當前選中視窗之結構樹，直接填入對話框代替截圖！"""
@@ -4513,6 +5058,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         target_w = max(self.lbl_live_stream.width(), 240)
         target_h = 190
         scaled = pixmap.scaled(target_w, target_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+        if getattr(self.lbl_live_stream, "_syntra_busy", None) is not None:
+            from ui import busy
+            busy.stop(self.lbl_live_stream)
         self.lbl_live_stream.setPixmap(scaled)
 
     def toggle_recording(self):
@@ -4574,6 +5122,51 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.table_mcp.setItem(row, 2, QTableWidgetItem(n_tools))
             cmd_desc = f"{m.get('command')} {' '.join(m.get('args', []))} - {m.get('description', '')}"
             self.table_mcp.setItem(row, 3, QTableWidgetItem(cmd_desc))
+        self._fill_skill_mcp_cards(skills, mcp_servers, live)
+
+    def _fill_skill_mcp_cards(self, skills, mcp_servers, live):
+        if not hasattr(self, "cards_skills"):
+            return
+        cat_color = {"custom": "#a78bfa", "built-in": "#60a5fa", "builtin": "#60a5fa"}
+        items = []
+        for sk in skills:
+            cat = str(sk.get("category") or "")
+            items.append({
+                "title": str(sk.get("name") or ""),
+                "chip": {"custom": "自訂", "built-in": "內建", "builtin": "內建"}.get(cat.lower(), cat),
+                "chip_color": cat_color.get(cat.lower(), "#94a3b8"),
+                "color": cat_color.get(cat.lower(), "#94a3b8"),
+                "desc": str(sk.get("description") or ""),
+                "details": [("用途", sk.get("description") or ""), ("檔案位置", sk.get("path") or "")],
+            })
+        self.cards_skills.set_items(items)
+        items = []
+        for m in mcp_servers:
+            st = live.get(re.sub(r"[^a-zA-Z0-9_-]", "_", str(m.get("id") or m.get("name"))))
+            tools = []
+            if not m.get("enabled", True):
+                chip, col = "已停用", "#94a3b8"
+            elif st is None or st["state"] == "STOPPED":
+                chip, col = "尚未啟動", "#fbbf24"
+            elif st["state"] == "STARTING":
+                chip, col = "啟動中", "#fbbf24"
+            elif st["state"] == "READY":
+                tools = list(st.get("tools") or [])
+                chip, col = f"就緒 · {len(tools)} 個工具", "#4ade80"
+            else:
+                chip, col = "啟動失敗", "#f87171"
+            args = m.get("args", [])
+            args = " ".join(args) if isinstance(args, list) else str(args or "")
+            det = [("用途", m.get("description") or ""), ("執行指令", f"{m.get('command') or ''} {args}".strip())]
+            if tools:
+                det.append(("提供的工具", "、".join(tools[:30]) + ("…" if len(tools) > 30 else "")))
+            if st is not None and st.get("error"):
+                det.append(("錯誤", st.get("error")))
+            if m.get("note"):
+                det.append(("備註", m.get("note")))
+            items.append({"title": str(m.get("name") or ""), "chip": chip, "chip_color": col, "color": col,
+                          "desc": str(m.get("description") or ""), "details": det})
+        self.cards_mcp.set_items(items)
 
     def add_custom_mcp_server(self):
         dlg = QDialog(self)
@@ -4611,7 +5204,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         btn_ok.clicked.connect(_do_add)
         f_layout.addRow(btn_box)
-        dlg.exec_()
+        dlg.exec()
 
     # ================= 聊天與大腦互動 =================
 
@@ -4675,20 +5268,32 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         slot.lbl_name = lbl_name
         lbl_name.setStyleSheet("color: #38bdf8; font-size: 12px;")
         lbl_status = QLabel("🟢 待命")
-        lbl_status.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border-radius: 4px; padding: 2px 6px; font-size: 10.5px;")
+        lbl_status.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border-radius: 4px; padding: 2px 6px;")
         slot.lbl_status_tag = lbl_status
 
         header_row.addWidget(lbl_name)
         header_row.addWidget(lbl_status)
         header_row.addStretch()
 
-        btn_focus = QPushButton("🔍 聚焦")
-        btn_focus.setFixedSize(48, 22)
-        btn_focus.setStyleSheet("font-size: 11px; padding: 2px;")
+        btn_focus = QPushButton("聚焦")
+        try:
+            from ui.shell_v2 import make_icon
+            btn_focus.setIcon(make_icon("focus", "#cbd5e1", 14))
+        except Exception:
+            pass
+        btn_focus.setToolTip("只看這個代理（切到聚焦檢視）")
+        btn_focus.setFixedHeight(22)
+        btn_focus.setMinimumWidth(62)
+        btn_focus.setStyleSheet("font-size: 11px; padding: 0 8px;")
         btn_focus.clicked.connect(lambda _, aid=agent_id: self.switch_to_agent(aid, force_tab=True))
         header_row.addWidget(btn_focus)
 
-        btn_close = QPushButton("✕")
+        btn_close = QPushButton()
+        try:
+            from ui.shell_v2 import make_icon
+            btn_close.setIcon(make_icon("close", "#ef4444", 12))
+        except Exception:
+            btn_close.setText("✕")
         btn_close.setFixedSize(22, 22)
         btn_close.setToolTip("關閉這個代理（至少會保留一個）")
         btn_close.setStyleSheet("background: rgba(239,68,68,0.15); border: none; color: #ef4444; border-radius: 4px;")
@@ -4697,7 +5302,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         p_layout.addLayout(header_row)
         slot.chat_browser.anchorClicked.connect(lambda url, s=slot: self._handle_chat_anchor_click(url, s))
-        slot.chat_browser.highlighted[str].connect(self._on_chat_anchor_hover)
+        # Qt 6 的 QTextBrowser.highlighted 只剩 QUrl 版本（Qt 5 另有 QString 多載），轉回字串維持原行為
+        slot.chat_browser.highlighted.connect(lambda url: self._on_chat_anchor_hover(url.toString()))
         p_layout.addWidget(slot.chat_browser, stretch=1)
         slot.panel_widget = panel
 
@@ -4711,6 +5317,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if focus or self.active_agent_id not in self.agent_slots:
             self.switch_to_agent(agent_id)
         self._refresh_agent_tab_bar()
+        if hasattr(self, "_team_layout_split"):
+            self._team_layout_split(force=True)
         return slot
 
     def close_agent_slot(self, agent_id: str, confirm: bool = True):
@@ -4755,6 +5363,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             first_aid = next(iter(self.agent_slots.keys()))
             self.switch_to_agent(first_aid)
         self._refresh_agent_tab_bar()
+        if hasattr(self, "_team_layout_split"):
+            self._team_layout_split(force=True)
         return True
 
     # ───────────── 分頁列：主控、新增、右鍵選單 ─────────────
@@ -4765,6 +5375,41 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if agent_id == getattr(self, "_main_agent_id", None) and "主控" not in name:
             name += " (主控)"
         return name
+
+    _DEFAULT_AGENT_NAME_RE = re.compile(r"^🤖 ?代理 ?#\d+$")
+    _TITLE_FILLERS = ("請你幫我", "請幫我", "幫我", "請你", "麻煩你", "麻煩", "能不能", "可不可以", "可以", "我想要", "我想", "我要", "請")
+
+    @classmethod
+    def task_title_from_text(cls, text: str, limit: int = 12) -> str:
+        """把使用者的第一個任務縮成分頁名稱：去掉斜線指令與「請幫我」等開頭，取第一句。"""
+        t = re.sub(r"\s+", " ", text or "").strip()
+        t = re.sub(r"^/\S+\s*", "", t)
+        changed = True
+        while changed:
+            changed = False
+            for f in cls._TITLE_FILLERS:
+                if t.startswith(f):
+                    t = t[len(f):].lstrip("，,、 ")
+                    changed = True
+        t = re.split(r"[。！？!?\n，,；;：:]", t)[0].strip()
+        if not t:
+            return ""
+        if sum(ord(c) < 128 for c in t) > len(t) * 0.7:   # 英文字窄，可以放比較多字
+            limit = limit * 2
+        return t if len(t) <= limit else t[:limit].rstrip() + "…"
+
+    def _auto_name_agent_from_task(self, slot, text: str) -> None:
+        """代理還叫「代理 #N」時，依它這次要做的任務自動改名（使用者自己改過名就不動）"""
+        if not self._DEFAULT_AGENT_NAME_RE.match(str(getattr(slot, "name", "") or "")):
+            return
+        title = self.task_title_from_text(text)
+        if not title:
+            return
+        slot.name = f"🤖 {title}"
+        try:
+            self._update_agent_panel_names()
+        except Exception:
+            pass
 
     def _update_agent_panel_names(self):
         for aid, s in self.agent_slots.items():
@@ -4803,7 +5448,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu = QMenu(self)
         act_new = menu.addAction("＋ 新增代理")
         act_new_main = menu.addAction("＋ 新增代理並設為主控")
-        chosen = menu.exec_(self.agent_bar_widget.mapToGlobal(pos))
+        chosen = menu.exec(self.agent_bar_widget.mapToGlobal(pos))
         if chosen is act_new:
             self._new_agent_from_bar()
         elif chosen is act_new_main:
@@ -4822,7 +5467,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         act_new = menu.addAction("＋ 新增代理")
         act_close = menu.addAction("✕ 關閉這個代理")
         act_close.setEnabled(len(self.agent_slots) > 1)
-        chosen = menu.exec_(widget.mapToGlobal(pos))
+        chosen = menu.exec(widget.mapToGlobal(pos))
         if chosen is act_switch:
             self.switch_to_agent(agent_id)
         elif chosen is act_main:
@@ -4863,8 +5508,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         block = (
             "<table width='100%' cellspacing='0' cellpadding='10' bgcolor='#0b0d12' "
             "style='border:1px solid #262b33; margin:8px 0;'><tr><td>"
-            f"<div style='color:#60a5fa; font-family:Consolas,monospace; font-size:12.5px;'>$ {html.escape(command)}</div>"
-            f"<pre style='color:{color}; font-family:Consolas,\"Microsoft JhengHei\",monospace; font-size:12.5px; margin:6px 0 0 0;'>"
+            f"<div style='color:#60a5fa; font-family:Consolas,monospace;'>$ {html.escape(command)}</div>"
+            f"<pre style='color:{color}; font-family:Consolas,\"Microsoft JhengHei\",monospace; margin:6px 0 0 0;'>"
             f"{html.escape(output or '（沒有輸出）')}</pre></td></tr></table>"
         )
         self._append_left_block(browser)
@@ -5062,6 +5707,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.current_session_id = slot.session_id
         self.chat_browser = slot.chat_browser
         self.current_messages = slot.messages
+        if hasattr(self, "_team_catch_up_chats"):
+            QTimer.singleShot(0, self._team_catch_up_chats)
 
         if force_tab and self.is_split_view:
             self.toggle_split_view()
@@ -5075,6 +5722,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._refresh_queue_card()
         self._refresh_agent_tab_bar()
         self._refresh_nav_dots()
+        if hasattr(self, "_team_layout_split"):
+            self._team_layout_split()   # 並排輪播：換到中間
 
     def toggle_split_view(self):
         """切換分頁聚焦與並排監控模式（交給 set_agent_view 統一處理，會把對話框搬到正確位置）"""
@@ -5178,13 +5827,16 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     # ================= 檔案總管與工作目錄 (圖二) =================
 
     def select_workspace_folder(self):
-        """指定檔案夾讓程式自動讀入並載入左側檔案總管 (如圖二)"""
-        folder = QFileDialog.getExistingDirectory(self, "指定專案工作檔案夾", str(self.current_workspace_dir))
+        """選一個工作資料夾：輸入框出現「工作資料夾」標籤，之後每則訊息都告訴 AI 在這裡找檔案、存檔；
+        左側「檔案」頁也會切到這個資料夾。按標籤上的 ✕ 取消。"""
+        start = str(self._work_folder or Path.home() / "Documents")
+        folder = QFileDialog.getExistingDirectory(self, "選擇工作資料夾（AI 會在這裡找檔案、存檔）", start)
         if folder:
+            self._work_folder = Path(folder)
             self.current_workspace_dir = Path(folder)
             self.lbl_workspace_name.setText(f"📁 {self.current_workspace_dir.name}")
             self.populate_file_tree(self.current_workspace_dir)
-            self.sidebar_tabs.setCurrentIndex(1)
+            self._update_attachment_banner()
 
     def populate_file_tree(self, root_dir: Path):
         """以類似 VS Code 樹狀結構呈現檔案總管 (如圖二)"""
@@ -5328,7 +5980,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu { background: #161922; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 4px; color: #f1f5f9; }
-            QMenu::item { padding: 6px 18px; border-radius: 4px; font-size: 12.5px; }
+            QMenu::item { padding: 6px 18px; border-radius: 4px; }
             QMenu::item:selected { background: #283044; color: #60a5fa; }
             QMenu::separator { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 8px; }
         """)
@@ -5344,7 +5996,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_open = menu.addAction("📂 在 Windows 總管中顯示")
             act_delete = menu.addAction("🗑️ 刪除檔案 (Delete)")
 
-            action = menu.exec_(self.tree_workspace.viewport().mapToGlobal(pos))
+            action = menu.exec(self.tree_workspace.viewport().mapToGlobal(pos))
             if action == act_attach:
                 self.attach_single_file(target_path)
             elif action == act_preview:
@@ -5377,7 +6029,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             else:
                 act_delete = None
 
-            action = menu.exec_(self.tree_workspace.viewport().mapToGlobal(pos))
+            action = menu.exec(self.tree_workspace.viewport().mapToGlobal(pos))
             if action == act_new_file:
                 self.create_new_file_in_workspace(target_path)
             elif action == act_new_folder:
@@ -5467,6 +6119,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     except Exception:
                         pass
                 self.chat_input_card.add_thumbnail_chip("screenshot", "即時螢幕截圖", icon_str="📸", pixmap=pix)
+            share = getattr(self, "_screen_share", None)
+            if share:
+                title = share.get("title") or ""
+                short = title if len(title) <= 16 else title[:15] + "…"
+                self.chat_input_card.add_thumbnail_chip("screen_share", f"分享中：{short}", icon_str="🔴")
+            wf = getattr(self, "_work_folder", None)
+            if wf:
+                self.chat_input_card.add_thumbnail_chip("work_folder", f"工作資料夾：{wf.name or str(wf)}", icon_str="📁")
 
             for p in self.attached_files:
                 pix = None
@@ -5479,7 +6139,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_attachment_chip_removed(self, item_id: str):
         """當使用者在輸入盒晶片點擊 ✕ 刪除時，同步清理宿主底層附件物件"""
-        if item_id == "screenshot":
+        if item_id == "screen_share":
+            self.stop_screen_share()
+        elif item_id == "work_folder":
+            self._work_folder = None
+        elif item_id == "screenshot":
             self.attached_screenshot_b64 = None
         elif item_id.startswith("file_"):
             filename = item_id[5:]
@@ -5489,7 +6153,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             ]
 
     def _on_remove_attachment_item(self, item_id: str):
-        if item_id == "screenshot":
+        if item_id == "screen_share":
+            self._screen_share = None
+        elif item_id == "work_folder":
+            self._work_folder = None
+        elif item_id == "screenshot":
             self.attached_screenshot_b64 = None
         elif item_id.startswith("file_"):
             filename = item_id[5:]
@@ -5503,7 +6171,66 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.attached_screenshot_b64 = None
         self.attached_files.clear()
         if hasattr(self, "chat_input_card"):
-            self.chat_input_card.clear_all_chips()
+            self._update_attachment_banner()   # 清掉附件；分享中的螢幕晶片會留著
+
+    # ───────────── 分享螢幕畫面 ─────────────
+
+    def show_screen_share_menu(self):
+        """「＋ → 分享螢幕畫面」：選一個視窗或整個螢幕；分享期間每則訊息自動附上送出當下的畫面"""
+        menu = QMenu(self)
+        share = self._screen_share
+        if share:
+            menu.addAction(f"⏹ 停止分享（目前：{share.get('title', '')[:30]}）", self.stop_screen_share)
+            menu.addSeparator()
+        head = menu.addAction("選擇要分享給 AI 的畫面：")
+        head.setEnabled(False)
+        try:
+            windows = self.desktop_controller.list_open_windows()
+        except Exception:
+            windows = [{"hwnd": 0, "title": "🖥️ 目前桌面全螢幕"}]
+        own = int(self.winId())
+        for w in windows[:40]:
+            hwnd = int(w.get("hwnd", 0) or 0)
+            if hwnd and hwnd == own:
+                continue
+            title = str(w.get("title") or "")
+            label = title if len(title) <= 48 else title[:47] + "…"
+            act = menu.addAction(label, lambda h=hwnd, tt=title: self.start_screen_share(h, tt))
+            act.setCheckable(True)
+            act.setChecked(bool(share) and share.get("hwnd") == hwnd)
+        btn = getattr(self.chat_input_card, "btn_context", None)
+        pos = btn.mapToGlobal(QPoint(0, -menu.sizeHint().height() - 4)) if btn is not None else QCursor.pos()
+        menu.exec(pos)
+
+    def start_screen_share(self, hwnd: int, title: str):
+        self._screen_share = {"hwnd": int(hwnd), "title": title or "畫面"}
+        self._update_attachment_banner()
+        self.statusBar().showMessage(
+            f"🔴 正在分享「{title}」：之後每則訊息都會附上送出當下的畫面；點輸入框上的 ✕ 停止分享。", 6000)
+
+    def stop_screen_share(self):
+        if self._screen_share is None:
+            return
+        self._screen_share = None
+        self._update_attachment_banner()
+        self.statusBar().showMessage("⏹ 已停止分享螢幕畫面。", 3000)
+
+    def _grab_screen_share_frame(self):
+        """送出訊息時抓分享中畫面的最新一張；視窗已關閉就自動停止分享。回傳 (base64 或 None, 給 AI 的說明)"""
+        share = self._screen_share
+        if not share:
+            return None, ""
+        try:
+            img, meta = self.desktop_controller.capture_window_background(int(share["hwnd"]))
+        except Exception:
+            img, meta = None, {}
+        if img is None:
+            title = share.get("title", "")
+            self.stop_screen_share()
+            self.statusBar().showMessage(f"⚠️ 「{title}」已經關閉或抓不到畫面，已停止分享。", 6000)
+            return None, ""
+        note = f"\n\n（使用者正在分享螢幕畫面：{share.get('title', '')}；已附上送出當下的畫面）"
+        return self.desktop_controller.image_to_base64(img), note
 
     def clear_attachment(self):
         self.clear_all_attachments()
@@ -5518,7 +6245,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu { background: #181d28; border: 1px solid #334155; border-radius: 8px; padding: 4px; color: #e2e8f0; }
-            QMenu::item { padding: 6px 16px; border-radius: 4px; font-size: 12.5px; }
+            QMenu::item { padding: 6px 16px; border-radius: 4px; }
             QMenu::item:selected { background: #0284c7; color: #ffffff; }
         """)
         act_h = QAction("可提及的目前視窗 (點選注入 @視窗名稱)：", menu)
@@ -5542,7 +6269,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_none.setEnabled(False)
             menu.addAction(act_none)
 
-        menu.exec_(QCursor.pos())
+        menu.exec(QCursor.pos())
 
     def _insert_mention(self, mention_text: str):
         cur = self.chat_input_card.text_edit.toPlainText()
@@ -5592,7 +6319,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         except Exception as e:
             browser.setPlainText(f"無法讀取檔案內容：{e}")
         l.addWidget(browser)
-        dlg.exec_()
+        dlg.exec()
 
     # ================= 歷史紀錄專區 (永久保存區 + 暫存區拖曳 + 兩邊釘選 + 2週自動清理) =================
 
@@ -5625,6 +6352,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 item.setForeground(QColor("#38bdf8"))
             item.setToolTip(f"ID: {s['id']}\n更新: {t_str}\n釘選狀態: {'已釘選 (防過期自動刪除)' if is_pinned else '未釘選'}\n訊息數: {s.get('message_count', 0)}")
             self.list_history_temp.addItem(item)
+        self._filter_history_lists()
+
+    def _filter_history_lists(self, *_):
+        q = (self.history_search.text() if hasattr(self, "history_search") else "").strip().lower()
+        for lst in (self.list_history_perm, self.list_history_temp):
+            for i in range(lst.count()):
+                it = lst.item(i)
+                it.setHidden(bool(q) and q not in it.text().lower())
 
     def _on_history_dropped(self, session_id: str, target_category: str):
         """拖曳對話項目到永久區或暫存區"""
@@ -5639,12 +6374,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.load_history_session(sess_id)
 
     def load_history_session(self, session_id: str):
+        """打開一段舊對話：交給一個代理（它的 session 就是這段對話，之後接著聊會存回同一段）。
+        已經有代理開著這段對話 → 直接切過去；目前的代理正在忙或已有別的對話 → 開一個新代理來放，不覆蓋。"""
         sess = self.history_manager.get_session(session_id)
         if not sess:
             return
+        slots = getattr(self, "agent_slots", None) or {}
+        for aid, s in slots.items():
+            if getattr(s, "session_id", None) == session_id and not getattr(s, "pending_close", False):
+                if aid != getattr(self, "active_agent_id", None):
+                    self.switch_to_agent(aid)
+                return
+        slot = slots.get(getattr(self, "active_agent_id", None))
+        if slot is not None and (slot.messages or str(getattr(slot, "status", "")).upper() == "RUNNING"):
+            try:
+                slot = self.create_agent_slot(focus=True)
+            except Exception:
+                pass
         self.current_session_id = session_id
         self.current_category = sess.get("category", "temp")
-        self.current_messages = sess.get("messages", [])
+        self.current_messages = list(sess.get("messages", []))
+        if slot is not None:
+            slot.session_id = session_id
+            slot.messages = self.current_messages
+            title = (sess.get("title") or "").strip()
+            if title and str(getattr(slot, "name", "")).startswith("🤖 代理 #"):
+                slot.name = "🤖 " + title[:18]
+            self.chat_browser = slot.chat_browser
 
         self.chat_browser.clear()
         pin_icon = "📌 " if sess.get("is_pinned") else ""
@@ -5652,7 +6408,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.chat_browser.append(pill)
 
         for idx, m in enumerate(self.current_messages):
-            self._render_bubble_html(m.get("role", "user"), m.get("text", ""), m.get("img_b64"), msg_idx=idx)
+            if slot is not None:
+                self._render_bubble_html_for_slot(slot, m.get("role", "user"), m.get("text", ""), m.get("img_b64"), msg_idx=idx)
+            else:
+                self._render_bubble_html(m.get("role", "user"), m.get("text", ""), m.get("img_b64"), msg_idx=idx)
+        try:
+            self._refresh_agent_tab_bar()
+        except Exception:
+            pass
 
         # 同步 context 給 AgentBrain 接續上下文
         conv = [{"role": "system", "content": self.agent_brain.SYSTEM_PROMPT}]
@@ -5674,7 +6437,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu { background: #161922; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 4px; color: #f1f5f9; }
-            QMenu::item { padding: 6px 18px; border-radius: 4px; font-size: 12.5px; }
+            QMenu::item { padding: 6px 18px; border-radius: 4px; }
             QMenu::item:selected { background: #283044; color: #60a5fa; }
             QMenu::separator { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 8px; }
         """)
@@ -5705,7 +6468,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 6. 直接刪除
         act_delete = menu.addAction("🗑️ 直接刪除 (Delete)")
 
-        action = menu.exec_(list_widget.viewport().mapToGlobal(pos))
+        action = menu.exec(list_widget.viewport().mapToGlobal(pos))
         if action == act_pin:
             self.history_manager.toggle_pin(sess_id)
             self.reload_history_lists()
@@ -5785,7 +6548,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             txt_box = QVBoxLayout()
             txt_box.setSpacing(0)
             lbl_title = QLabel(f"<b>{s['name'][:16]}</b>")
-            lbl_title.setStyleSheet("color: #f1f5f9; font-size: 11.5px;")
+            lbl_title.setStyleSheet("color: #f1f5f9;")
             lbl_sub = QLabel(ui_txt["subtitle"])
             lbl_sub.setStyleSheet("color: #94a3b8; font-size: 10px;")
             card.setToolTip(ui_txt["tooltip"])
@@ -5811,7 +6574,24 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             btn_del.clicked.connect(lambda _, sid=sched_id: self.delete_schedule_direct(sid))
             card_layout.addWidget(btn_del)
 
+            # 點卡片（按鈕以外的地方）：看這個排程在做什麼、怎麼做、做得怎樣
+            card.setCursor(Qt.PointingHandCursor)
+            card.mouseReleaseEvent = (lambda e, sid=sched_id:
+                                      self.show_schedule_detail(sid) if e.button() == Qt.LeftButton else None)
             self.list_schedules.setItemWidget(item, card)
+
+    def show_schedule_detail(self, sched_id: str):
+        sched = self.schedule_manager.get_schedule(sched_id)
+        if not sched:
+            return
+        from ui.schedule_detail import ScheduleDetailDialog
+        dlg = ScheduleDetailDialog(
+            sched, self,
+            on_run=lambda: self._trigger_schedule_task(sched),
+            on_toggle=lambda: self._toggle_schedule_enabled(sched_id, sched.get("enabled", False)),
+            on_delete=lambda: self.delete_schedule_direct(sched_id),
+        )
+        dlg.exec()
 
     def _toggle_schedule_enabled(self, sched_id: str, current_enabled: bool):
         self.schedule_manager.update_schedule(sched_id, enabled=not current_enabled)
@@ -5836,18 +6616,21 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         menu = QMenu(self)
         menu.setStyleSheet("""
             QMenu { background: #161922; border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 4px; color: #f1f5f9; }
-            QMenu::item { padding: 6px 18px; border-radius: 4px; font-size: 12.5px; }
+            QMenu::item { padding: 6px 18px; border-radius: 4px; }
             QMenu::item:selected { background: #283044; color: #60a5fa; }
             QMenu::separator { height: 1px; background: rgba(255,255,255,0.08); margin: 4px 8px; }
         """)
+        act_detail = menu.addAction("🔎 查看詳細（在做什麼、怎麼做）")
         act_run = menu.addAction("▶ 立即手動執行此排程")
         act_toggle = menu.addAction("⚪ 停用此排程" if sched.get("enabled") else "🟢 啟用此排程")
         act_hist = menu.addAction("📜 查看執行紀錄")
         menu.addSeparator()
         act_delete = menu.addAction("🗑️ 直接刪除排程 (Delete)")
 
-        action = menu.exec_(self.list_schedules.viewport().mapToGlobal(pos))
-        if action == act_run:
+        action = menu.exec(self.list_schedules.viewport().mapToGlobal(pos))
+        if action == act_detail:
+            self.show_schedule_detail(sched_id)
+        elif action == act_run:
             self._trigger_schedule_task(sched)
         elif action == act_hist:
             self._show_schedule_history(sched_id)
@@ -5930,7 +6713,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             dlg.accept()
 
         btn_ok.clicked.connect(_do_add)
-        dlg.exec_()
+        dlg.exec()
 
     def _schedule_busy_reason(self) -> Optional[str]:
         """排程不插隊：代理忙、使用者正在輸入或附加檔案、緊急停止時先等。"""
@@ -6050,31 +6833,40 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         view.setReadOnly(True)
         view.setPlainText("\n\n".join(rows) if rows else "還沒有執行紀錄。")
         lay.addWidget(view)
-        dlg.exec_()
+        dlg.exec()
 
     def reload_models_combo(self):
         catalog = self.api_manager.get_models_catalog()
-        self.combo_models.clear()
+        # 重建選單時先擋住 currentIndexChanged：否則清空／加第一項／設定選取都會觸發
+        # _on_model_changed，每次都寫一次設定檔、再重算一次上千個模型的目錄，介面會卡
+        self.combo_models.blockSignals(True)
+        try:
+            self.combo_models.clear()
 
-        # 🤖 首位新增「智慧自動路由」模式
-        self.combo_models.addItem("🤖 智慧自動路由 (依視覺/推理/代碼動態分配)", "auto_router")
+            # 🤖 首位新增「智慧自動路由」模式
+            self.combo_models.addItem("🤖 智慧自動路由 (依視覺/推理/代碼動態分配)", "auto_router")
 
-        if not catalog:
-            self.lbl_status_models.setText("可用模型：0 個 (請點擊設定金鑰)")
-            return
+            if not catalog:
+                self.lbl_status_models.setText("可用模型：0 個 (請點擊設定金鑰)")
+                return
 
-        selected = self.settings_manager.get_raw().get("selected_model", "auto_router")
-        self.lbl_status_models.setText(f"可用模型：{len(catalog)} 個 (支援多模型路由)")
+            selected = self.settings_manager.get_raw().get("selected_model", "auto_router")
+            self.lbl_status_models.setText(f"可用模型：{len(catalog)} 個 (支援多模型路由)")
 
-        for m in catalog:
-            tag = "🟢" if m["has_key"] else "⚪"
-            self.combo_models.addItem(f"{tag} {m['display_name']}", m["full_id"])
+            for m in catalog:
+                tag = "🟢" if m["has_key"] else "⚪"
+                self.combo_models.addItem(f"{tag} {m['display_name']}", m["full_id"])
 
-        idx = self.combo_models.findData(selected)
-        if idx >= 0:
-            self.combo_models.setCurrentIndex(idx)
-        else:
-            self.combo_models.setCurrentIndex(0)
+            idx = self.combo_models.findData(selected)
+            self.combo_models.setCurrentIndex(idx if idx >= 0 else 0)
+        finally:
+            self.combo_models.blockSignals(False)
+
+        # 原本的選擇已不在清單裡（例如刪了金鑰）→ 跟以前一樣改回第一項並存檔
+        current = self.combo_models.currentData()
+        if current and current != selected:
+            self.settings_manager.update_settings({"selected_model": current})
+            selected = current
 
         # 同步更新底部卡片之可用模型選單 (對齊圖三)
         if hasattr(self, "chat_input_card"):
@@ -6089,18 +6881,24 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self.chat_input_card.set_available_models(catalog, full_id)
 
     def open_api_manager_dialog(self):
+        """API 金鑰只有一個地方：設定 → API 分頁（同一個管理面板），不再另開一個視窗"""
+        if getattr(self, "_unified_settings", True):
+            return self.open_settings_dialog("API")
         dlg = ApiManagerDialog(self.api_manager, self.async_worker, self)
         self._api_dialog = dlg
         try:
-            if dlg.exec_():
+            if dlg.exec():
                 self.reload_models_combo()
         finally:
             self._api_dialog = None
 
     def open_dlc_manager_dialog(self):
+        """DLC 只有一個地方：設定 → 選配模組 (DLC)（原本還有另一個內容不同的獨立視窗）"""
+        if getattr(self, "_unified_settings", True):
+            return self.open_settings_dialog("DLC")
         dlg = DlcManagerDialog(settings_manager=self.settings_manager, parent=self)
         dlg.sig_dlc_changed.connect(self._on_dlc_configuration_changed)
-        dlg.exec_()
+        dlg.exec()
 
     def _rebuild_security_center_tab(self, initial: bool = False):
         """當 DLC 解鎖、啟用／停用或個別子功能開關變更時，立即同步更新 SecurityGuard 與右側資安面板（零重啟）。"""
@@ -6156,6 +6954,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         """背景掃描本機模型服務；manual=True 時連「不再詢問」的模型也列出，且沒找到時會提示"""
         if self._local_scan_running:
             return
+        if not manual and os.environ.get("PYTEST_CURRENT_TEST"):
+            return   # 自動測試時不去掃這台電腦真的在跑的模型服務（會跳出確認視窗、測試就卡住）
         self._local_scan_running = True
 
         async def _scan():
@@ -6176,6 +6976,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_local_models_found(self, services: list, manual: bool):
         self._local_scan_running = False
+        btn = getattr(self, "_local_scan_btn", None)
+        if btn is not None:
+            self._local_scan_btn = None
+            from ui import busy
+            busy.stop(btn)
         parent = self._api_dialog or self
         if not services:
             if manual:
@@ -6188,7 +6993,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return
 
         dlg = LocalModelConsentDialog(services, parent)
-        dlg.exec_()
+        dlg.exec()
         if dlg.choice == RESULT_NEVER:
             for svc, models in dlg.selections(checked=True) + dlg.selections(checked=False):
                 self.local_model_scanner.dismiss(svc, models)
@@ -6409,19 +7214,60 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             QMessageBox.information(self, "憑證匯入成功", "憑證已成功保存！\n現在可點擊「登入 Google」按鈕啟動一次性登入。")
             self._update_google_login_button()
 
-    def open_settings_dialog(self, initial_tab: int = 0):
+    def _build_settings_dialog(self, initial_tab=0, incremental: bool = False):
         dlg = SettingsDialog(
             settings_manager=self.settings_manager,
             api_manager=self.api_manager,
             async_worker=self.async_worker,
             parent=self,
             initial_tab_index=initial_tab,
+            incremental=incremental,
         )
         dlg.sig_settings_saved.connect(self._on_settings_saved)
-        dlg.sig_language_changed.connect(self.switch_language)
+        dlg.sig_language_changed.connect(self._on_settings_language_changed)
         if hasattr(dlg, "sig_dlc_changed"):
             dlg.sig_dlc_changed.connect(self._on_dlc_configuration_changed)
-        if dlg.exec_():
+        return dlg
+
+    def _on_settings_language_changed(self, code: str):
+        self._settings_dlg_stale = True   # 換了語言：下次打開重建（文字要換）
+        self.switch_language(code)
+
+    def prebuild_settings_dialog(self):
+        """開機後趁空檔先把設定視窗建好（12 個分頁約 0.6 秒），之後打開幾乎不用等"""
+        if getattr(self, "_settings_dlg", None) is None and not getattr(self, "_settings_dlg_busy", False):
+            try:
+                self._settings_dlg = self._build_settings_dialog(0, incremental=True)
+            except Exception:
+                self._settings_dlg = None
+
+    def open_settings_dialog(self, initial_tab=0):
+        if getattr(self, "_settings_dlg_busy", False):   # 已經開著：拉到前面就好
+            dlg = getattr(self, "_settings_dlg", None)
+            if dlg is not None:
+                dlg.select_tab(initial_tab)
+                dlg.raise_()
+                dlg.activateWindow()
+            return
+        dlg = getattr(self, "_settings_dlg", None)
+        if dlg is None or getattr(self, "_settings_dlg_stale", False):
+            if dlg is not None:
+                dlg.deleteLater()
+            self._settings_dlg_stale = False
+            # 還沒預先建好：建立要零點幾秒，期間介面不能動，用系統的忙碌游標告訴使用者（系統會自己轉）
+            QApplication.setOverrideCursor(Qt.WaitCursor)
+            try:
+                dlg = self._settings_dlg = self._build_settings_dialog(initial_tab)
+            finally:
+                QApplication.restoreOverrideCursor()
+        else:
+            dlg.reopen(initial_tab)
+        self._settings_dlg_busy = True
+        try:
+            accepted = dlg.exec()
+        finally:
+            self._settings_dlg_busy = False
+        if accepted:
             self.reload_models_combo()
             self._rebuild_security_center_tab(initial=False)
         if hasattr(self, "tray") and self.tray is not None:
@@ -6452,7 +7298,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         try:
             from ui.about_legal_dialog import AboutLegalDialog
             # 確認刪除後走正常結束流程；刪除程序會等 Syntra 結束才動手，使用者取消結束就不刪
-            AboutLegalDialog(self, on_wipe_confirmed=self._safe_quit).exec_()
+            AboutLegalDialog(self, on_wipe_confirmed=self._safe_quit).exec()
         except Exception as e:
             self.append_log(f"⚠️ 無法開啟關於視窗：{e}", "#fbbf24")
 
@@ -6470,7 +7316,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             # （以前在建立之前就先記，建立失敗的話引導就永遠不會出現。）
             if hasattr(self, "settings_manager") and hasattr(self.settings_manager, "set_onboarding_completed"):
                 self.settings_manager.set_onboarding_completed(True)
-            dlg.exec_()
+            dlg.exec()
             QTimer.singleShot(1500, self._schedule_app_auto_discovery)  # 引導中接好模型 → 開始學軟體
             prompt = getattr(dlg, "selected_demo_prompt", None)
             if prompt and hasattr(self, "chat_input_card"):
@@ -6481,6 +7327,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.append_log(f"⚠️ 無法開啟新手引導：{e}", "#fbbf24")
 
     def _on_language_changed_global(self, lang_code: str):
+        try:  # 整個介面（不只翻譯表裡的字）馬上換成新語言
+            from ui import ui_translate
+            ui_translate.switch(QApplication.instance(), lang_code)
+        except Exception as e:
+            print(f"[i18n] 切換介面語言失敗：{e}")
         self._retranslate_ui()
 
     def _retranslate_ui(self):
@@ -6571,6 +7422,242 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         "還有", "順便", "另外", "補充", "改成", "改用", "不要", "別忘", "記得", "一併", "同時", "也幫我", "加上",
     )
 
+    # ───────────── 做事中又送一句話：同一個對話裡分流（插話／快速回答／排隊） ─────────────
+
+    def _is_smart_mode(self, aid: str) -> bool:
+        """這個代理是不是「智慧模式」（自動挑模型）。使用者指定了模型就不偷偷換成別的快模型。"""
+        slot = self.agent_slots.get(aid)
+        mid = getattr(slot, "model_id", None) if slot is not None else None
+        if not mid:
+            try:
+                mid = self.combo_models.currentData()
+            except Exception:
+                mid = None
+        return str(mid or "") in ("", "auto", "auto_router", "default")
+
+    def _quick_model_for(self, aid: str) -> Optional[str]:
+        slot = self.agent_slots.get(aid)
+        return getattr(slot, "quick_model_id", None) if slot is not None else None
+
+    def _quick_allowed(self, aid: str) -> bool:
+        """能不能「簡單的先回答」：智慧模式，或使用者替這個代理另外選了先回答用的模型。"""
+        return self._is_smart_mode(aid) or bool(self._quick_model_for(aid))
+
+    def _answer_progress(self, aid: str, text: str) -> bool:
+        """做事中問「做好了嗎」：看著目前的步驟馬上回答，不用等代理做完這一步。"""
+        slot = self.agent_slots.get(aid)
+        try:
+            from ui.live_call_ui import work_status
+            status = work_status(self, aid) if slot is not None else ""
+        except ImportError:                                 # 沒附語音功能的版本：用下面的一般進度句回答
+            fut = self._turn_by_agent.get(aid)
+            status = "working" if slot is not None and fut is not None and not fut.done() else ""
+        if not status:
+            return False
+        work = self._work.get(aid) or {}
+        n = sum(1 for k, _ in work.get("items", []) if str(k).startswith("step:"))
+        plain = f"還在做，已經 {self._fmt_elapsed(time.time() - work.get('t0', time.time()))}，完成 {n} 個動作。" \
+                + ("" if n else "目前在等模型想下一步。")
+        self._add_live_bubble(slot, "user", text, badge="⚡ 先回答")
+        try:
+            from core import voice_input
+            from core.i18n import i18n
+            lang = voice_input._lang(i18n.get_language())[3]
+        except Exception:
+            lang = "繁體中文（台灣用語）"
+        model = self._voice_front_model(aid)
+
+        async def _go():
+            try:
+                from core import voice_front
+                reply = await voice_front.answer_progress(self.agent_brain, text, status, lang, model)
+            except ImportError:
+                reply = ""
+            self.sig_quick_reply.emit(aid, {"ok": True, "reply": reply or plain, "question": text})
+        self.async_worker.submit(_go())
+        return True
+
+    def _dispatch_busy_message(self, aid: str, text: str):
+        from core import busy_router
+        if busy_router.is_courtesy(text):
+            self.statusBar().showMessage("👌 收到，工作照常進行。", 3000)
+            return
+        if busy_router.is_progress(text) and self._answer_progress(aid, text):
+            return
+        kind = busy_router.heuristic(text)
+        if not self._quick_allowed(aid):
+            # 指定模型（又沒另外選先回答的模型）：全部交給使用者選的那個模型——改正補充照樣插話，簡單問題排在後面由它回答
+            self._route_busy_message(aid, text, kind or busy_router.STEER)
+            return
+        if kind:
+            self._route_busy_message(aid, text, kind)
+            return
+        self.statusBar().showMessage("💭 判斷這句話要怎麼處理…", 3000)
+        slot = self.agent_slots.get(aid)
+        task = str(getattr(slot, "task_summary", "") or "")
+
+        async def _cls():
+            k = await busy_router.classify(self.agent_brain, text, task)
+            self.sig_busy_route.emit(aid, text, k)
+        try:
+            self.async_worker.submit(_cls())
+        except Exception:
+            self._route_busy_message(aid, text, busy_router.LATER)
+
+    def _route_busy_message(self, aid: str, text: str, kind: str):
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        running = self._turn_by_agent.get(aid)
+        if running is None or running.done():          # 判斷的期間主任務剛好做完：當一般訊息送出
+            self._send_to_idle_agent(aid, text)
+            return
+        fixed_quick = kind == "quick" and not self._quick_allowed(aid)
+        if kind == "quick" and not fixed_quick:
+            self._start_quick_lane(aid, text)
+            return
+        steer = kind == "steer"
+        slot.enqueue_prompt(text, steer_now=steer)
+        if steer:
+            self._note_interjection(aid, text, absorbed=False)
+            self.statusBar().showMessage("💬 已插話：代理做完目前這一步就會看到，並照你說的調整。", 5000)
+        elif fixed_quick:
+            self.statusBar().showMessage("📥 你指定了模型：這題排在目前工作之後，由它回答（智慧模式才會另外用快模型先回答）。", 6000)
+        else:
+            self.statusBar().showMessage("📥 這是另一件要動手的工作，已排在目前工作之後（做完會自動接著做）。", 6000)
+        self._refresh_queue_card()
+        self._refresh_agent_tab_bar()
+
+    def _send_to_idle_agent(self, aid: str, text: str):
+        """這個代理已經閒下來：當一般訊息送出。使用者切到別的代理時先切回來（跟佇列自動接續一樣），
+        不然這句話只會躺在佇列裡，沒有人啟動它。"""
+        if not text or aid not in self.agent_slots:
+            return
+        if self.active_agent_id != aid:
+            self.switch_to_agent(aid)
+        self.send_current_prompt(text, from_voice=True)
+
+    def _insert_above_live(self, aid: str, browser, render):
+        """在正在更新的工作區塊（與串流中的文字）上方插入內容：先把它們拿掉、畫上新內容、再放回去。"""
+        doc = browser.document()
+        work = self._work.get(aid)
+        stream_text = None
+        if aid in self._stream_start:
+            c = QTextCursor(doc)
+            c.setPosition(min(self._stream_start[aid], doc.characterCount() - 1))
+            c.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            stream_text = c.selectedText().replace("\u2029", "\n")
+        cut = work["start"] if work else self._stream_start.get(aid)
+        if cut is not None:
+            c = QTextCursor(doc)
+            c.setPosition(min(cut, doc.characterCount() - 1))
+            c.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            c.removeSelectedText()
+            self._stream_start.pop(aid, None)
+        render()
+        if work:
+            self._append_left_block(browser)
+            work["start"] = doc.characterCount() - 1
+            self._work_redraw(aid, browser)
+        if stream_text is not None:
+            self._append_left_block(browser)
+            self._stream_start[aid] = doc.characterCount() - 1
+            c = QTextCursor(doc)
+            c.movePosition(QTextCursor.End)
+            c.insertText(stream_text)
+
+    def _add_live_bubble(self, slot, role: str, text: str, badge: Optional[str] = None):
+        rec = {"role": role, "text": text, "img_b64": None, "badge": badge}
+        slot.messages.append(rec)
+        idx = len(slot.messages) - 1
+        aid = slot.agent_id
+        if self._turn_by_agent.get(aid) is not None and not self._turn_by_agent[aid].done():
+            self._insert_above_live(aid, slot.chat_browser,
+                                    lambda: self._render_bubble_html_for_slot(slot, role, text, None, msg_idx=idx))
+        else:
+            self._render_bubble_html_for_slot(slot, role, text, None, msg_idx=idx)
+        try:
+            self.history_manager.save_session(slot.session_id, slot.messages, category=self.current_category)
+        except Exception:
+            pass
+
+    def _start_quick_lane(self, aid: str, text: str):
+        """簡單問題：快的模型馬上回答（只能查資料，不碰畫面），主任務照常進行。"""
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        context = [m for m in slot.messages if m.get("text")][-8:]
+        self._add_live_bubble(slot, "user", text, badge="⚡ 先回答")
+        self.statusBar().showMessage("⚡ 這題比較簡單，先幫你回答；原本的工作照常進行。", 5000)
+
+        async def _quick():
+            try:
+                res = await self.agent_brain.run_quick_turn(slot.session_id, text, context=context,
+                                                            model_full_id=self._quick_model_for(aid))
+            except Exception as e:  # noqa: BLE001
+                res = {"ok": False, "reply": f"快速回答失敗：{e}", "needs_full": True}
+            res["question"] = text
+            self.sig_quick_reply.emit(aid, res)
+        try:
+            qf = self.async_worker.submit(_quick())
+            if hasattr(qf, "add_done_callback"):
+                self._quick_futs.setdefault(aid, set()).add(qf)
+                qf.add_done_callback(lambda f, a=aid: self._quick_futs.get(a, set()).discard(f))
+        except Exception:
+            slot.enqueue_prompt(text)
+
+    def _voice_front_ready(self, aid: str) -> bool:
+        """通話中這句話能不能讓前台先答：沒有附件、沒有分享畫面、代理沒在忙（忙的時候走插話／快速通道）。"""
+        slot = self.agent_slots.get(aid)
+        fut = self._turn_by_agent.get(aid)
+        return (slot is not None and (fut is None or fut.done()) and not self.attached_files
+                and not self.attached_screenshot_b64 and not self._screen_share)
+
+    def _voice_front_model(self, aid: str) -> Optional[str]:
+        """前台用哪個模型：先回答用的模型 → 使用者固定的模型 → None（智慧模式自己挑）。"""
+        quick = self._quick_model_for(aid)
+        if quick:
+            return quick
+        if self._is_smart_mode(aid):
+            return None
+        slot = self.agent_slots.get(aid)
+        return getattr(slot, "model_id", None) or self.combo_models.currentData()
+
+    def _record_voice_exchange(self, aid: str, question: str, answer: str) -> None:
+        """前台答完的一問一答寫進同一個對話，代理之後也看得到前後文。"""
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        self._add_live_bubble(slot, "user", question)
+        if answer:
+            self._add_live_bubble(slot, "agent", answer)
+        self.agent_brain.note_exchange(slot.session_id, question, answer)
+
+    def _on_quick_reply(self, aid: str, res):
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        reply = str((res or {}).get("reply") or "").strip()
+        if (res or {}).get("needs_full") or not reply:
+            q = str((res or {}).get("question") or "")
+            running = self._turn_by_agent.get(aid)
+            if running is not None and not running.done():
+                slot.enqueue_prompt(q)
+                self._refresh_queue_card()
+                note = "（這件事要操作電腦或修改東西，已排在目前工作之後，做完會自動接著做。）"
+            else:
+                note = ""
+                QTimer.singleShot(0, lambda: self._send_to_idle_agent(aid, q))
+            reply = (reply + "\n" + note).strip() if note else reply
+            if not reply:
+                return
+        self._add_live_bubble(slot, "agent", "⚡ " + reply)
+        if getattr(self, "voice", None) is not None:
+            try:
+                self.voice._on_agent_reply({"agent_id": aid, "reply": reply})
+            except Exception:
+                pass
+
     @classmethod
     def _should_absorb_mid_turn(cls, queued_text: str, current_prompt: str = "") -> bool:
         """判斷排隊訊息是否屬於對當前正在執行任務的中途補充指示（若是則於階段間合併，若為獨立下一任務則留待完成後自動接續）。"""
@@ -6588,6 +7675,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if qcard is None:
             return
         slot = self.agent_slots.get(self.active_agent_id)
+        fit = getattr(self, "_fit_input_area_later", None)
+        if fit is not None:
+            fit()
         if slot is None or not getattr(slot, "prompt_queue", None):
             qcard.set_items([])
             return
@@ -6647,13 +7737,38 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._refresh_queue_card()
         self._refresh_agent_tab_bar()
 
+    @staticmethod
+    def _is_stop_interjection(text: str) -> bool:
+        try:
+            from core.voice_input import classify
+            return classify(text, True)[0] == "stop"
+        except Exception:
+            return (text or "").strip().lower() in ("停", "停止", "stop")
+
+    def _note_interjection(self, agent_id: str, text: str, absorbed: bool) -> None:
+        """在處理過程區塊裡顯示插話：送出時「已送出，等這一步做完」，代理看到後改成「代理已收到」。"""
+        key = "interject:" + str(abs(hash(text)))
+        short = html.escape(text if len(text) <= 60 else text[:60] + "…")
+        if absorbed:
+            item = f"<span style='color:#22c55e;'>💬 你插話：「{short}」— 代理已收到，正照這個調整</span>"
+        else:
+            item = f"<span style='color:#eab308;'>💬 你插話：「{short}」— 已送出，代理做完目前這一步就會看到</span>"
+        try:
+            slot = self.agent_slots.get(agent_id)
+            if agent_id in self._work and slot is not None:
+                self._work_add(agent_id, key, item)
+                self._work_redraw(agent_id, slot.chat_browser)
+        except Exception:
+            pass
+
     def _on_queue_absorbed(self, agent_id: str, absorbed_items: list):
         """當背景執行回合在階段間吸收了排隊訊息時，於主執行緒即時更新 Queued Messages 卡片並在對話串顯示併入紀錄。"""
         slot = self.agent_slots.get(agent_id)
         if slot is not None:
             for q_txt in absorbed_items or []:
-                msg_rec = {"role": "user", "text": str(q_txt), "img_b64": None, "badge": "📥 佇列階段併入"}
+                msg_rec = {"role": "user", "text": str(q_txt), "img_b64": None, "badge": "💬 途中插話"}
                 slot.messages.append(msg_rec)
+                self._note_interjection(agent_id, str(q_txt), absorbed=True)
             self.history_manager.save_session(slot.session_id, slot.messages, category=self.current_category)
         if agent_id == self.active_agent_id:
             self._refresh_queue_card()
@@ -6663,8 +7778,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.input_text.setText(text)
         self.send_current_prompt(text)
 
-    def send_current_prompt(self, prompt_text: Optional[str] = None, allow_commands: bool = True):
+    def send_current_prompt(self, prompt_text: Optional[str] = None, allow_commands: bool = True,
+                            from_voice: bool = False):
         text = (prompt_text if (prompt_text is not None and isinstance(prompt_text, str)) else self.input_text.toPlainText()).strip()
+        if not from_voice and text and getattr(self, "voice", None) is not None:
+            try:
+                self.voice.on_user_typed()       # 打字送出＝換你說話：正在念的回答先停（通話中照樣念這次的回答）
+            except Exception:
+                pass
         # Linux 風格代理指令（ps / new / kill 2 / !ls …）：整行完全符合才攔截，其他照常送給 AI
         if allow_commands and not self.attached_files and not self.attached_screenshot_b64:
             parsed = parse_agent_command(text)
@@ -6677,31 +7798,27 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if running is not None and not running.done():
             if not text:
                 self._cancel_active_turn()
+            elif self._is_stop_interjection(text):
+                if self.input_text.toPlainText().strip() == text:
+                    self.input_text.clear()
+                self._cancel_active_turn()          # 做事中打「停」＝跟按 ■ 一樣
             else:
-                # 佇列模式 (Queued Messages)：立即顯示於輸入框上方卡片，可展開/收合、點 → 優先插隊、✏️ 編輯、🗑️ 刪除
-                slot_q = self.agent_slots.get(self.active_agent_id)
-                if slot_q is not None:
-                    if hasattr(slot_q, "enqueue_prompt"):
-                        slot_q.enqueue_prompt(text)
-                    else:
-                        slot_q.prompt_queue.append(text)
-                    if self.input_text.toPlainText().strip() == text:
-                        self.input_text.clear()
-                    q_len = len(slot_q.prompt_queue)
-                    self._refresh_queue_card()
-                    self._refresh_agent_tab_bar()
-                    self.statusBar().showMessage(
-                        f"📥 已加入上方待辦佇列（目前排隊 {q_len} 則）：完成後自動送出；點佇列右側 → 可優先併入本輪。",
-                        5000,
-                    )
-                else:
-                    self.statusBar().showMessage("⏳ 這個代理還在執行上一輪；要中途停止，請按輸入框右下角 ■。", 4000)
+                # 做事中又送一句話：插話（照這個調整）／快速回答（簡單問題馬上回）／排在後面（另一件要動手的事）
+                if self.input_text.toPlainText().strip() == text:
+                    self.input_text.clear()
+                self._dispatch_busy_message(self.active_agent_id, text)
             return
         if not text and not self.attached_screenshot_b64 and not self.attached_files:
             return
 
         model_id = self._team_model_for_active() or self.combo_models.currentData()  # 每個代理可用不同模型
         img_b64 = self.attached_screenshot_b64
+        share_note = ""
+        if not img_b64 and self._screen_share:
+            img_b64, share_note = self._grab_screen_share_frame()
+        if self._work_folder:
+            share_note += (f"\n（使用者指定的工作資料夾：{self._work_folder}。這次要找的檔案先在這裡找，"
+                           f"產出的檔案也存在這裡，除非使用者另外說了別的位置。）")
 
         # 斜線指令解析與意圖注入
         is_cmd, cmd_key, transformed_text, badge_label = SlashCommandManager.parse_and_transform(text)
@@ -6726,7 +7843,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 file_attachments_text.append(f"\n\n【附加檔案: {fp.name} (讀取失敗: {e})】")
 
         raw_user_input = text + "".join(file_attachments_text)
-        llm_turn_prompt = (transformed_text if is_cmd else text) + "".join(file_attachments_text)
+        llm_turn_prompt = (transformed_text if is_cmd else text) + "".join(file_attachments_text) + share_note
 
         self.input_text.clear()
         self.clear_all_attachments()
@@ -6741,9 +7858,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 標記該代理狀態為運行中
         active_slot.status = "RUNNING"
         active_slot.task_summary = text[:22]
+        self._auto_name_agent_from_task(active_slot, text)
         if active_slot.lbl_status_tag:
             active_slot.lbl_status_tag.setText("⏳ 執行中")
-            active_slot.lbl_status_tag.setStyleSheet("background: rgba(245,158,11,0.2); color: #fbbf24; border-radius: 4px; padding: 2px 6px; font-size: 10.5px;")
+            active_slot.lbl_status_tag.setStyleSheet("background: rgba(245,158,11,0.2); color: #fbbf24; border-radius: 4px; padding: 2px 6px;")
         self._refresh_agent_tab_bar()
 
         # 寫入歷史紀錄
@@ -6758,22 +7876,31 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         )
         self.reload_history_lists()
 
-        display_html_text = f"<span style='background:#3b82f6;color:#ffffff;padding:2px 7px;border-radius:8px;font-size:11px;font-weight:bold;margin-right:6px;'>{badge_label}</span> {html.escape(raw_user_input)}" if is_cmd else raw_user_input
-        self._render_bubble_html_for_slot(active_slot, "user", display_html_text, img_b64, msg_idx=user_msg_idx)
+        self._render_bubble_html_for_slot(active_slot, "user", raw_user_input, img_b64, msg_idx=user_msg_idx)
         self._work_begin(target_aid, active_slot.chat_browser)
         if hasattr(self, "chat_input_card") and self.chat_input_card:
             self.chat_input_card.set_running(True)
 
+        stop_evt = threading.Event()
+        self._turn_stop[target_aid] = stop_evt
+        self._just_stopped.discard(target_aid)
+
         async def _do_turn():
+            from core import turn_cancel
+            turn_cancel.CURRENT.set(stop_evt)
+
             async def _step_cb(step_info):
+                if stop_evt.is_set():
+                    return
                 step_info["agent_id"] = target_aid
                 self.sig_agent_step.emit(step_info)
 
             def _token_cb(chunk: str):
-                self.sig_agent_token.emit(target_aid, chunk)
+                if not stop_evt.is_set():
+                    self.sig_agent_token.emit(target_aid, chunk)
 
             def _drain_q() -> List[str]:
-                if not active_slot.prompt_queue:
+                if stop_evt.is_set() or not active_slot.prompt_queue:
                     return []
                 if hasattr(active_slot, "_sync_queue_meta"):
                     active_slot._sync_queue_meta()
@@ -6809,13 +7936,17 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     drain_queued_input=_drain_q,
                 )
             except asyncio.CancelledError:
-                # 被「■ 停止這一輪」或緊急停止中斷：仍要通知 UI 收尾，否則送出鈕會一直停在 ■
+                if stop_evt.is_set():
+                    raise                               # 使用者按了 ■：畫面已經收尾過了
+                # 被緊急停止中斷：仍要通知 UI 收尾，否則送出鈕會一直停在 ■
                 stopped_by_user = self._turn_by_agent.get(target_aid) is None
                 msg = ("⏹ 已停止這一輪。" if stopped_by_user
                        else "🛑 已緊急停止：這一輪的思考與工具執行已被中斷。")
                 self.sig_agent_reply.emit({"ok": False, "agent_id": target_aid, "tool_steps": [], "reply": msg,
                                            "cancelled": True})
                 raise
+            if stop_evt.is_set():
+                return                                  # 停止之後才回來的答案不要了
             res["agent_id"] = target_aid
             self.sig_agent_reply.emit(res)
 
@@ -6826,6 +7957,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_agent_token(self, aid: str, chunk: str):
         """串流文字逐字附加在對話最下方；回合結束時由 _on_agent_reply 換成正式泡泡。"""
+        if (aid or self.active_agent_id) in self._just_stopped:
+            return
         slot = self.agent_slots.get(aid or self.active_agent_id)
         browser = slot.chat_browser if slot else self.chat_browser
         doc = browser.document()
@@ -6882,7 +8015,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._work_anim_tick = (getattr(self, "_work_anim_tick", 0) + 1) % 12
         self._tick_work_seconds()
         try:
-            from PyQt5.QtGui import QTextDocument
+            from PySide6.QtGui import QTextDocument
             from ui.model_icons import get_brand_animation_frames, resolve_model_brand
             for aid, work in list(self._work.items()):
                 slot = self.agent_slots.get(aid) if hasattr(self, "agent_slots") else None
@@ -6931,7 +8064,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         head = (f"{lead_icon} 處理中…（已執行 {n_steps} 步）" if n_steps else f"{lead_icon} 思考中…")
         head += f" <span style='color:#94a3b8;'>{html.escape(self._work_timer_text(work))}</span>"
         return (
-            f"<div align='left' style='font-size:12.5px;color:#9ca3af;text-align:left;'>{head}</div>"
+            f"<div align='left' style='color:#9ca3af;text-align:left;'>{head}</div>"
             + self._work_items_html([h for _, h in work["items"]])
         )
 
@@ -7015,6 +8148,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_agent_step(self, step: Dict[str, Any]):
         aid = step.get("agent_id") or self.active_agent_id
+        if aid in self._just_stopped:
+            return
         slot = self.agent_slots.get(aid)
         browser = slot.chat_browser if slot else self.chat_browser
         self._work_take_stream_note(aid, browser)
@@ -7127,10 +8262,22 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._clear_stream_segment(aid, browser)
 
         if slot:
-            slot.status = "IDLE"
-            if slot.lbl_status_tag:
-                slot.lbl_status_tag.setText("🟢 待命")
-                slot.lbl_status_tag.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border-radius: 4px; padding: 2px 6px; font-size: 10.5px;")
+            err_text = "" if res.get("reply") else str(res.get("error") or "")
+            if err_text:   # 出錯或額度用完：卡片標紅，排到最前面
+                low = err_text.lower()
+                quota = any(k in low for k in ("402", "429", "quota", "insufficient", "rate limit", "credit", "billing")) \
+                    or any(k in err_text for k in ("額度", "餘額", "配額", "用完"))
+                slot.status = "ERROR"
+                slot.error_kind = "quota" if quota else "error"
+                if slot.lbl_status_tag:
+                    slot.lbl_status_tag.setText("額度用完" if quota else "出錯")
+                    slot.lbl_status_tag.setStyleSheet("background: rgba(255,107,107,0.15); color: #ff8a8a; border-radius: 4px; padding: 2px 6px;")
+            else:
+                slot.status = "IDLE"
+                slot.error_kind = ""
+                if slot.lbl_status_tag:
+                    slot.lbl_status_tag.setText("🟢 待命")
+                    slot.lbl_status_tag.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border-radius: 4px; padding: 2px 6px;")
 
         # 路由／備援資訊收進處理區塊，不再單獨佔一行
         routing = res.get("routing_info") or {}
@@ -7172,7 +8319,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if aid:
             self._team_after_reply(aid)
         # 佇列自動接續：若此代理還有尚未在階段間吸收的排隊輸入，自動送出下一則並同步刷新上方 Queued Messages 面板
-        if slot and slot.prompt_queue and not self.security_guard.emergency_stop_triggered:
+        if slot and slot.prompt_queue and res.get("cancelled"):
+            # 使用者按了停止：不要馬上又自動開始下一則（看起來會像停不了）；留在佇列，要做再按 →
+            self.statusBar().showMessage(f"⏹ 已停止。排隊中的 {len(slot.prompt_queue)} 則先保留，按佇列右邊的 → 才會送出。", 8000)
+        elif slot and slot.prompt_queue and not self.security_guard.emergency_stop_triggered:
             next_prompt = slot.pop_queued_prompt(0) if hasattr(slot, "pop_queued_prompt") else slot.prompt_queue.pop(0)
             self._refresh_queue_card()
             self._refresh_agent_tab_bar()
@@ -7282,7 +8432,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                         )
                         body_rows.append(f"<tr>{td_html}</tr>")
                     return (
-                        f"<table cellspacing='0' cellpadding='0' style='border-collapse:collapse; margin:0 0 {margin_bottom}px 0; font-size:12.5px;'>"
+                        f"<table cellspacing='0' cellpadding='0' style='border-collapse:collapse; margin:0 0 {margin_bottom}px 0;'>"
                         f"<thead><tr>{th_html}</tr></thead><tbody>{''.join(body_rows)}</tbody></table>"
                     )
                 return (
@@ -7304,8 +8454,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return self._file_icon_cache[ext]
         uri = ""
         try:
-            from PyQt5.QtCore import QBuffer, QByteArray, QFileInfo, QIODevice
-            from PyQt5.QtWidgets import QFileIconProvider
+            from PySide6.QtCore import QBuffer, QByteArray, QFileInfo, QIODevice
+            from PySide6.QtWidgets import QFileIconProvider
             pix = QFileIconProvider().icon(QFileInfo(path)).pixmap(28, 28)
             data = QByteArray()
             buf = QBuffer(data)
@@ -7332,7 +8482,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 f"<td bgcolor='#161b22' style='border:1px solid #30363d; padding:6px 10px;'>"
                 f"<a href='{href}' style='color:{color}; text-decoration:none;' title='{html.escape(path)}'>"
                 f"{icon_html}<b>{html.escape(name)}</b>"
-                f"<br><span style='color:#8b949e; font-size:10.5px;'>{'點一下開啟' if exists else '檔案已不在原位置'}</span></a></td>"
+                f"<br><span style='color:#8b949e;'>{'點一下開啟' if exists else '檔案已不在原位置'}</span></a></td>"
             )
         rows = "".join(f"<tr>{c}</tr>" for c in chips)
         return f"<table cellspacing='4' cellpadding='0' style='margin-top:8px;'>{rows}</table>"
@@ -7370,7 +8520,19 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             f"</a></p>"
         )
 
-    def _render_bubble_html_for_slot(
+    def _render_bubble_html_for_slot(self, slot, *args, **kwargs):
+        impl = getattr(self, "_render_bubble_html_for_slot_impl", None)
+        out = (impl(slot, *args, **kwargs) if impl is not None
+               else MainWindow._render_bubble_html_for_slot_impl(self, slot, *args, **kwargs))
+        try:
+            b = getattr(slot, "chat_browser", None)
+            if b is not None and b.isVisible():
+                slot._seen_msg_count = len(slot.messages)     # 正在看著：之後切換檢視不用拉到底
+        except Exception:
+            pass
+        return out
+
+    def _render_bubble_html_for_slot_impl(
         self,
         slot: Optional[AgentSlot],
         role: str,
@@ -7387,7 +8549,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         formatted = self._compact_text_html(text)
         formatted = re.sub(
             r"```(.*?)(<br>)?([\s\S]*?)```",
-            r"<pre style='background:#0b0d12;padding:10px;border-radius:8px;font-family:Consolas,monospace;font-size:12.5px;color:#e2e8f0;margin:6px 0;'><code>\3</code></pre>",
+            r"<pre style='background:#0b0d12;padding:10px;border-radius:8px;font-family:Consolas,monospace;color:#e2e8f0;margin:6px 0;'><code>\3</code></pre>",
             formatted,
         )
         if "[launch_btn:" in formatted:
@@ -7402,6 +8564,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     f"font-weight:bold;'>🚀 {html.escape(label)}</a>&nbsp;&nbsp;"
                 )
             formatted = re.sub(r"\[launch_btn:([^|\]]+)\|([^\]]+)\]", _btn_repl, formatted)
+
+        # 使用者訊息上的小標籤（⚡ 先回答、💬 途中插話、/指令）：在文字跳脫之後才加，重新載入對話時也看得到
+        badge = msgs[idx].get("badge") if is_user and 0 <= idx < len(msgs) and isinstance(msgs[idx], dict) else None
+        if badge:
+            chip = ("<span style='background:#0369a1;color:#ffffff;font-size:11px;font-weight:bold;'>"
+                    f"&nbsp;{html.escape(str(badge))}&nbsp;</span>&nbsp; ")
+            formatted = re.sub(r"^(<p[^>]*>)?", lambda m: m.group(0) + chip, formatted, count=1)
 
         img_block = self._format_chat_image_block(img_b64, aid, idx, max_w=420 if is_user else 520)
         files_block = ""
@@ -7437,12 +8606,12 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 think_part = f" · {think_txt}" if think_txt else ""
                 work_html = (
                     f"<div style='margin:6px 0 4px 0;'><a href='action:work:{aid}:{idx}' "
-                    f"style='text-decoration:none; color:#8b949e; font-size:12.5px;'>"
+                    f"style='text-decoration:none; color:#8b949e;'>"
                     f"已處理 {self._fmt_elapsed(work.get('seconds', 0))}{think_part}（{len(work['items'])} 項） {arrow}</a></div>"
                 )
             elif think_txt:
                 work_html = (
-                    f"<div style='margin:6px 0 4px 0; color:#8b949e; font-size:12.5px;'>已{think_txt}</div>"
+                    f"<div style='margin:6px 0 4px 0; color:#8b949e;'>已{think_txt}</div>"
                 )
             if work and work.get("items") and work.get("expanded"):
                     work_html += (
@@ -7461,7 +8630,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 n_urls = len(ws_obj.get("urls") or [])
                 sources_html = (
                     f"<div style='margin:8px 0 4px 0;'><a href='action:sources:{aid}:{idx}' "
-                    f"style='text-decoration:none; color:#38bdf8; font-size:12.5px;'>"
+                    f"style='text-decoration:none; color:#38bdf8;'>"
                     f"🌐 查詢資料與查證來源連結（{n_urls} 筆） {s_arrow}</a></div>"
                 )
                 if src_exp:
@@ -7475,11 +8644,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                         u_esc = html.escape(u_raw, quote=True)
                         s_lines.append(
                             f"• <a href='{u_esc}' style='color:#60a5fa; text-decoration:underline;'>{u_title}</a>"
-                            f"<br>&nbsp;&nbsp;<span style='color:#94a3b8; font-size:11.5px;'>{html.escape(u_raw)}</span>"
+                            f"<br>&nbsp;&nbsp;<span style='color:#94a3b8;'>{html.escape(u_raw)}</span>"
                         )
                     sources_html += (
                         "<table width='100%' cellspacing='0' cellpadding='8' bgcolor='#0f172a' "
-                        "style='border:1px solid #1e3a5f; margin-bottom:6px;'><tr><td style='font-size:12.5px; color:#cbd5e1;'>"
+                        "style='border:1px solid #1e3a5f; margin-bottom:6px;'><tr><td style=' color:#cbd5e1;'>"
                         + "<br>".join(s_lines)
                         + "</td></tr></table>"
                     )
@@ -7556,14 +8725,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             if len(preview) > 42:
                 preview = preview[:42] + "…"
             dot = QPushButton()
-            dot.setFixedSize(10, 10)
+            dot.setFixedSize(14, 14)
             dot.setCursor(Qt.PointingHandCursor)
-            dot.setToolTip(f"#{n + 1}: {preview}" if preview else f"第 {n + 1} 則輸入")
+            dot.setToolTip(f"跳到你的第 {n + 1} 則訊息：{preview}" if preview else f"跳到你的第 {n + 1} 則訊息")
+            dot.setAccessibleName(f"跳到第 {n + 1} 則訊息")
             is_cur = n == active_dot
-            color = "#38bdf8" if is_cur else "#475569"
+            color = "#38bdf8" if is_cur else "#64748b"
             dot.setStyleSheet(
-                f"QPushButton {{ background: {color}; border: none; border-radius: 5px; padding: 0; }}"
-                "QPushButton:hover { background: #60a5fa; }"
+                f"QPushButton {{ background: {color}; border: 2px solid #0b0d14; border-radius: 7px; padding: 0; }}"
+                "QPushButton:hover { background: #60a5fa; border-color: #93c5fd; }"
             )
             dot.clicked.connect(lambda _, mi=msg_idx, dn=n: self._jump_to_user_turn(mi, dn))
             self.nav_rail_layout.addWidget(dot, 0, Qt.AlignHCenter)
@@ -7633,7 +8803,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         try:
             cb = QApplication.clipboard()
             if cb is not None:
-                from PyQt5.QtGui import QClipboard
+                from PySide6.QtGui import QClipboard
                 cb.clear(mode=QClipboard.Clipboard)
                 cb.setText(val, mode=QClipboard.Clipboard)
                 QApplication.processEvents()
@@ -7697,7 +8867,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_row.addWidget(btn_ok)
         lay.addLayout(btn_row)
 
-        if dlg.exec_() != QDialog.Accepted:
+        if dlg.exec() != QDialog.Accepted:
             return None
 
         record = {
@@ -7811,7 +8981,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                             lbl_img.setPixmap(disp_pix)
                             sc.setWidget(lbl_img)
                             vlay.addWidget(sc)
-                            dlg.exec_()
+                            dlg.exec()
             return
 
         if url_str.startswith("action:launch_app:"):
@@ -7972,7 +9142,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         act_legal = menu.addAction("🚩  回報法律問題")
         act_thinking = menu.addAction("🧬  顯示思考步驟")
 
-        chosen = menu.exec_(QCursor.pos())
+        chosen = menu.exec(QCursor.pos())
         if chosen == act_branch:
             self._branch_session(slot, msg_idx)
         elif chosen == act_speech:
@@ -8134,9 +9304,22 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_close = QPushButton("關閉")
         btn_close.clicked.connect(dlg.accept)
         layout.addWidget(btn_close)
-        dlg.exec_()
+        dlg.exec()
 
     # ================= 監督與資安審批 =================
+
+    def _supervisor_max_failures(self) -> int:
+        try:
+            return max(1, min(20, int((self.settings_manager.get_raw().get("supervisor") or {}).get("max_failures", 3))))
+        except Exception:
+            return 3
+
+    def _refresh_supervisor_labels(self):
+        n = self._supervisor_max_failures()
+        if hasattr(self, "lbl_sup_header"):
+            self.lbl_sup_header.setText(f"<b>🤖 自動監督</b>（連續卡關 {n} 次就停下來問你）")
+        if hasattr(self, "btn_resume_sup"):
+            self.btn_resume_sup.setText(f"🔄 重新計數，再試 {n} 次")
 
     def start_supervisor(self):
         hwnd = self.selected_hwnd
@@ -8149,7 +9332,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             window_title=title,
             goal=goal,
             verify_command=verify,
-            max_failures=3,
+            max_failures=self._supervisor_max_failures(),
         )
         self.btn_start_sup.hide()
         self.btn_stop_sup.show()
@@ -8186,7 +9369,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_security_ticket(self, ticket: Dict[str, Any]):
         dlg = SecurityPinDialog(ticket, self)
-        res = dlg.exec_()
+        res = dlg.exec()
         approved = res == QDialog.Accepted
         pin_code = dlg.pin_result
 
@@ -8208,9 +9391,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             if getattr(self, "act_dnd_menu", None):
                 self.act_dnd_menu.setText(t("btn_dnd_on") if is_dnd else t("btn_dnd_off"))
         if state.get("mode") != "NORMAL":
-            self.lbl_context.setStyleSheet("background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); border-radius: 12px; padding: 4px 10px; font-weight: 600;")
+            self.lbl_context.setStyleSheet("background: rgba(245,158,11,0.15); color: #fbbf24; border: 1px solid rgba(245,158,11,0.3); border-radius: 12px; padding: 4px 10px; font-weight: 700;")
         else:
-            self.lbl_context.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 12px; padding: 4px 10px; font-weight: 600;")
+            self.lbl_context.setStyleSheet("background: rgba(34,197,94,0.15); color: #4ade80; border: 1px solid rgba(34,197,94,0.3); border-radius: 12px; padding: 4px 10px; font-weight: 700;")
 
     def toggle_dnd(self):
         try:  # 以設定檔為準（情境切換工具也會改它），避免畫面與實際狀態相反
@@ -8258,12 +9441,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         """下方輸入列停止鈕：只中斷目前選定對話分頁的單一流程，絕不影響其他背景代理分頁，也不鎖定全域 Kill Switch。"""
         aid = self.active_agent_id
         fut = self._turn_by_agent.pop(aid, None)
+        stop = self._turn_stop.pop(aid, None)
+        if stop is not None:
+            stop.set()                                  # 正在執行緒裡打字、拖曳、等畫面的工具馬上停手
+            if self._turn_by_agent:
+                try:
+                    self.desktop_controller.kill_running_commands(turn=stop)
+                except Exception:
+                    pass
+        for q in self._quick_futs.pop(aid, set()):
+            q.cancel()
+        if getattr(self, "voice", None) is not None:
+            try:
+                self.voice.stop_speaking()
+            except Exception:
+                pass
         if fut is not None:
             fut.cancel()
             try:
                 self._running_turns.discard(fut)
             except Exception:
                 pass
+            # 畫面馬上收尾，不等背景：工具或模型卡住時，等它自己收尾會讓人覺得「停不了」
+            self._just_stopped.add(aid)
+            self._on_agent_reply({"ok": False, "agent_id": aid, "tool_steps": [], "reply": "⏹ 已停止這一輪。",
+                                  "cancelled": True})
+        elif getattr(self, "chat_input_card", None) is not None:
+            self.chat_input_card.set_running(False)     # 沒有東西在跑卻還顯示 ■：收回來
         # 只有在沒有其他代理分頁正在執行時，才連帶清理共用的背景命令程序，避免誤殺其他分頁任務
         if not self._turn_by_agent:
             try:
@@ -8415,6 +9619,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             except Exception:
                 pass
 
+    def _on_setting_needed(self, notice: Dict[str, Any]) -> None:
+        from ui.setting_notice import SettingNotice
+        SettingNotice(self, notice, self._go_to_setting)
+        tray = getattr(self, "tray", None)
+        if tray is not None and (self.isMinimized() or not self.isVisible() or not self.isActiveWindow()):
+            tray.showMessage("需要你打開設定", f"{notice['item']['name']}\n{notice['reason']}", tray.icon(), 8000)
+
+    def _go_to_setting(self, item: Dict[str, Any]) -> None:
+        # 設定視窗是等待式的：先排好「打開後帶到那個設定」，再打開
+        def show():
+            dlg = getattr(self, "_settings_dlg", None)
+            if dlg is not None:
+                dlg.reveal(item)
+        QTimer.singleShot(300, show)
+        self.open_settings_dialog(initial_tab=item["tab"])
+
+    def _on_ai_bridge_event(self, text: str) -> None:
+        """遠端 AI 用這台電腦做事時，一定讓坐在電腦前的人看得到。"""
+        tray = getattr(self, "tray", None)
+        if tray is not None:
+            tray.showMessage("AI 連線", text, tray.icon(), 5000)
+
     def _sync_remote_channels(self) -> None:
         """Telegram／LINE／Webhook 依目前設定開關（設定存檔後幾秒內生效，不必重開 Syntra）。"""
         if getattr(self, "telegram_bridge", None) is not None:
@@ -8422,6 +9648,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self.telegram_bridge.start()   # 沒啟用時輪詢迴圈自己待命
             except Exception:
                 pass
+        if getattr(self, "ai_bridge", None) is not None:
+            try:
+                self.ai_bridge.sync(asyncio.get_running_loop())
+            except Exception as e:
+                print(f"[ai_bridge] 啟動失敗：{e}", flush=True)
         if getattr(self, "line_bridge", None) is not None:
             try:
                 self.line_bridge.sync(asyncio.get_running_loop())
@@ -8510,6 +9741,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_cdr_exec.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_cdr_exec.clicked.connect(self._run_cdr_disarm)
         cdr_lay.addWidget(btn_cdr_exec)
+
+        self.btn_safe_preview = QPushButton("🖼️ 安全預覽（在沙箱轉成圖片看，不開原檔）")
+        self.btn_safe_preview.setToolTip("在隔離沙箱裡把文件逐頁畫成圖片，產出只有圖片的安全版 PDF；原檔的巨集、腳本、連結都不會執行")
+        self.btn_safe_preview.clicked.connect(self._run_safe_preview)
+        cdr_lay.addWidget(self.btn_safe_preview)
 
         self.txt_cdr_output = QTextEdit()
         self.txt_cdr_output.setReadOnly(True)
@@ -8679,9 +9915,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_hyper = QGroupBox("⚡ 7. 超越傳統防毒之「微秒級主動防禦哨兵」 (Hyper-Sentinel)")
         hyp_lay = QVBoxLayout(grp_hyper)
         hyp_lay.addWidget(QLabel(
-            "<span style='color:#38bdf8;font-size:11px;font-weight:600;'>"
+            "<span style='color:#38bdf8;font-size:11px;font-weight:700;'>"
             "● 金絲雀誘餌陷阱 (Honeytokens) ● 勒索病毒微秒級大量加密熔斷 ● LOLBins 記憶體無檔案擊殺"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "不依賴過期特徵庫！只要未受信任進程碰觸誘餌或在 2 秒內連續高熵加密檔案，3 毫秒內直接 TerminateProcess 處決！"
             "</span>"
         ))
@@ -8707,9 +9943,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_tamper = QGroupBox("🛡️ 8. 全機檔案防篡改與核心防寫保護 (Anti-Tamper & Self-Healing)")
         tamp_lay = QVBoxLayout(grp_tamper)
         tamp_lay.addWidget(QLabel(
-            "<span style='color:#38bdf8;font-size:11px;font-weight:600;'>"
+            "<span style='color:#38bdf8;font-size:11px;font-weight:700;'>"
             "● NT 核心排他防寫防刪鎖 (FILE_SHARE_READ) ● NTFS DACL 拒絕刪改 ● Shadow Vault 原位秒級自癒"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "在 Windows 核心層阻斷所有進程的 Write/Delete 句柄開啟請求，並連動 Windows CFA 核心受控資料夾防勒索驅動。"
             "</span>"
         ))
@@ -8770,9 +10006,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_ultimate = QGroupBox("🛡️ 9. 防奪取控制權 · 防刪自我防衛 · 千毒風暴減壓閥")
         ult_lay = QVBoxLayout(grp_ultimate)
         ult_lay.addWidget(QLabel(
-            "<span style='color:#38bdf8;font-size:11px;font-weight:600;'>"
+            "<span style='color:#38bdf8;font-size:11px;font-weight:700;'>"
             "● 防毒檔案核心防刪鎖 ● 雙子不滅看門狗 ● 千毒並發秒級凍結 ● 影子管理員與 RAT 阻斷"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "防毒自身代碼上 NT 核心防刪鎖，del/taskkill 物理無效；千毒湧浪時由 NtSuspendProcess 批量凍結平行秒殺。"
             "</span>"
         ))
@@ -8807,9 +10043,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_mem = QGroupBox("🛡️ 10. 記憶體動態脫殼與無檔案反射注入防禦 (超越傳統防毒)")
         mem_lay = QVBoxLayout(grp_mem)
         mem_lay.addWidget(QLabel(
-            "<span style='color:#38bdf8;font-size:11px;font-weight:600;'>"
+            "<span style='color:#38bdf8;font-size:11px;font-weight:700;'>"
             "● VirtualQueryEx 記憶體分頁審查 ● 私有 RWX 異常堆疊偵測 ● 未掛接 PE (MZ) 反射式注入處決"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "360/小紅傘因依賴硬碟特徵碼，對加殼木馬與記憶體注入束手無策；本模組直接在記憶體解密展開時精準秒殺！"
             "</span>"
         ))
@@ -8835,9 +10071,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_immune = QGroupBox("🧬 11. AI 預測推演熱修補與深度溯源物理粉碎 (免疫進化系統)")
         immune_lay = QVBoxLayout(grp_immune)
         immune_lay.addWidget(QLabel(
-            "<span style='color:#a855f7;font-size:11px;font-weight:600;'>"
+            "<span style='color:#a855f7;font-size:11px;font-weight:700;'>"
             "● MITRE ATT&CK 攻擊鏈狀態機預測 ● 下游脆弱路徑提前封堵 (Preemption) ● 動態微補丁即時生成 ● DoD 5220.22-M 物理粉碎"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "病毒攻擊某處，AI 即刻動態寫入修補規則；計算病毒下一步並提前封死通道；溯源進程家族與釋放體多輪清零物理粉碎！"
             "</span>"
         ))
@@ -8863,9 +10099,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_citadel = QGroupBox("🏰 12. 末日資料要塞 · 自身主動修補補齊 · 主動反殺 (OS 崩潰死守)")
         citadel_lay = QVBoxLayout(grp_citadel)
         citadel_lay.addWidget(QLabel(
-            "<span style='color:#ec4899;font-size:11px;font-weight:600;'>"
+            "<span style='color:#ec4899;font-size:11px;font-weight:700;'>"
             "● OS 瀕危崩潰緊急自鎖 ● RAM 金鑰微秒零化 (Zeroize) ● 黃金根源代碼自癒再生 ● 特權剝奪與 ExitProcess 反殺"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "即便作業系統被攻破崩潰，末日要塞依然死守資料；防毒代碼受損主動原位補齊；向攻擊者發動反殺拔除開機自啟與遠程注入自我了結！"
             "</span>"
         ))
@@ -8897,9 +10133,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_cpr = QGroupBox("🚑 13. 作業系統急救心肺復甦 · 系統救活與關鍵配置校準 (OS CPR)")
         cpr_lay = QVBoxLayout(grp_cpr)
         cpr_lay.addWidget(QLabel(
-            "<span style='color:#ef4444;font-size:11px;font-weight:600;'>"
+            "<span style='color:#ef4444;font-size:11px;font-weight:700;'>"
             "● 系統資源除顫 (釋放卡死進程) ● 解鎖工作管理員/登錄編輯器 ● 修復 Winlogon 核心啟動鏈 ● 清洗 IFEO 映像劫持 ● 救活核心服務"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "當作業系統被病毒改壞、鎖死管理權限、斷網或即將當機時，一鍵施加心肺復甦救活 OS 並全盤恢復系統命脈！"
             "</span>"
         ))
@@ -8946,9 +10182,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_byovd = QGroupBox("🛡️ 14. BYOVD 核心驅動提權防護 · 開機時間差 (TOCTOU) 審查")
         byovd_lay = QVBoxLayout(grp_byovd)
         byovd_lay.addWidget(QLabel(
-            "<span style='color:#06b6d4;font-size:11px;font-weight:600;'>"
+            "<span style='color:#06b6d4;font-size:11px;font-weight:700;'>"
             "● LOLDrivers 易受攻擊合法簽名驅動排查 ● 阻斷 Ring 0 任意內核讀寫 ● 早期開機 BOOT_START 服務排查 ● 阻斷 Potato 權限模擬"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "針對紅方進階滲透手法（攜帶合法漏洞驅動攻擊內核、在系統啟動前搶先執行），實施核心級載入阻斷與啟動鏈嚴審！"
             "</span>"
         ))
@@ -8976,9 +10212,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         grp_totp = QGroupBox("🔐 15. TOTP 身分驗證器 · 自適應共生與無限復活控制中心 (人可關 / 毒不可關)")
         totp_lay = QVBoxLayout(grp_totp)
         totp_lay.addWidget(QLabel(
-            "<span style='color:#10b981;font-size:11px;font-weight:600;'>"
+            "<span style='color:#10b981;font-size:11px;font-weight:700;'>"
             "● RFC 6238 手機 Authenticator 動態碼 ● LLKHF_INJECTED 實體鍵盤鑑別 (防病毒模擬點擊) ● 三點共生基因膠囊無限復活"
-            "</span><br><span style='color:#94a3b8;font-size:10.5px;'>"
+            "</span><br><span style='color:#94a3b8;'>"
             "廢除 exit_code==0 與靜態停止旗標！病毒即使強制殺進程或刪檔案也會在 300ms 內從共生膠囊無限復活；唯有真人輸入 6 位數 TOTP 驗證碼才可安全關閉或解除防刪鎖！"
             "</span>"
         ))
@@ -9228,8 +10464,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             bl.setContentsMargins(8, 8, 8, 8)
             bl.setSpacing(6)
             lbl_off = QLabel(
-                "<b style='color:#93c5fd; font-size:12.5px;'>🔒 其餘進階防毒與主動防禦歸屬選配資安 DLC（目前未啟用）</b><br>"
-                "<span style='color:#94a3b8; font-size:11.5px;'>"
+                "<b style='color:#93c5fd;'>🔒 其餘進階防毒與主動防禦歸屬選配資安 DLC（目前未啟用）</b><br>"
+                "<span style='color:#94a3b8;'>"
                 "主程式僅內建上方「受限沙箱隔離執行」與 Agent 操作安全護欄（交易 PIN 攔截、敏感視窗遮罩、指令審查）。"
                 "掃毒、CDR 檔案清洗、勒索防護、記憶體防禦與共生守護等 14 項功能皆在資安 DLC 底下，未啟用時完全關閉零常駐。</span>"
             )
@@ -9327,10 +10563,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.lbl_health_summary.setStyleSheet("font-size: 14px; font-weight: 700; color: #e2e8f0;")
         lay.addWidget(self.lbl_health_summary)
 
+        # 其他防毒可能干擾：提示建議只保留一套，提供「開啟解除安裝」與「忽略」（背景查詢，不卡畫面）
+        self.av_conflict_box = QFrame()
+        self.av_conflict_box.setStyleSheet("QFrame { background-color: #3b2f0b; border: 1px solid #a16207; border-radius: 6px; }")
+        _avl = QVBoxLayout(self.av_conflict_box)
+        _avl.setContentsMargins(8, 6, 8, 6)
+        self.lbl_av_conflict = QLabel("")
+        self.lbl_av_conflict.setWordWrap(True)
+        self.lbl_av_conflict.setStyleSheet("color: #fde68a; font-size: 12px; border: none;")
+        _avl.addWidget(self.lbl_av_conflict)
+        _avb = QHBoxLayout()
+        _avb.addStretch(1)
+        _btn_un = QPushButton("開啟解除安裝")
+        _btn_un.clicked.connect(lambda: self._av_open_uninstall())
+        _btn_ig = QPushButton("忽略")
+        _btn_ig.clicked.connect(lambda: self._av_ignore())
+        _avb.addWidget(_btn_un)
+        _avb.addWidget(_btn_ig)
+        _avl.addLayout(_avb)
+        self.av_conflict_box.setVisible(False)
+        lay.addWidget(self.av_conflict_box)
+        self._av_conflict_items = []
+        QTimer.singleShot(1500, lambda: getattr(self, "_av_conflict_check", lambda: None)())
+
         hint = QLabel("自動檢查開機啟動項、網路外連、勒索誘餌、自我保護、記憶體防護與隔離區。"
                       "啟動後會自動跑一次，也可以隨時手動重跑。只會檢查，不會刪除或修改任何東西。")
         hint.setWordWrap(True)
-        hint.setStyleSheet("color: #94a3b8; font-size: 11.5px;")
+        hint.setStyleSheet("color: #94a3b8;")
         lay.addWidget(hint)
 
         self.btn_health_check = QPushButton("🛡️ 一鍵健檢")
@@ -9353,9 +10612,70 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         return w
 
     @staticmethod
+    def _av_conflict_module():
+        """共用資安模組的偵測程式：優先用受保護位置的版本，開發環境才用專案裡的。"""
+        import importlib.util as _ilu
+        from core import runtime_paths as _sysp
+        for base in (os.path.join(str(_sysp.program_files_dir()), "Guardian", "guardian"),
+                     os.path.join(os.path.dirname(os.path.abspath(__file__)), "guardian")):
+            path = os.path.join(base, "av_conflict.py")
+            if os.path.isfile(path):
+                if base not in sys.path:
+                    sys.path.append(base)          # 它會用到同資料夾的 quarantine_store／textio
+                spec = _ilu.spec_from_file_location("syntra_av_conflict", path)
+                mod = _ilu.module_from_spec(spec)
+                spec.loader.exec_module(mod)
+                return mod
+        return None
+
+    def _av_conflict_check(self):
+        state = {"items": None}
+
+        def work():
+            try:
+                mod = self._av_conflict_module()
+                state["items"] = mod.conflicts() if mod else []
+            except Exception:
+                state["items"] = []
+
+        def show():
+            if state["items"] is None:
+                QTimer.singleShot(300, show)
+                return
+            self._av_conflict_items = state["items"]
+            if not self._av_conflict_items:
+                self.av_conflict_box.setVisible(False)
+                return
+            try:
+                msg = self._av_conflict_module().message(self._av_conflict_items)
+            except Exception:
+                msg = "偵測到其他防毒也在做即時防護，建議只保留一套。"
+            self.lbl_av_conflict.setText("⚠️ " + msg)
+            self.av_conflict_box.setVisible(True)
+
+        threading.Thread(target=work, daemon=True).start()
+        QTimer.singleShot(300, show)
+
+    def _av_open_uninstall(self):
+        try:
+            os.startfile("ms-settings:appsfeatures")
+        except Exception:
+            QMessageBox.information(self, "其他防毒軟體", "請到 Windows「設定 → 應用程式」移除。")
+
+    def _av_ignore(self):
+        try:
+            mod = self._av_conflict_module()
+            if mod:
+                mod.ignore([a["name"] for a in self._av_conflict_items])
+        except Exception:
+            pass
+        self.av_conflict_box.setVisible(False)
+
+    @staticmethod
     def _security_fix_script():
         """優先用受保護位置的修復程式（病毒改不了）；開發環境才用專案裡的。"""
-        pf = os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"), "Guardian", "guardian", "security-fix.ps1")
+        from core import runtime_paths as _sysp
+        pf = os.path.join(str(_sysp.program_files_dir()), "Guardian", "guardian", "security-fix.ps1")
         if os.path.isfile(pf):
             return pf
         dev = os.path.join(os.path.dirname(os.path.abspath(__file__)), "guardian", "security-fix.ps1")
@@ -9377,9 +10697,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def _guardian_status_section():
         """讀防護服務寫的狀態檔（只讀）。回傳 (ok, 訊息, 問題數)。"""
         import json as _json
-        path = os.path.join(os.environ.get("ProgramData", r"C:\ProgramData"), "Guardian", "status", "status.json")
+        from core import runtime_paths as _sysp
+        path = os.path.join(str(_sysp.program_data_dir()), "Guardian", "status", "status.json")
         try:
-            with open(path, "r", encoding="utf-8") as f:
+            with open(path, "r", encoding="utf-8-sig") as f:
                 st = _json.load(f)
         except (OSError, ValueError):
             return False, "沒有在執行（按「一鍵檢查並修復」）", 1
@@ -9453,9 +10774,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def _run_health_check(self):
         if not hasattr(self, "txt_health_output") or getattr(self, "_health_thread", None) is not None:
             return
-        self.btn_health_check.setEnabled(False)
-        self.btn_health_check.setText("⏳ 檢查中…")
-        self.lbl_health_summary.setText("⏳ 檢查中…")
+        from ui import busy
+        busy.start(self.btn_health_check, "檢查中…")
+        busy.start(self.lbl_health_summary, "檢查中…")
+        busy.start(self.txt_health_output, "正在檢查電腦狀態…")
         th = _HealthCheckThread(self._collect_health_report, self)
         th.done.connect(self._on_health_check_done)
         th.finished.connect(lambda: setattr(self, "_health_thread", None))
@@ -9463,6 +10785,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         th.start()
 
     def _on_health_check_done(self, text: str, issues: int):
+        from ui import busy
+        busy.stop(self.btn_health_check)
+        busy.stop(self.lbl_health_summary)
+        busy.stop(self.txt_health_output)
         stamp = time.strftime("%H:%M")
         if issues == 0:
             summary = f"🟢 一切正常（{stamp} 檢查）"
@@ -9479,6 +10805,50 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         path, _ = QFileDialog.getOpenFileName(self, "選擇欲進行 CDR 無害化重構之檔案")
         if path:
             self.txt_cdr_path.setText(path)
+
+    def _run_safe_preview(self):
+        """在背景執行緒做安全預覽（沙箱轉圖要幾秒），完成後顯示結果並開啟輸出資料夾。"""
+        target = self.txt_cdr_path.text().strip()
+        if not target:
+            QMessageBox.warning(self, "提示", "請先選擇要預覽的檔案！")
+            return
+        from ui import busy
+        busy.start(self.btn_safe_preview, None)
+        busy.start(self.txt_cdr_output, "正在隔離沙箱裡把文件轉成圖片（不會開啟原檔）…")
+        state = {"res": None}
+
+        def work():
+            try:
+                state["res"] = asyncio.run(self.security_guard.safe_preview_file(target))
+            except Exception as e:
+                state["res"] = {"ok": False, "error": str(e)}
+
+        def show():
+            res = state["res"]
+            if res is None:
+                QTimer.singleShot(300, show)
+                return
+            from ui import busy
+            busy.stop(self.btn_safe_preview)
+            busy.stop(self.txt_cdr_output)
+            if res.get("ok"):
+                msg = (f"✅ 安全預覽完成：{res.get('rendered')} 頁"
+                       + (f"（共 {res.get('page_count')} 頁）" if res.get("truncated") else "") + "\n"
+                       + (f"說明：{res.get('note')}\n" if res.get("note") else "")
+                       + f"安全版 PDF（只有圖片）：{res.get('safe_pdf')}\n"
+                       + f"圖片資料夾：{res.get('output_dir')}\n\n{res.get('explain', '')}")
+                try:
+                    os.startfile(res.get("output_dir"))
+                except Exception:
+                    pass
+            else:
+                msg = f"❌ 安全預覽失敗：{res.get('error')}"
+                if res.get("install_hint"):
+                    msg += "\n\n" + res["install_hint"]
+            self.txt_cdr_output.setPlainText(msg)
+
+        threading.Thread(target=work, daemon=True, name="SyntraSafePreview").start()
+        QTimer.singleShot(300, show)
 
     def _run_cdr_disarm(self):
         target = self.txt_cdr_path.text().strip()
@@ -9531,7 +10901,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if not target:
             QMessageBox.warning(self, "提示", "請輸入或選擇掃描目標！")
             return
-        self.txt_av_output.setPlainText("正在調用 Windows Defender (MpCmdRun) 掃描中，請稍候...")
+        from ui import busy
+        busy.start(self.txt_av_output, "正在用 Windows Defender 掃描…")
 
         async def _scan():
             return await self.security_guard.antivirus_scanner.scan_with_windows_defender(target)
@@ -9544,7 +10915,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self.txt_av_output.setPlainText(f"【Windows Defender 掃描結果】：{status}\n引擎：{res.get('engine')}\n日誌：\n{res.get('output')}")
             else:
                 self.txt_av_output.setPlainText(f"Defender 掃描失敗：{res.get('error')}")
-        future.add_done_callback(lambda _: _done())
+
+        def _done_ui():
+            from ui import busy
+            busy.stop(self.txt_av_output)
+            try:
+                _done()
+            except Exception as e:
+                self.txt_av_output.setPlainText(f"Defender 掃描失敗：{e}")
+        future.add_done_callback(lambda _: QApplication.instance().postEvent(self, _CallableEvent(_done_ui)))
 
     def _run_av_full_scan(self):
         target = self.txt_av_path.text().strip()
@@ -9552,7 +10931,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             QMessageBox.warning(self, "提示", "請輸入或選擇掃描目標！")
             return
         auto_q = self.chk_auto_quarantine.isChecked()
-        self.txt_av_output.setPlainText(f"正在執行全面複合掃毒（Defender + 啟發式，自動隔離={auto_q}）...")
+        from ui import busy
+        busy.start(self.txt_av_output, "正在全面掃毒（Defender ＋ 啟發式" + ("，發現就自動隔離" if auto_q else "") + "）…")
 
         async def _full():
             return await self.security_guard.scan_antivirus(target, auto_quarantine=auto_q)
@@ -9569,7 +10949,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self._refresh_quarantine_table()
             else:
                 self.txt_av_output.setPlainText(f"全面掃毒失敗：{res.get('error')}")
-        future.add_done_callback(lambda _: _done())
+
+        def _done_ui():
+            from ui import busy
+            busy.stop(self.txt_av_output)
+            try:
+                _done()
+            except Exception as e:
+                self.txt_av_output.setPlainText(f"全面掃毒失敗：{e}")
+        future.add_done_callback(lambda _: QApplication.instance().postEvent(self, _CallableEvent(_done_ui)))
 
     def _refresh_quarantine_table(self):
         if not hasattr(self, "table_quarantine"):
@@ -9622,7 +11010,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if not cmd:
             QMessageBox.warning(self, "提示", "請輸入指令！")
             return
-        self.txt_sb_output.setPlainText("正在受限 Job Object 沙箱環境中執行 (限制記憶體 512MB + 脫敏環境變數)...")
+        from ui import busy
+        busy.start(self.txt_sb_output, "正在沙箱裡執行（限制記憶體 512MB、不帶敏感環境變數）…")
 
         async def _run():
             return await self.security_guard.run_in_sandbox(cmd, timeout=30.0)
@@ -9632,7 +11021,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             res = future.result()
             status = "✅ 執行成功" if res.get("ok") else "⚠️ 執行異常或熔斷"
             self.txt_sb_output.setPlainText(f"【沙箱狀態】：{status} (Exit Code: {res.get('exit_code')})\n\n【輸出內容】：\n{res.get('output')}")
-        future.add_done_callback(lambda _: _done())
+
+        def _done_ui():
+            from ui import busy
+            busy.stop(self.txt_sb_output)
+            try:
+                _done()
+            except Exception as e:
+                self.txt_sb_output.setPlainText(f"沙箱執行失敗：{e}")
+        future.add_done_callback(lambda _: QApplication.instance().postEvent(self, _CallableEvent(_done_ui)))
 
     def _generate_wsb_ui(self):
         target = self.txt_cdr_path.text().strip() or str(self.current_workspace_dir)
@@ -9800,7 +11197,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.txt_tamper_output.setPlainText(msg)
         need = res.get("needs_confirm") or []
         if need:
-            from PyQt5.QtWidgets import QMessageBox
+            from PySide6.QtWidgets import QMessageBox
             names = "\n".join(f"• {Path(d['path']).name}" for d in need[:15]) + ("\n…" if len(need) > 15 else "")
             ans = QMessageBox.question(
                 self, "這些檔案要還原嗎？",
@@ -10053,13 +11450,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if getattr(self, "_rescue_job", None) is not None and self._rescue_job.isRunning():
             self.txt_cpr_output.setPlainText("上一個救援工具的工作還在進行，請稍候。")
             return
-        self.txt_cpr_output.setPlainText(busy_text)
+        from ui import busy
+        busy.start(self.txt_cpr_output, busy_text)
         self._rescue_job = _RescueJobThread(fn, self)
+        self._rescue_job.done.connect(lambda *_: busy.stop(self.txt_cpr_output))
         self._rescue_job.done.connect(on_done)
         self._rescue_job.start()
 
     def _install_winre_rescue_ui(self):
-        from PyQt5.QtWidgets import QMessageBox
+        from PySide6.QtWidgets import QMessageBox
         msg = ("會把「Syntra 救援」放進 Windows 修復畫面的「疑難排解」選單：\n\n"
                "1. 先準備救援工具（約 25 MB，放在 ProgramData\\Syntra\\Rescue，只有系統能修改）\n"
                "2. 完整備份這台電腦原本的修復環境映像\n"
@@ -10087,7 +11486,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                                "正在把 Syntra 救援放進 Windows 修復畫面（約 1～5 分鐘）…", done)
 
     def _make_rescue_usb_ui(self):
-        from PyQt5.QtWidgets import QInputDialog, QMessageBox
+        from PySide6.QtWidgets import QInputDialog, QMessageBox
         from core.rescue import usb_maker
         from core.rescue.cli import run_elevated
         disks = usb_maker.list_usb_disks()
@@ -10191,7 +11590,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 "TOTP 雙因子防毒鎖定屬於獨立選配資安 DLC，目前未安裝。\nMIT 開源主程式不需 TOTP 即可正常安全退出。",
             )
             return
-        TotpBindDialog(self, require_proof=True).exec_()
+        TotpBindDialog(self, require_proof=True).exec()
         tg = self.security_guard.totp_guard
         if hasattr(self, "txt_totp_output"):
             lines = [
@@ -10263,7 +11662,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         )
         if not is_bound:
             hint_html += (
-                "<br><br><div style='background:#1e293b;padding:8px;border-radius:6px;color:#38bdf8;font-size:11.5px;'>"
+                "<br><br><div style='background:#1e293b;padding:8px;border-radius:6px;color:#38bdf8;'>"
                 "📱 <b>還沒綁定手機驗證器</b>：按下方「掃碼綁定」，用手機掃 QR 碼後再輸入驗證碼。"
                 "</div>"
             )
@@ -10297,7 +11696,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         if not is_bound:
             btn_bind = QPushButton("📱 掃碼綁定手機驗證器")
-            btn_bind.clicked.connect(lambda: TotpBindDialog(dlg, require_proof=True).exec_())
+            btn_bind.clicked.connect(lambda: TotpBindDialog(dlg, require_proof=True).exec())
             lay.addWidget(btn_bind)
 
         # 記錄是否偵測到非實體鍵盤之注入事件 (SendInput / keybd_event / 程式貼上)
@@ -10361,7 +11760,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 打滿 6 碼即時驗證（不用再按 Enter；不另外接 returnPressed，避免同一組碼驗兩次）
         code_input.textChanged.connect(lambda txt: _on_verify() if len(txt) == 6 else None)
 
-        dlg.exec_()
+        dlg.exec()
         return result_flag["ok"]
 
 
@@ -10426,6 +11825,19 @@ def main():
         _log_boot(f"FATAL EXCEPTION:\n{err_str}")
 
     sys.excepthook = _app_excepthook
+    # 程式整個閃退（不是一般 Python 錯誤）時，把當下每個執行緒在做什麼寫進記錄檔，之後才查得到原因
+    try:
+        import faulthandler
+        _crash_dir = Path(os.environ.get("APPDATA") or Path.home()) / "SyntraHub"
+        _crash_dir.mkdir(parents=True, exist_ok=True)
+        _crash_fp = open(_crash_dir / "crash_trace.log", "a", encoding="utf-8")
+        _crash_fp.write(f"\n--- {datetime.datetime.now()} 啟動 ---\n"
+                        "（注意：Windows 上這裡也會記到「已被處理掉」的例外，例如 code 0x8001010d、0x8001010e"
+                        "是元件之間通訊的通知，程式會繼續跑，不是閃退。）\n")
+        _crash_fp.flush()
+        faulthandler.enable(file=_crash_fp, all_threads=True)
+    except Exception:
+        pass
 
     _log_boot("Step 3: QApplication create")
     # 不論用哪個執行檔啟動，工作列都歸在 Syntra 自己的群組（不會跟其他 Python 程式併在一起）
@@ -10439,7 +11851,23 @@ def main():
     for _qt_var in ("QT_AUTO_SCREEN_SCALE_FACTOR", "QT_SCALE_FACTOR", "QT_SCREEN_SCALE_FACTORS",
                     "QT_ENABLE_HIGHDPI_SCALING", "QT_DEVICE_PIXEL_RATIO"):
         os.environ.pop(_qt_var, None)
+    # Qt 6（PySide6）預設一律開高 DPI 縮放，視窗座標會變成邏輯像素；關掉才能維持跟 Qt 5 一樣「座標＝實體像素」，
+    # 框選截圖、點擊、游標覆蓋層的換算都依賴這點。字型仍依系統 DPI（例如 125% → 120 dpi）放大，外觀與 Qt 5 相同。
+    os.environ["QT_ENABLE_HIGHDPI_SCALING"] = "0"
+    # 選檔案／資料夾一律用 Qt 自己的視窗，不用 Windows 原生的：原生視窗會把檔案總管外掛
+    # （OneDrive、雲端硬碟、壓縮軟體的右鍵選單等）載進本程式，跟背景執行緒一起跑時會讓整個程式閃退。
+    QApplication.setAttribute(Qt.AA_DontUseNativeDialogs, True)
     app = QApplication(sys.argv)
+    try:
+        from ui import file_dialog_sidebar as _fd_sidebar
+        _fd_sidebar.install(app)
+    except Exception as _fd_err:
+        print(f"[file-dialog] 常用位置載入失敗：{_fd_err}")
+    try:
+        from ui import cursor_policy as _cursor_policy
+        _cursor_policy.install(app)  # 游標跟著滑鼠所在位置能做的事變（可點＝手指、停用＝箭頭…）
+    except Exception:
+        pass
     try:
         from ui import a11y as _a11y
         _a11y.install(app)  # 只有符號的按鈕補上螢幕閱讀器名稱
@@ -10458,6 +11886,12 @@ def main():
     except Exception:
         pass
     bootstrap_user_isolation()
+    try:  # 介面語言：程式裡寫中文，顯示時依使用者選的語言翻（建任何視窗前掛上）
+        from core.settings_manager import SettingsManager as _SM
+        from ui import ui_translate as _ui_tr
+        _ui_tr.install(app, _SM().get_language())
+    except Exception as _tr_err:
+        print(f"[i18n] 介面翻譯載入失敗：{_tr_err}")
 
     _log_boot("Step 4: IPC check")
     # 0. 系統層級的單一實例鎖（原子操作）：兩份同時啟動時（例如開機自啟），
@@ -10514,9 +11948,9 @@ def main():
     else:
         _log_boot("Step 8: show_and_activate")
         window.show_and_activate()   # 第一次出現時會自己跳出新手引導（_maybe_show_onboarding）
-    _log_boot("Step 9: app.exec_()")
+    _log_boot("Step 9: app.exec()")
 
-    sys.exit(app.exec_())
+    sys.exit(app.exec())
 
 
 if __name__ == "__main__":

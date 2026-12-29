@@ -5,15 +5,9 @@
 
 from typing import Any, Dict, List, Tuple
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QDialog, QHBoxLayout, QLabel, QListWidget, QListWidgetItem, QPushButton, QVBoxLayout
 )
 
 # 對話框結果
@@ -55,7 +49,7 @@ class LocalModelConsentDialog(QDialog):
 
         btns = QHBoxLayout()
         btn_add = QPushButton("✅ 加入勾選的模型")
-        btn_add.setStyleSheet("background-color: #059669; color: white; font-weight: 600; padding: 6px 12px;")
+        btn_add.setStyleSheet("background-color: #059669; color: white; font-weight: 700; padding: 6px 12px;")
         btn_later = QPushButton("稍後再說")
         btn_never = QPushButton("不再詢問這些模型")
         btn_add.clicked.connect(lambda: self._finish(RESULT_ADD))

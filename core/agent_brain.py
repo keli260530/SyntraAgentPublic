@@ -4,6 +4,7 @@ import datetime
 import json
 import os
 import re
+import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 import httpx
 from .browser_controller import BrowserController, with_browser_hint
@@ -13,10 +14,11 @@ from .tool_ecc import ToolCallECC
 from .google_workspace_suite import google_suite
 from .habit_sync_engine import habit_sync_engine
 from .task_orchestrator import SemanticTaskOrchestrator, TaskPlan
-from .llm_client import llm_client
+from .llm_client import chat_or_stall, llm_client
 from .agent_turn import run_turn, native_system_prompt
 from .permissions import ALLOW as PERM_ALLOW, ASK as PERM_ASK, DENY as PERM_DENY, check_tool as check_tool_permission
 from .permissions import describe_tool_action
+from .use_policy import POLICY_PROMPT
 from .permissions import (APP_TOOLS, COMMAND_TOOLS, app_block_message, blocked_app, describe_app_action,
                           identify_app, is_app_allowed, programs_in_command, with_app_allowed)
 
@@ -100,6 +102,17 @@ def _team_soft_preference(preferred: Any) -> str:
         return ""
 
 
+_CONTINUE_NOTE = ("（系統：你上面的回答寫到一半連線中斷了，使用者已經看到那些文字。請從中斷的地方直接接下去寫，"
+                  "不要重複、不要重新開頭、也不要提到中斷；如果接下來要用工具就直接呼叫。）")
+
+
+def _rough_tokens(messages: Any, tools: Any) -> int:
+    """粗估這次請求多大（中文約 1 字 1 token、英文約 4 字元 1 token）；只用來跳過明顯放不下的模型。"""
+    s = json.dumps(messages, ensure_ascii=False, default=str) + (json.dumps(tools, ensure_ascii=False, default=str) if tools else "")
+    wide = sum(1 for ch in s if ch > "\u2e80")
+    return wide + (len(s) - wide) // 4
+
+
 class AgentBrain:
     """
     串接 OpenCode 設定檔內 API 的多模態 Agent 大腦：
@@ -149,7 +162,7 @@ class AgentBrain:
    - **Syntra 自己的功能都能透過對話使用**：使用者要你調整自己的設定或使用介面上的功能（設定、模型、排程、代理、歷史紀錄、資安、DLC、字型大小…任何按鈕／開關／選項），或你判斷用某個內建功能能把事情做得更好時，先用 `find_syntra_feature` 查它在哪、怎麼做、目前的值，再用 `use_syntra_feature` 操作（打開對話框後繼續操作裡面的欄位，最後按儲存／確定），完成後用回傳的目前值確認真的改好了。標示需使用者確認的功能會跳出批准視窗，被拒絕就停止並說明，不可改用其他方法繞過。
    - **自主排程原則**：當使用者在輸入中要求「何時開始、幾分鐘後、明天幾點、定時/之後幫我做某事」時，直接呼叫 `create_schedule`（不要在這一輪用等待工具倒數，也不要現在就先做；30 秒、幾分鐘這種短延遲也一樣交給排程）自主建立一次性（`one_shot=true`）或週期性排程（日曆型如每天／平日／每週幾用 `cron`，固定間隔用 `interval_minutes`），並回覆預計執行時間。`prompt` 要寫成到時候能獨立完成的完整指令；有「直到…為止／達到…就通知」這類條件時填 `done_when`。收到「⏰ [定時排程自動執行…]」指示時，依其中的前次結果接續進度，做完務必呼叫 `report_schedule_result` 據實回報（達成完成標準用 `goal_reached`）。調整或暫停既有排程用 `update_schedule`，不要刪掉重建。
    - **使用者自己的行程用行事曆，不是排程**：「我下週三下午兩點要看牙醫」「幫我排這週的讀書計畫／旅遊行程」「提醒我明天 9 點開會」「我這週什麼時候有空」這類，用 `agenda_add`／`agenda_list`／`agenda_find_free`（時間到桌面會自己跳提醒，不用叫 AI 執行）；要 AI 到時候**去做事**（查價格、寫報告、寄信）才用 `create_schedule`。排多個行程前先 `agenda_find_free` 找空檔、注意撞期；日期一律換算成實際日期（今天日期在系統提示裡），回覆列出星期幾讓使用者核對。使用者用 Google 日曆且已授權時可另外用 `gcalendar_create_event`；想放進手機／Outlook 用 `agenda_export`。
-   - **作業輔導與教學**：像好家教一樣——先確認題目與年級程度，再一步一步講（每步說為什麼），最後給答案並用 `calculate`（Excel 公式）或代回原式驗算，數字不靠心算；講完出一題類似的練習題讓他試。數學式用一般符號寫（½、x²、√、×、÷、≤、π），對話框不會排版 LaTeX。使用者只要答案就直接給答案＋簡短理由。教「怎麼操作軟體／網站」時，步驟要寫清楚按哪個選單、哪個按鈕，能直接幫他做就問他要不要幫忙做。
+   - **作業輔導與教學**：像好家教一樣——先確認題目與年級程度，再一步一步講（每步說為什麼），最後給答案並用 `calculate`（Excel 公式）或代回原式驗算，數字不靠心算；講完出一題類似的練習題讓他試。數學式用一般符號寫（½、x²、√、×、÷、≤、π），對話框不會排版 LaTeX（例外：寫進 .docx 的內容用 $LaTeX$，會變成真的 Word 公式）。使用者只要答案就直接給答案＋簡短理由。教「怎麼操作軟體／網站」時，步驟要寫清楚按哪個選單、哪個按鈕，能直接幫他做就問他要不要幫忙做。
    - **語音摘要**：使用者要「念給我聽／做成可以聽的／語音版／podcast」時，先把內容改寫成口語稿（像主持人：開場一句→重點一則一則講→一句收尾，不念網址和表格），再用 `text_to_speech` 存成語音檔，做好可以用 `open_file_in_app` 播放。
    - **本地優先 + 雲端查證原則**：思考時只要任務可能需要開啟軟體，**一律先檢查本地能不能做到**（透過 `list_installed_software` 與動態學習到的軟體使用說明／操作地圖；未知時呼叫 `discover_and_map_apps` 徵詢使用者權限）。若本地能力不足或需要核對最新資訊正確性，再開雲端搜索（`web_search`／`web_fetch`）證明資料正確。
    - **只報告真的讀到的內容**：使用者要你讀檔案、網頁、PDF、簡報的內容時，回答只能根據本輪工具真的讀出來的文字；沒有打開、沒有讀到的檔案，不可以用標題或常識推測它「應該有提到」什麼。讀不到就明說哪些讀到了、哪些沒讀到、卡在哪一步，並繼續想辦法打開讀取（例如點開檔案後用 inspect_accessibility_tree 或 ocr_screen 讀畫面，捲動讀完再換下一份）。
@@ -199,7 +212,8 @@ class AgentBrain:
 - `web_fetch`: `{"url": "https://...", "purpose": "造訪此網址的目的"}` -> 讀取指定網頁內容並自動向使用者回報上網摘要。
 - `notify_discord`: `{"message": "要通知使用者的訊息"}` -> 主動發送 Discord 通知給使用者。
 - `cdr_sanitize_file`: `{"file_path": "檔案路徑"}` -> 對外部檔案（圖片/PDF/Office/腳本/壓縮檔）進行 CDR 無害化重構，移除巨集、Bidi 欺騙、EXIF 隱寫並產出乾淨重構檔。
-- `sandbox_execute`: `{"command": "指令", "timeout": 30, "allow_network": false}` -> 於 Windows AppContainer 隔離沙箱執行 PowerShell 指令：只能讀寫沙箱暫存目錄，讀不到使用者文件／AppData、解不開本機加密金鑰，預設不能連網（確實需要下載時才設 allow_network=true）。
+- `safe_preview_file`: `{"file_path": "檔案路徑", "max_pages": 20}` -> 安全預覽可疑文件：在隔離沙箱裡把 PDF／Word／Excel／PowerPoint／網頁／圖片／文字檔逐頁畫成圖片，產出 PNG 與「只有圖片的安全版 PDF」；原檔的巨集、腳本、連結完全不會執行。使用者想「看」來路不明的文件內容時優先用這個，不要直接用 Word／Acrobat 開原檔。需要使用者自己安裝的選配元件 PyMuPDF（AGPL 授權）：回傳 needs_install 時，把 install_hint 轉告使用者，不要自己替使用者執行 pip install。
+- `sandbox_execute`: `{"command": "指令", "timeout": 30, "allow_network": false}` -> 於 Windows AppContainer 隔離沙箱執行 PowerShell 指令：只能讀寫沙箱暫存目錄，讀不到使用者文件／AppData，不能使用 DPAPI 解密，環境變數只帶系統必要項目，預設不能連網（確實需要下載時才設 allow_network=true）。
 - `scan_antivirus`: `{"target_path": "檔案或目錄路徑", "auto_quarantine": false}` -> 透過 Windows Defender 與本地啟發式雙引擎深度掃毒，可自動隔離威脅。
 - `audit_system_security`: `{}` -> 檢測系統開機啟動項 (Registry Run / Startup) 與隔離區庫存狀態。
 - `add_domain_whitelist`: `{"domain": "example.com"}` -> 將網域/網址加入主動連線白名單（支援萬用字元如 *.domain.com）。
@@ -248,7 +262,7 @@ class AgentBrain:
 - `google_open_service`: `{"service": "gmail|drive|calendar|docs|sheets"}` -> 免配置一鍵透過本機瀏覽器開啟指定 Google 服務。
 - `sync_user_habits`: `{"source": "browser|google_workspace|all"}` -> 一鍵從本機已登入的 Chrome 與 Google Workspace 同步個人工作習慣與偏好。
 
-若不需要呼叫工具或已完成所有步驟，請直接給出完整、精確的最終回覆（不要再包含 ```tool_call 區塊）。"""
+若不需要呼叫工具或已完成所有步驟，請直接給出完整、精確的最終回覆（不要再包含 ```tool_call 區塊）。""" + POLICY_PROMPT
 
     def __init__(
         self,
@@ -288,6 +302,8 @@ class AgentBrain:
 
     def set_discord_notifier(self, fn: Callable):
         self.discord_notifier = fn
+
+    _stalled_until: Dict[str, float] = {}      # 模型 → 到什麼時候前先不用（全部對話共用）
 
     async def call_llm(
         self,
@@ -365,6 +381,8 @@ class AgentBrain:
         # 餘額只付得起較短回覆的模型：不先用（會截斷複雜任務），其他模型全部失敗才拿來當最後手段
         short_budget: List[Tuple[int, Dict[str, Any]]] = []
         hit_attempt_cap = False
+        partial = ""                   # 回答寫到一半斷掉時已經顯示出去的文字：交給下一個模型接著寫
+        size_tokens = _rough_tokens(messages, tools)
         for idx, candidate in enumerate(candidates):
             conn = candidate["connection"]
             api_key = conn.get("api_key", "").strip()
@@ -404,6 +422,18 @@ class AgentBrain:
                         continue
                 except Exception:
                     pass
+
+            # 剛剛才等很久都沒回的：10 分鐘內先不用（不然每一步都要重等一次）
+            if self._stalled_until.get(full_id, 0) > time.monotonic() and not candidate.get("strict_locked") \
+                    and idx < len(candidates) - 1:
+                errors.append(f"[{full_id}]: 剛才太久沒回應，先跳過")
+                continue
+
+            # 這段對話放不進它的記憶容量：先跳過（最後一個候選和使用者指定的照試）
+            _ctx = int(((candidate.get("item") or {}).get("meta") or {}).get("context") or 0)
+            if _ctx and size_tokens > _ctx * 0.9 and not candidate.get("strict_locked") and idx < len(candidates) - 1:
+                errors.append(f"[{full_id}]: 對話太長，放不進它的記憶容量（{_ctx // 1000}K）")
+                continue
 
             # 針對圖片格式進行協議包裝 (若備援模型不支援視覺，退化為純文字說明以防 400 崩潰)
             is_model_vision = candidate.get("capabilities", {}).get("vision", True)
@@ -470,7 +500,14 @@ class AgentBrain:
                 call_args = dict(protocol=protocol, base_url=base_url, api_key=api_key, model_id=model_id,
                                  messages=send_msgs, full_id=full_id, tools=tools, temperature=temperature,
                                  on_text=on_text, fallback_messages=formatted_msgs)
-                res = await llm_client.chat(**call_args)
+                # 自動挑模型時：一直沒開始回就換下一個（越難的題目等越久）；使用者指定的、本機的、最後一個不限
+                _wait = None
+                if not candidate.get("strict_locked") and idx < len(candidates) - 1 \
+                        and not self.model_router.is_local_item(candidate.get("item") or {}):
+                    _wait = {1: 40.0, 2: 45.0, 3: 75.0}.get(int(difficulty_level or 2), 120.0)
+                res = await chat_or_stall(_wait, llm_client.chat, **call_args)
+                if res.get("stalled"):
+                    self._stalled_until[full_id] = time.monotonic() + 600
                 if not res.get("ok") and tools:
                     # 免費方案「單次請求上限」很小（例如 Groq 每分鐘 8000 tokens）：精簡工具清單＋調低回覆上限，用同一個模型重試
                     calib = None
@@ -515,6 +552,9 @@ class AgentBrain:
                         _qc.clear(full_id)
                     except Exception:
                         pass
+                    if partial:
+                        res["content"] = partial + str(res.get("content") or "")
+                        res["continued_after_cut"] = True
                     res["routing_reason"] = reason
                     res["task_type"] = actual_task_type
                     res["failover_count"] = idx
@@ -552,8 +592,13 @@ class AgentBrain:
                     errors.append(f"[{full_id}]: {err_msg}")
                     if res.get("streamed"):
                         any_streamed = True
-                        # 已經有文字顯示在畫面上，換模型重來會重複輸出 → 直接回報錯誤
-                        break
+                        # 已經有文字顯示在畫面上：不能重來（會重複），把寫好的部分交給下一個模型接著寫
+                        piece = str(res.get("content") or "")
+                        partial += piece
+                        if piece:
+                            messages = list(messages) + [
+                                {"role": "assistant", "content": piece},
+                                {"role": "user", "content": _CONTINUE_NOTE}]
                     continue
             except Exception as e:
                 self.model_router.report_node_failure(full_id)
@@ -581,6 +626,7 @@ class AgentBrain:
                           "可以改成自動選擇模型，或換一個模型再試。"),
                 "model_used": primary_fid,
                 "strict_model_failed": True,
+                "partial_text": partial,
                 "routing_reason": candidates[0].get("routing_reason"),
             }
         # 全部都只是「請求太頻繁、幾秒後再試」：像人一樣稍等一下再試一次，不要直接放棄整個任務
@@ -628,6 +674,7 @@ class AgentBrain:
                       + "\n".join(e for e in errors if "先跳過" not in e and "額度暫停中" not in e)[:1500]),
             "model_used": primary_fid,
             "routing_reason": candidates[0].get("routing_reason") if candidates else None,
+            "partial_text": partial,
         }
 
     SHORT_QUOTA_WAIT_MAX = 45.0
@@ -782,12 +829,29 @@ class AgentBrain:
         except Exception:
             level, why = PERM_ALLOW, ""
         if level == PERM_DENY:
+            from . import setting_gate
+            raw_now = self.settings_manager.get_raw
+            if await setting_gate.ask(
+                    self, setting_gate.for_tool(raw_now(), tool_name),
+                    setting_gate.reason_tool(describe_tool_action(tool_name, args)["what"]),
+                    lambda: check_tool_permission(raw_now(), tool_name)[0] != PERM_DENY):
+                level, why = check_tool_permission(raw_now(), tool_name)   # 使用者剛打開；設成「每次詢問」照樣會問
+        if level == PERM_DENY:
             return json.dumps({"ok": False, "blocked_by_permission": True,
                                "message": f"使用者已停用此操作：{why}。請直接告訴使用者，不要嘗試用其他工具繞過。"},
                               ensure_ascii=False)
         # 應用程式授權：在任何執行模式之前檢查，Turbo／嚴格審查都不能放寬
         app_check = getattr(self, "check_app_access", None)
         app_block = app_check(tool_name, args) if callable(app_check) else None
+        if app_block:
+            app_name = str(json.loads(app_block).get("app") or "")
+            if app_name:
+                from . import setting_gate
+                if await setting_gate.ask(
+                        self, setting_gate.for_app(app_name),
+                        setting_gate.reason_app(describe_tool_action(tool_name, args)["what"], app_name),
+                        lambda: app_check(tool_name, args) is None):
+                    app_block = app_check(tool_name, args)
         if app_block:
             return app_block
         # 會動到系統的程式（驅動控制台、工作排程器、工作管理員…）：任何模式（含 Turbo）都要使用者批准
@@ -1056,7 +1120,8 @@ class AgentBrain:
         target = name
         if name and not os.path.dirname(name):
             exe = name if name.lower().endswith(".exe") else name + ".exe"
-            windir = os.environ.get("WINDIR", r"C:\Windows")
+            from core import runtime_paths as _sysp
+            windir = str(_sysp.system_root())
             for cand in (os.path.join(windir, "System32", exe), os.path.join(windir, exe)):
                 if os.path.isfile(cand):
                     target = cand
@@ -1584,6 +1649,15 @@ class AgentBrain:
         elif tool_name == "cdr_sanitize_file":
             fp = str(args.get("file_path", ""))
             res = self.security_guard.cdr_disarm_file(fp)
+            return json.dumps(res, ensure_ascii=False, indent=2), None
+
+        elif tool_name == "safe_preview_file":
+            fp = str(args.get("file_path", ""))
+            try:
+                mp = int(args.get("max_pages", 20) or 20)
+            except (TypeError, ValueError):
+                mp = 20
+            res = await self.security_guard.safe_preview_file(fp, max_pages=mp)
             return json.dumps(res, ensure_ascii=False, indent=2), None
 
         elif tool_name == "sandbox_execute":
@@ -2163,6 +2237,51 @@ class AgentBrain:
             drain_queued_input=drain_queued_input,
         )
 
+    QUICK_NEEDS_FULL = "[NEEDS_FULL]"
+
+    def note_exchange(self, session_id: str, question: str, answer: str) -> None:
+        """把前台（語音通話）自己答完的一問一答補進代理的記憶。"""
+        if session_id not in self.conversations:
+            habit = habit_sync_engine.load_prompt_context()
+            self.conversations[session_id] = [
+                {"role": "system", "content": self.SYSTEM_PROMPT + (f"\n{habit}" if habit else "")}]
+        self.conversations[session_id] += [{"role": "user", "content": question},
+                                           {"role": "assistant", "content": answer or "（被使用者打斷，還沒回答）"}]
+
+    async def run_quick_turn(self, session_id: str, user_message: str,
+                             context: Optional[List[Dict[str, str]]] = None,
+                             model_full_id: Optional[str] = None) -> Dict[str, Any]:
+        """快速通道：主任務還在做時，簡單的問題馬上回答（同一個對話）。
+        只能查資料（搜尋、計算、行事曆、讀檔），不碰畫面、不改檔案；要動手的事回 [NEEDS_FULL] 交回排隊。
+        context：同一個對話最近幾則（使用者看到的文字），讓它知道前後文。"""
+        from .agent_turn import QUICK_LANE, QUICK_LANE_STEPS
+        qsid = f"{session_id}::quick"
+        from .use_policy import REFUSAL, violation
+        if violation(user_message):
+            return {"ok": True, "reply": f"🛡️ {REFUSAL}", "tool_steps": [], "model_used": "security_guard"}
+        sys_prompt = (self.SYSTEM_PROMPT + "\n\n【快速通道】你是同一個對話裡負責「先回答簡單問題」的助手；"
+                      "另一個代理正在背景做比較久的工作，不要管它、也不要假裝它做完了。"
+                      "你只能查資料（搜尋網頁、計算、查行事曆、讀檔案），不能操作畫面、開程式或修改任何東西。"
+                      f"如果這個問題需要操作電腦或修改檔案才能完成，只回一句說明要排在目前工作之後做，並在最後加上 {self.QUICK_NEEDS_FULL}。"
+                      "回答要短、直接。")
+        hist: List[Dict[str, Any]] = [{"role": "system", "content": sys_prompt}]
+        for m in (context or [])[-8:]:
+            role = "user" if m.get("role") == "user" else "assistant"
+            txt = str(m.get("text") or m.get("content") or "").strip()
+            if txt:
+                hist.append({"role": role, "content": txt[:1500]})
+        self.conversations[qsid] = hist
+        tok = QUICK_LANE.set(True)
+        try:
+            res = await run_turn(self, qsid, user_message, model_full_id=model_full_id or "auto_router",
+                                 max_steps=QUICK_LANE_STEPS)
+        finally:
+            QUICK_LANE.reset(tok)
+        reply = str(res.get("reply") or "")
+        res["needs_full"] = self.QUICK_NEEDS_FULL in reply
+        res["reply"] = reply.replace(self.QUICK_NEEDS_FULL, "").strip()
+        return res
+
     async def _run_chat_turn_legacy(
         self,
         session_id: str,
@@ -2175,6 +2294,9 @@ class AgentBrain:
         """
         執行完整的多步驟 ReAct Agent 對話回合，支援工具呼叫與即時步驟回呼。
         """
+        from . import content_guard
+        guard_state: Dict[str, Any] = {"user_message": user_message}
+        content_guard.seed(guard_state, self.conversations.get(session_id) or [], user_message)
         if session_id not in self.conversations:
             habit_context = habit_sync_engine.load_prompt_context()
             system_content = self.SYSTEM_PROMPT + (f"\n{habit_context}" if habit_context else "")
@@ -2355,7 +2477,9 @@ class AgentBrain:
                 except Exception:
                     pass
 
-            tool_output, tool_img_b64 = await self.execute_tool(t_name, t_args, model_full_id=model_full_id)
+            blocked = await content_guard.gate(self, t_name, t_args, guard_state)
+            tool_output, tool_img_b64 = (blocked, None) if blocked else \
+                await self.execute_tool(t_name, t_args, model_full_id=model_full_id)
             tool_output = self.security_guard.sanitize_secrets(tool_output)
             if tool_img_b64:
                 latest_screenshot_b64 = tool_img_b64
@@ -2374,6 +2498,7 @@ class AgentBrain:
                 except Exception:
                     pass
 
+            tool_output = content_guard.for_model(t_name, t_args, tool_output, guard_state)
             history.append({
                 "role": "user",
                 "content": f"[工具 `{t_name}` 執行結果]:\n{tool_output}\n\n請根據此結果決定下一步工具呼叫，或直接給出最終回覆。",

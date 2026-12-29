@@ -8,9 +8,11 @@ from __future__ import annotations
 import threading
 from typing import Callable, Optional
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont, QTextCursor
-from PyQt5.QtWidgets import (QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtWidgets import (
+    QHBoxLayout, QLabel, QLineEdit, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget
+)
 
 from core.agent_terminal import TerminalManager, TerminalSession
 
@@ -18,16 +20,18 @@ _STYLE = """
 #termPanel { background: #0b0d13; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px; }
 #termPanel QLabel { color: #94a3b8; font-size: 11px; }
 #termPanel QPlainTextEdit { background: #0b0d13; color: #d1d5db; border: none;
-    font-family: Consolas, 'Cascadia Mono', monospace; font-size: 11.5px; }
+    font-family: Consolas, 'Cascadia Mono', monospace; }
 #termPanel QLineEdit { background: #11141c; color: #e5e7eb; border: 1px solid rgba(255,255,255,0.08);
-    border-radius: 4px; padding: 3px 6px; font-family: Consolas, monospace; font-size: 11.5px; }
+    border-radius: 4px; padding: 3px 6px; font-family: Consolas, monospace; }
 #termPanel QPushButton { background: transparent; color: #94a3b8; border: none; padding: 2px 6px; font-size: 11px; }
 #termPanel QPushButton:hover { color: #38bdf8; }
 """
 
 
 class AgentTerminalWidget(QWidget):
-    _sig_event = pyqtSignal(str, str, str)
+    _sig_event = Signal(str, str, str)
+    wants_show = Signal()   # 有指令開始跑（AI 或使用者）：外層把終端打開
+    wants_hide = Signal()   # 使用者按收起，或 AI 自動開的終端跑完一段時間沒人用
 
     def __init__(self, agent_id: str, manager: TerminalManager,
                  name_of: Callable[[str], str] = lambda a: a, parent=None):
@@ -51,8 +55,19 @@ class AgentTerminalWidget(QWidget):
         self.btn_stop.clicked.connect(self._interrupt)
         self.btn_clear = QPushButton("清除畫面")
         self.btn_clear.clicked.connect(lambda: self.view.clear())
+        self.btn_hide = QPushButton("收起")
+        self.btn_hide.setToolTip("收起終端（有指令要跑時會自己跳出來）")
+        self.btn_hide.clicked.connect(self._user_hide)
         head.addWidget(self.btn_stop)
         head.addWidget(self.btn_clear)
+        head.addWidget(self.btn_hide)
+        self._replaying = False
+        self._auto_opened = False
+        from PySide6.QtCore import QTimer
+        self._auto_hide = QTimer(self)
+        self._auto_hide.setSingleShot(True)
+        self._auto_hide.setInterval(30000)
+        self._auto_hide.timeout.connect(self._maybe_auto_hide)
         lay.addLayout(head)
 
         self.view = QPlainTextEdit()
@@ -72,8 +87,10 @@ class AgentTerminalWidget(QWidget):
 
     # ------------------------------------------------ 綁定終端（串線後會換成共用的那個）
     def _rebind_threadsafe(self):
-        from PyQt5.QtCore import QTimer
-        QTimer.singleShot(0, self.rebind)
+        from PySide6.QtCore import QTimer
+        # 可能從終端的背景執行緒呼叫：帶 context（self）才會排到 UI 執行緒執行。
+        # PyQt5 會自動用綁定方法的物件當 context；PySide6 不會，不帶的話在背景執行緒永遠不會觸發。
+        QTimer.singleShot(0, self, self.rebind)
 
     def rebind(self):
         try:
@@ -86,8 +103,12 @@ class AgentTerminalWidget(QWidget):
             self.session = new
             new.add_listener(self._listener)
             self.view.clear()
-            for event, text, by in new.tail(400):
-                self._on_event(event, text, by)
+            self._replaying = True     # 重播舊紀錄不算「有新指令」，不要把終端彈出來
+            try:
+                for event, text, by in new.tail(400):
+                    self._on_event(event, text, by)
+            finally:
+                self._replaying = False
         self._update_title()
 
     def _update_title(self):
@@ -112,7 +133,33 @@ class AgentTerminalWidget(QWidget):
     def _esc(s: str) -> str:
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace(" ", "&nbsp;")
 
+    def _user_hide(self):
+        self._auto_opened = False
+        self._auto_hide.stop()
+        self.wants_hide.emit()
+
+    def open_for_user(self):
+        """使用者自己要下指令：打開並把游標放進輸入框"""
+        self._auto_opened = False
+        self._auto_hide.stop()
+        self.wants_show.emit()
+        self.input.setFocus()
+
+    def _maybe_auto_hide(self):
+        # AI 自己開的終端：跑完 30 秒、使用者沒在打字，就收回去
+        if self._auto_opened and not self.input.hasFocus() and not self.input.text():
+            self._auto_opened = False
+            self.wants_hide.emit()
+
     def _on_event(self, event: str, text: str, by: str):
+        if not self._replaying:
+            if event == "cmd":
+                self._auto_hide.stop()
+                if not self.isVisible():
+                    self._auto_opened = by != "user"
+                self.wants_show.emit()
+            elif event == "done" and self._auto_opened:
+                self._auto_hide.start()
         if event == "cmd":
             who = "你" if by == "user" else self.name_of(by) if by else ""
             tag = f"<span style='color:#94a3b8'>[{self._esc(who)}]</span> " if who else ""

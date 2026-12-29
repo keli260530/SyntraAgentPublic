@@ -24,6 +24,14 @@ from typing import Any, Dict, List, Optional, Set, Tuple
 from core.user_profile_manager import user_profile_manager
 
 
+SECURITY_LICENSE_ID = "syntra.dlc.security_shield"
+
+
+def license_id_of(mod: Dict[str, Any]) -> str:
+    """模組要用哪一張授權：module.json 的 license_id（幾個模組可以共用同一張），沒寫就用模組 id。"""
+    return str(mod.get("license_id") or mod.get("id") or "")
+
+
 class AddonModuleManager:
     """掃描、知情同意啟用/停用、以及動態載入可選配 DLC 模組"""
 
@@ -104,7 +112,13 @@ class AddonModuleManager:
         1. guardian / guardian-antimalware 明確勾選啟用；或
         2. official_security_shield 資料夾存在、具備合法 Ed25519 授權憑證，且未被手動停用。"""
         if self.is_enabled("guardian") or self.is_enabled("guardian-antimalware"):
-            return True
+            # Guardian 屬於付費資安防護：勾選了也要有資安盾授權才算數（以前勾了就免費開通）
+            try:
+                from core.licensing import has_valid_dlc_license
+                if has_valid_dlc_license(settings_manager, SECURITY_LICENSE_ID)[0]:
+                    return True
+            except Exception:
+                pass
         shield_dir = self.base_dir / "dlc" / "official_security_shield"
         if shield_dir.exists():
             try:
@@ -233,8 +247,9 @@ class AddonModuleManager:
                 cfg = settings_raw or {}
                 for parent_k, parent_name, _pdesc, children in FEATURE_TREE:
                     for child_k, child_name, child_desc, _tools in children:
-                        # sandbox 屬於隨主程式內建之基礎隔離環境，不歸入資安 DLC 子功能清單
-                        if child_k == "sandbox":
+                        # sandbox 屬於隨主程式內建之基礎隔離環境，不歸入資安 DLC 子功能清單；
+                        # safe_preview（安全預覽）建在同一個內建沙箱上、不需要 DLC，也一樣排除
+                        if child_k in ("sandbox", "safe_preview"):
                             continue
                         fkey = f"{parent_k}.{child_k}"
                         cur = bool(merged_subs[fkey]) if fkey in merged_subs else bool(feature_enabled(cfg, parent_k, child_k))
@@ -314,7 +329,7 @@ class AddonModuleManager:
         if enabled and mod.get("requires_license"):
             try:
                 from core.licensing import has_valid_dlc_license
-                lic_ok, _lic_msg = has_valid_dlc_license(dlc_id=module_id)
+                lic_ok, _lic_msg = has_valid_dlc_license(dlc_id=license_id_of(mod))
                 if not lic_ok:
                     return {
                         "ok": False,
@@ -438,7 +453,7 @@ class AddonModuleManager:
                 from core.licensing import get_dlc_content_key, has_valid_dlc_license
 
                 if mod_meta.get("requires_license"):
-                    ok_lic, _ = has_valid_dlc_license(dlc_id=mod_id)
+                    ok_lic, _ = has_valid_dlc_license(dlc_id=license_id_of(mod_meta))
                     if not ok_lic:
                         return None
                 ckey = get_dlc_content_key(mod_id)
@@ -473,7 +488,7 @@ class AddonModuleManager:
                 if mod.get("requires_license"):
                     try:
                         from core.licensing import has_valid_dlc_license
-                        lic_ok, _ = has_valid_dlc_license(dlc_id=mod["id"])
+                        lic_ok, _ = has_valid_dlc_license(dlc_id=license_id_of(mod))
                         if not lic_ok:
                             continue
                     except Exception:

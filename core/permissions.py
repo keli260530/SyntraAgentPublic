@@ -56,7 +56,7 @@ AGENT_PERMISSION_CATEGORIES: List[Tuple[str, str, str, str, Tuple[str, ...]]] = 
      ("browser_navigate", "browser_screenshot", "browser_extract", "browser_click", "browser_type", "browser_close",
       "open_url_for_user", "find_places", "extract_products")),
     ("web", "網路搜尋與讀取網頁", "搜尋網路、下載網頁內容、查新聞與行情", ASK,
-     ("web_search", "web_fetch", "news_search", "market_quote", "find_images")),
+     ("web_search", "web_fetch", "news_search", "market_quote", "find_images", "find_3d_assets", "get_3d_asset")),
     ("location", "取得目前位置", "用 Windows 定位服務查這台電腦現在的位置（找附近的餐廳、店家）；位置是個資", ASK,
      ("get_current_location",)),
     ("google_read", "讀取 Google 資料", "讀郵件、搜尋雲端硬碟、查看日曆", ALLOW,
@@ -85,6 +85,7 @@ FEATURE_TREE: List[Tuple[str, str, str, List[Tuple[str, str, str, Tuple[str, ...
         ("storm_shield", "大量病毒湧入減壓閥", "短時間大量威脅時批次處理", ()),
         ("sandbox", "沙箱隔離執行", "在隔離環境執行可疑程式或程式碼", ("sandbox_execute",)),
         ("cdr", "檔案消毒（CDR）", "移除文件中的巨集與主動內容", ("cdr_sanitize_file",)),
+        ("safe_preview", "安全預覽", "在沙箱裡把可疑文件轉成圖片再看，原檔的巨集與腳本不會執行", ("safe_preview_file",)),
         ("manual_scan", "手動病毒掃描", "讓 AI 依你的要求掃描檔案或資料夾", ("scan_antivirus", "scan_byovd_and_early_boot")),
     ]),
     ("self_protection", "系統自我保護", "保護 Syntra 本身不被關閉或接管", [
@@ -307,20 +308,38 @@ SENSITIVE_APP_CATEGORIES: List[Tuple[str, str, Tuple[str, ...]]] = [
 _INFO_CACHE: Dict[str, Tuple[str, str]] = {}
 
 
+_SHORT_WORD_RE = re.compile(r"[a-z0-9 ]{1,5}")
+_WORD_PATTERNS: Dict[str, Any] = {}
+_SENSITIVE_CACHE: Dict[str, Optional[Tuple[str, str]]] = {}
+
+
 def _kw_hit(word: str, hay: str) -> bool:
     # 短英文字（line、pay、cmd…）要整字比對，避免 online、display、cmdlet 誤判
-    if re.fullmatch(r"[a-z0-9 ]{1,5}", word):
-        return re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])", hay) is not None
+    pat = _WORD_PATTERNS.get(word)
+    if pat is None:
+        pat = (re.compile(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z0-9])")
+               if _SHORT_WORD_RE.fullmatch(word) else False)
+        _WORD_PATTERNS[word] = pat
+    if pat:
+        return pat.search(hay) is not None
     return word in hay
 
 
 def sensitive_category(key: str, name: str = "", publisher: str = "") -> Optional[Tuple[str, str]]:
     """這個程式屬於哪個敏感類別（回傳 (類別代碼, 中文名稱)），一般程式回傳 None。"""
     hay = " ".join([key or "", name or "", publisher or ""]).lower().replace("_", " ")
+    # 設定頁一次要判斷幾百個程式、每個比對上百個關鍵字；同樣的名稱只算一次
+    if hay in _SENSITIVE_CACHE:
+        return _SENSITIVE_CACHE[hay]
+    result: Optional[Tuple[str, str]] = None
     for code, label, words in SENSITIVE_APP_CATEGORIES:
         if any(_kw_hit(w, hay) for w in words):
-            return code, label
-    return None
+            result = (code, label)
+            break
+    if len(_SENSITIVE_CACHE) > 4096:
+        _SENSITIVE_CACHE.clear()
+    _SENSITIVE_CACHE[hay] = result
+    return result
 
 
 def _app_info(key: str) -> Optional[Tuple[str, str]]:
@@ -586,7 +605,10 @@ def summarize_permissions_for_llm(
     """
     all_tools = set(_TOOL_CATEGORY.keys()) | set(_TOOL_FEATURE.keys()) | set(_GOOGLE_TOOL_SCOPE.keys()) | set(ANTIVIRUS_DLC_TOOLS)
     denied_tools: Dict[str, str] = {}
+    locked_tools: Dict[str, str] = {}     # 只是設定沒開：工具照樣看得到，用到時系統會跳通知讓使用者決定
     ask_tools: Dict[str, str] = {}
+    from . import setting_gate
+    muted = set((settings or {}).get("setting_notice_muted") or [])
 
     for tool_name in sorted(all_tools):
         if dlc_antivirus_enabled is False and tool_name in ANTIVIRUS_DLC_TOOLS:
@@ -594,9 +616,20 @@ def summarize_permissions_for_llm(
             continue
         level, why = check_tool(settings, tool_name)
         if level == DENY:
-            denied_tools[tool_name] = why
+            item = setting_gate.for_tool(settings or {}, tool_name)
+            can_ask = setting_gate.NOTIFIER is not None and item is not None and item["id"] not in muted
+            (locked_tools if can_ask else denied_tools)[tool_name] = why
         elif level == ASK:
             ask_tools[tool_name] = why
+
+    # 需要使用者自行安裝的選配元件沒裝：工具直接從清單拿掉，AI 不會規劃、也不會呼叫後才失敗
+    try:
+        from .safe_preview import SAFE_PREVIEW_UNAVAILABLE, renderer_installed
+        if "safe_preview_file" not in denied_tools and not renderer_installed():
+            denied_tools["safe_preview_file"] = SAFE_PREVIEW_UNAVAILABLE
+            ask_tools.pop("safe_preview_file", None)
+    except Exception:
+        pass
 
     lines: List[str] = []
     if denied_tools:
@@ -609,11 +642,21 @@ def summarize_permissions_for_llm(
             lines.append(f"- 禁止原因「{reason}」→ 禁用工具：{', '.join(tools)}")
         lines.append("若使用者的要求需要上述被禁止的工具，請直接告知該權限已拒絕或該 DLC 未啟用，不要硬試或假裝執行。")
 
+    if locked_tools:
+        reasons: Dict[str, List[str]] = {}
+        for t, r in locked_tools.items():
+            reasons.setdefault(r, []).append(t)
+        lines.append("[設定還沒打開的工具 — 使用者這次的要求真的需要時照常呼叫一次，系統會跳通知說明原因，讓使用者決定要不要打開；"
+                     "不是必要就不要呼叫。使用者沒有打開時不要繞過，改用別的做法或直接說明]：")
+        for reason, tools in reasons.items():
+            lines.append(f"- {reason}：{', '.join(tools)}")
+
     if ask_tools:
         lines.append(f"[需人工確認工具]：{', '.join(sorted(ask_tools.keys()))}（呼叫時系統會先請求使用者核准）。")
 
     return {
         "denied_tools": denied_tools,
+        "locked_tools": locked_tools,
         "ask_tools": ask_tools,
         "prompt_notice": "\n".join(lines),
     }

@@ -16,6 +16,7 @@ OOP 模組化架構（零關鍵字 NLU 誤判、全電腦環境與跨世代模�
 from __future__ import annotations
 
 from dataclasses import dataclass
+import threading
 import logging
 import math
 import re
@@ -34,7 +35,7 @@ _PARAM_SIZE_RE = re.compile(r"^(\d+(?:\.\d+)?)b$")
 
 # ── 難度分工 ──────────────────────────────────────────────────────────────
 # 規劃 AI 判斷的難度等級 → 這一級需要的模型「實力」門檻（0~1，對應 CapabilityVector.strength()）
-LEVEL_LABELS: Dict[int, str] = {1: "簡單", 2: "一般", 3: "複雜", 4: "高難"}
+LEVEL_LABELS: Dict[int, str] = {1: "簡單", 2: "中等", 3: "困難", 4: "終極"}
 LEVEL_NEED: Dict[int, float] = {1: 0.35, 2: 0.55, 3: 0.70, 4: 0.82}
 TASK_TYPES = ("vision", "reasoning", "coding", "agent", "writing", "fast", "general")
 TASK_TYPE_LABELS: Dict[str, str] = {
@@ -72,6 +73,10 @@ class CapabilityVector:
     rated_strength: Optional[float] = None  # AI 評過的綜合實力（model_tier_book）；有就優先用
     rated_skills: bool = False              # 各項專長是否來自 AI 評分（否則是名稱推估）
     is_chat: bool = True
+    tier: int = 0                           # 官方定位分級 1 簡單／2 中等／3 困難／4 終極（core/model_tiers）；0＝沒分
+    tier_why: str = ""
+    tier_official: bool = False
+    fresh: float = 0.5                      # 在自家系列裡有多新（0~1）
 
     def as_bool_flags(self) -> Dict[str, bool]:
         return {
@@ -83,6 +88,12 @@ class CapabilityVector:
 
     def strength(self) -> float:
         """綜合實力（0~1），用來和難度等級的門檻比對：AI 評過就用評分，否則用名稱推估。"""
+        if self.tier_official:                 # 有官方定位：照等級放進對應區間，同級再比評分與新舊
+            from core.model_tiers import place
+            return place(self.tier, self._raw_strength(), self.fresh)
+        return self._raw_strength()
+
+    def _raw_strength(self) -> float:
         if self.rated_strength is not None:
             return round(float(self.rated_strength), 3)
         return round(0.6 * self.tier_quality + 0.2 * self.reasoning + 0.2 * self.coding, 3)
@@ -376,7 +387,9 @@ class ModelRouter:
         base_url: str = "",
         full_id: str = "",
         probe_local: bool = False,
+        known: Optional[Dict[str, Any]] = None,
     ) -> CapabilityVector:
+        """known：呼叫端已經查好的 {"meta", "rated"}（一次算上千個模型時，不必每個都重找檔案）。"""
         local_prof = None
         if probe_local and ("127.0.0.1" in base_url or "localhost" in base_url):
             try:
@@ -393,7 +406,7 @@ class ModelRouter:
         api_meta = None
         try:  # 各家抓模型清單時附的官方資訊（不只 OpenRouter）
             from core import model_meta
-            api_meta = model_meta.lookup(model_id, base_url)
+            api_meta = known["meta"] if known else model_meta.lookup(model_id, base_url)
         except Exception:
             api_meta = None
         vec = ModelCapabilityIntrospector.inspect(
@@ -411,7 +424,7 @@ class ModelRouter:
             vec.is_chat = api_meta["chat"]
         try:  # AI 評過的實力與「是不是對話模型」優先於名稱推估
             from core import model_tier_book
-            rated = model_tier_book.lookup(model_id)
+            rated = known["rated"] if known else model_tier_book.lookup(model_id)
             if rated:
                 if rated.get("strength") is not None:   # 只有實測紀錄、還沒評分的模型沒有 strength
                     vec.rated_strength = float(rated.get("strength"))
@@ -453,7 +466,46 @@ class ModelRouter:
                 vec.tool_use = min(vec.tool_use, 0.05)
         if no_tools:
             vec.tool_use = min(vec.tool_use, 0.3)
+        try:   # 官方定位分級
+            from core import model_tiers
+            if vec.rated_strength is None:
+                vec.rated_strength = getattr(self, "_borrowed", {}).get(model_id)
+            t = model_tiers.classify(model_id, api_meta, vec.rated_strength, getattr(self, "_newest", None),
+                                     vec.param_billions)
+            vec.tier, vec.tier_why, vec.tier_official, vec.fresh = t["tier"], t["why"], t["official"], t["fresh"]
+        except Exception:
+            pass
         return vec
+
+    _VEC_LOCK = threading.RLock()
+
+    def _vectors(self, pool: List[Dict[str, Any]], catalog: List[Dict[str, Any]]) -> List[Tuple[Dict[str, Any], CapabilityVector]]:
+        """每個模型的能力與分級：算一次就記住，模型清單、評分或官方資訊有變才重算（接上千個模型時差很多）。"""
+        from core import model_meta, model_tier_book, model_tiers
+        try:
+            from core.llm_client import llm_client
+            no_tools = frozenset(llm_client.no_native_tools)
+        except Exception:
+            no_tools = frozenset()
+        stamp = (id(model_tier_book.load()), model_meta.revision(), no_tools, len(self.VISION_KEYWORDS),
+                 len(self.REASONING_KEYWORDS), len(self.CODING_KEYWORDS), len(self.FAST_KEYWORDS),
+                 hash(tuple(m["full_id"] for m in catalog)))
+        with self._VEC_LOCK:                 # 語音前台會在另一條執行緒挑模型：不能看到算到一半的資料
+            if getattr(self, "_vec_stamp", None) != stamp:
+                self._newest = model_tiers.newest_versions(m["model_id"] for m in catalog)
+                self._vec_cache, self._vec_stamp = {}, stamp
+                self._vec_keep = model_tier_book.load()     # 留住參考，id 才不會被重用
+                self._borrowed = model_tiers.borrow_ratings([m["model_id"] for m in catalog], self._vec_keep)
+            out, book = [], self._vec_keep
+            for m in pool:
+                k = (m["full_id"], m.get("base_url", ""))
+                v = self._vec_cache.get(k)
+                if v is None:
+                    v = self._vec_cache[k] = self.inspect_capability_vector(
+                        m["model_id"], base_url=m.get("base_url", ""), full_id=m["full_id"],
+                        known={"meta": m["meta"], "rated": book.get(model_tier_book._key(m["model_id"]))} if "meta" in m else None)
+                out.append((m, v))
+            return out
 
     def classify_model(self, model_id: str) -> Dict[str, bool]:
         """回傳模型四大核心能力布林字典（相容既有介面，內部由結構化能力自省器驅動）。"""
@@ -492,7 +544,16 @@ class ModelRouter:
         score = 0.0
 
         # 1. 難度分工（主軸）：實力不足重扣；實力過剩小扣（簡單事不佔用旗艦，省時間與額度）
-        score += 60.0 - gap * 25.0 if gap >= 0 else 60.0 + gap * 160.0
+        if vec.tier_official:
+            # 有官方定位：先看等級對不對，同一級裡越強、越新的越前面；專長不夠的照樣扣
+            d = vec.tier - lv
+            inner = 0.6 * vec._raw_strength() + 0.4 * vec.fresh
+            score += 60.0 + 12.0 * inner if d == 0 else 56.0 - 6.0 * d if d > 0 else 60.0 + 30.0 * d + 12.0 * inner
+            sk = vec.skill(task_type)
+            if sk is not None and sk < LEVEL_NEED[lv]:
+                score -= (LEVEL_NEED[lv] - sk) * 100.0
+        else:
+            score += 60.0 - gap * 25.0 if gap >= 0 else 60.0 + gap * 160.0
         if lv == 1:
             score += vec.fast * 20.0           # 簡單：回得快最重要
         elif lv == 4:
@@ -598,8 +659,7 @@ class ModelRouter:
             pool = [m for m in pool if _qc.is_available(m["full_id"])] or pool
         except Exception:
             pass
-        vecs = [(m, self.inspect_capability_vector(m["model_id"], base_url=m.get("base_url", ""),
-                                                   full_id=m["full_id"])) for m in pool]
+        vecs = self._vectors(pool, catalog)
         vecs = [(m, v) for m, v in vecs if v.is_chat] or vecs   # 嵌入／OCR／語音／生圖等不分派
         try:
             from core import model_self_profile as msp
@@ -614,13 +674,15 @@ class ModelRouter:
         scored.sort(key=lambda t: (-t[0], t[1]))
 
         tag = f"🧭 難度分工（{LEVEL_LABELS[lv]}・{TASK_TYPE_LABELS.get(task_type, '🛡️ 一般')}）"
-        candidates = [make(m, f"{tag} -> [{m['display_name']}]", vec=v) for _s, _i, m, v in scored]
-
-        healthy = [c for c in candidates if self.is_node_healthy(c["item"]["full_id"])]
-        cooling = [c for c in candidates if not self.is_node_healthy(c["item"]["full_id"])]
-        for c in cooling:
-            c["routing_reason"] = f"⏳ 最近失敗、冷卻中 | {c['routing_reason']}"
-        ordered = healthy + cooling
+        # 先排好順序，只替真的會用到的前幾個準備連線（接了上千個模型時，全部準備一次要等幾十秒）
+        ranked = [(m, v, self.is_node_healthy(m["full_id"])) for _s, _i, m, v in scored]
+        ranked = [r for r in ranked if r[2]] + [r for r in ranked if not r[2]]
+        soft_id = (soft_preferred or "").strip()
+        if max_candidates:
+            n = max(1, int(max_candidates))
+            ranked = ranked[:n] + [r for r in ranked[n:] if soft_id and r[0]["full_id"] == soft_id]
+        ordered = [make(m, ("" if ok else "⏳ 最近失敗、冷卻中 | ") + f"{tag} -> [{m['display_name']}]", vec=v)
+                   for m, v, ok in ranked]
         # 團隊分派的模型（core/team_roster）：排第一，但不鎖死——失敗照常換下一個候選
         soft = (soft_preferred or "").strip()
         if soft:

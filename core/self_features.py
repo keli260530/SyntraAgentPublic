@@ -84,10 +84,10 @@ def available() -> bool:
 
 def attach(main_window, brain=None, loop: Optional[asyncio.AbstractEventLoop] = None) -> None:
     """在 UI 執行緒呼叫：之後 AI 執行緒可以安全地讀／操作介面。"""
-    from PyQt5.QtCore import QObject, pyqtSignal, Qt, QTimer
+    from PySide6.QtCore import QObject, Signal, Qt, QTimer
 
     class _Bridge(QObject):
-        run = pyqtSignal(object)
+        run = Signal(object)
 
         def __init__(self):
             super().__init__()
@@ -140,7 +140,7 @@ def _first_line(s: str) -> str:
 
 
 def _form_label(w) -> str:
-    from PyQt5.QtWidgets import QFormLayout, QLabel
+    from PySide6.QtWidgets import QFormLayout, QLabel
     p = w.parentWidget()
     lay = p.layout() if p is not None else None
     if isinstance(lay, QFormLayout):
@@ -168,8 +168,10 @@ def _name_of(w, kind: str) -> str:
 
 
 def _kind_of(w) -> Optional[str]:
-    from PyQt5.QtWidgets import (QAbstractButton, QCheckBox, QRadioButton, QComboBox, QLineEdit,
-                                 QAbstractSpinBox, QTextEdit, QPlainTextEdit)
+    from PySide6.QtWidgets import (
+        QAbstractButton, QCheckBox, QRadioButton, QComboBox, QLineEdit, QAbstractSpinBox, QTextEdit,
+        QPlainTextEdit
+    )
     if isinstance(w, (QCheckBox, QRadioButton)):
         return "toggle"
     if isinstance(w, QAbstractButton):
@@ -197,7 +199,7 @@ def _excluded_roots(win) -> List[Any]:
 
 def _path_of(w, top) -> Tuple[List[str], bool]:
     """分頁名稱、群組標題、列表項目內容 → 路徑；回傳 (路徑, 是否為動態列表項目)。"""
-    from PyQt5.QtWidgets import QTabWidget, QGroupBox, QAbstractItemView, QLabel, QStackedWidget
+    from PySide6.QtWidgets import QTabWidget, QGroupBox, QAbstractItemView, QLabel, QStackedWidget
     parts: List[str] = []
     dynamic = False
     child, p = w, w.parentWidget()
@@ -222,7 +224,7 @@ def _path_of(w, top) -> Tuple[List[str], bool]:
 
 def _reachable(w, top) -> bool:
     """被明確隱藏的元件不算；沒選到的分頁頁面算（切過去就看得到）。"""
-    from PyQt5.QtWidgets import QStackedWidget
+    from PySide6.QtWidgets import QStackedWidget
     p = w
     while p is not None and p is not top:
         parent = p.parentWidget()
@@ -233,7 +235,7 @@ def _reachable(w, top) -> bool:
 
 
 def _value_of(w, kind: str) -> Any:
-    from PyQt5.QtWidgets import QLineEdit, QComboBox, QAbstractSpinBox
+    from PySide6.QtWidgets import QLineEdit, QComboBox, QAbstractSpinBox
     try:
         if kind == "toggle":
             return bool(w.isChecked()) if w.isCheckable() else None
@@ -255,7 +257,7 @@ def _value_of(w, kind: str) -> Any:
 
 
 def _top_windows() -> List[Tuple[str, Any]]:
-    from PyQt5.QtWidgets import QApplication, QMenu
+    from PySide6.QtWidgets import QApplication, QMenu
     main = _state["main"]
     out: List[Tuple[str, Any]] = [("主視窗", main)] if main is not None else []
     app = QApplication.instance()
@@ -268,9 +270,15 @@ def _top_windows() -> List[Tuple[str, Any]]:
     return out
 
 
+THEME_FEATURE_NAME = "外觀主題"
+UPDATE_FEATURE_NAME = "檢查軟體更新"
+_UPDATE_SENTINEL = "__syntra_update__"
+_THEME_SENTINEL = "__syntra_theme__"
+
+
 def snapshot_sync() -> List[Dict[str, Any]]:
     """（UI 執行緒）讀出目前所有可操作的功能；每筆附 _w 指回元件。"""
-    from PyQt5.QtWidgets import QWidget, QTabWidget, QMenuBar, QMenu
+    from PySide6.QtWidgets import QWidget, QTabWidget, QMenuBar, QMenu
     feats: List[Dict[str, Any]] = []
     for area, top in _top_windows():
         excluded = _excluded_roots(top) if top is _state["main"] else []
@@ -311,6 +319,26 @@ def snapshot_sync() -> List[Dict[str, Any]]:
                     feats.append({"name": nm[:MAX_NAME], "path": [area, title], "kind": "action",
                                   "help": _first_line(sub.toolTip()) if sub.toolTip() != sub.text() else "",
                                   "enabled": sub.isEnabled(), "_w": sub, "dynamic": False})
+    # 外觀主題：不用打開設定視窗也能用對話切換（深色／淺色／跟隨系統）
+    try:
+        from ui import theme as _theme
+        _m = _theme.manager()
+        feats.append({"name": THEME_FEATURE_NAME, "path": ["設定", "一般"], "kind": "combo",
+                      "help": "介面深淺色：" + "／".join(_theme.MODE_LABELS.values())
+                              + "（深色模式、淺色模式、亮色、暗色、跟隨 Windows 系統色彩）",
+                      "enabled": True, "value": _theme.MODE_LABELS.get(_m.mode, _m.mode),
+                      "options": list(_theme.MODE_LABELS.values()), "_w": _THEME_SENTINEL, "dynamic": False})
+    except Exception:
+        pass
+    # 軟體更新：用對話檢查／打開更新說明（真的安裝還是要使用者在對話框按「更新並重開」）
+    try:
+        from ui import update_ui as _uu
+        if _uu.controller() is not None:
+            feats.append({"name": UPDATE_FEATURE_NAME, "path": ["設定", "一般", "軟體更新"], "kind": "action",
+                          "help": "檢查 GitHub 上有沒有新版本；有的話打開更新說明（下載好可以更新並重開）",
+                          "enabled": True, "_w": _UPDATE_SENTINEL, "dynamic": False})
+    except Exception:
+        pass
     # 同一路徑同名（例如列表裡每列都有的按鈕）→ 加序號區分
     seen: Dict[str, int] = {}
     for f in feats:
@@ -522,11 +550,32 @@ def _resolve(feats: List[Dict[str, Any]], fid: str) -> Optional[Dict[str, Any]]:
 
 
 def _apply_sync(f: Dict[str, Any], value: Any) -> Dict[str, Any]:
-    """（UI 執行緒）真的去操作；按鈕用排程的方式按，避免對話框 exec_() 卡住這裡。"""
-    from PyQt5.QtCore import QTimer
-    from PyQt5.QtWidgets import QTabWidget, QStackedWidget, QComboBox, QLineEdit, QAbstractSpinBox, QAction
+    """（UI 執行緒）真的去操作；按鈕用排程的方式按，避免對話框 exec() 卡住這裡。"""
+    from PySide6.QtCore import QTimer
+    from PySide6.QtWidgets import QTabWidget, QStackedWidget, QComboBox, QLineEdit, QAbstractSpinBox
+    from PySide6.QtGui import QAction
     kind = f["kind"]
     w = f["_w"]
+    if isinstance(w, str) and w == _THEME_SENTINEL:
+        from ui import theme as _theme
+        try:
+            res = _theme.manager().set_mode(str(value or "").strip())
+        except ValueError:
+            return {"error": "外觀主題只有這幾種選項", "options": list(_theme.MODE_LABELS.values())}
+        label = _theme.MODE_LABELS.get(res.get("mode", ""), res.get("mode"))
+        eff = "淺色" if res.get("effective") == "light" else "深色"
+        extra = f"（目前 Windows 是{eff}）" if res.get("mode") == "system" else ""
+        return {"done": f"外觀主題已改成「{label}」{extra}，已記住設定"}
+    if isinstance(w, str) and w == _UPDATE_SENTINEL:
+        from ui import update_ui as _uu
+        c = _uu.controller()
+        if c is None:
+            return {"error": "更新功能還沒準備好"}
+        if c.has_update():
+            QTimer.singleShot(0, c.open_dialog)
+            return {"done": f"有新版本 {c._version()}，已打開更新說明；要使用者自己按「更新並重開」"}
+        c.check(force=True)
+        return {"done": "已在背景檢查更新，有新版本會跳提示"}
     if kind == "tab":
         tw, idx = w
         tw.setCurrentIndex(idx)
@@ -570,7 +619,7 @@ def _apply_sync(f: Dict[str, Any], value: Any) -> Dict[str, Any]:
             return {"error": f"「{f['name']}」沒有「{target}」這個選項", "options": texts[:30]}
         w.setCurrentIndex(idx)
         try:
-            w.activated[int].emit(idx)
+            w.activated.emit(idx)  # Qt 6：activated 只剩 int 版本，不用下標
         except Exception:
             pass
         return {"done": f"「{f['name']}」已選「{texts[idx]}」"}

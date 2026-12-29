@@ -12,19 +12,11 @@ Syntra 互動式首次上手引導精靈（完整 5 語系：zh_TW / zh_CN / en 
 import webbrowser
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import Qt, pyqtSignal
-from PyQt5.QtGui import QFont
-from PyQt5.QtWidgets import (
-    QApplication,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QPushButton,
-    QScrollArea,
-    QStackedWidget,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStackedWidget,
+    QVBoxLayout, QWidget
 )
 
 from core.i18n import SUPPORTED_LANGUAGES, i18n
@@ -48,7 +40,7 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         "s1_title": "歡迎來到 Syntra 星樞",
         "s1_sub": "你的 Windows 本機智能 Agent：不只會聊天，還能讀寫本機檔案、操控桌面軟體、自由切換 9 大雲端 API 或離線地端模型。",
         "s1_lang_label": "選擇介面語言（即時生效）",
-        "s1_tip": "提示：隨時可在上方「設定 → 語言」更改，或從「說明」選單重新開啟本引導。",
+        "s1_tip": "提示：語言隨時可在左下「設定 → 常規與語言」更改；這份引導也能從左下「更多 → 說明」重新打開。",
         "s2_badge": "STEP 2 · 連接 AI 大腦",
         "s2_title": "30 秒接通你的 AI 模型",
         "s2_sub": "Syntra 採 BYOK（自備金鑰）與地端混合架構，不綁死單一廠商。官網已整理好免費與付費 9 大 API 申請步驟與地端 Ollama 教學：",
@@ -66,7 +58,18 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
             ("🛡️ 不打擾與高風險確認", "偵測到你在打遊戲或看影片會自動暫停讓出滑鼠鍵盤；凡涉及聊天發訊、下單結帳或刪檔，都會先彈窗請你確認。"),
             ("🧩 模組化 DLC 與 MCP 擴充", "核心主程式保持輕量快速；進階資安防毒哨兵等模組採 DLC 按需動態載入，未啟用零負擔。"),
         ],
-        "s4_badge": "STEP 4 · 立即體驗",
+        "tour_badge": "STEP 4 · 認識新介面",
+        "tour_title": "東西都在哪裡？",
+        "tour_sub": "介面分成左側功能列、上方代理卡片和中間的對話。幾個最常用的位置：",
+        "tour_cards": [
+            ("☰ 左側圖示列", "對話、檔案、自動化、監看、連接、安全；再點一次就收起。左下「更多」有設定、API 金鑰、勿擾和說明。"),
+            ("⌨️ Ctrl+K 找任何功能", "忘記功能在哪就按 Ctrl+K 打字搜尋，設定和工具都找得到。"),
+            ("🔀 聚焦・並排・畫布・總覽", "頂端切換檢視。並排在 3 個以上代理時變成輪播：左右拖、點兩側或 Ctrl+Shift+←／→ 換頁。"),
+            ("🔎 搜尋對話", "左側對話上方的搜尋框，標題和內容都找得到；多個關鍵字用空白隔開。"),
+            ("🎨 代理顏色", "黃色執行中、紅色出錯或額度用完、藍色等你回覆、綠色待命或完成。"),
+            ("🔄 自動更新", "開機後會檢查新版本，在背景下載好才問你要不要更新；可在「設定 → 常規與語言」關掉自動下載。"),
+        ],
+        "s4_badge": "STEP 5 · 立即體驗",
         "s4_title": "點一下，讓 Syntra 幫你跑第一個任務",
         "s4_sub": "選一個無害的示範指令，精靈會自動關閉並在主畫面開始執行（或直接點右下角進入主畫面）：",
         "s4_demos": [
@@ -87,7 +90,7 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         "s1_title": "欢迎来到 Syntra 星枢",
         "s1_sub": "你的 Windows 本地智能 Agent：不仅能对话，还能读写本地文件、操控桌面软件，并自由切换 9 大云端 API 或离线本地模型。",
         "s1_lang_label": "选择界面语言（即时生效）",
-        "s1_tip": "提示：随时可在顶部「设置 → 语言」更改，或从「帮助」菜单重新打开本引导。",
+        "s1_tip": "提示：语言随时可在左下「设置 → 常规与语言」更改；本引导也能从左下「更多 → 帮助」重新打开。",
         "s2_badge": "STEP 2 · 连接 AI 大脑",
         "s2_title": "30 秒接通你的 AI 模型",
         "s2_sub": "Syntra 采用 BYOK（自带密钥）与本地混合架构，不锁定单一厂商。官网已整理好 9 大 API 申请步骤与本地 Ollama 教程：",
@@ -105,7 +108,18 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
             ("🛡️ 免打扰与高风险确认", "检测到你在玩游戏或看视频会自动暂停让出键鼠；涉及聊天发消息、下单支付或删文件，都会先弹窗确认。"),
             ("🧩 模块化 DLC 与 MCP 扩展", "核心主程序保持轻量高速；高级安全防毒哨兵等模块按需动态加载，未启用零开销。"),
         ],
-        "s4_badge": "STEP 4 · 立即体验",
+        "tour_badge": "STEP 4 · 认识新界面",
+        "tour_title": "东西都在哪里？",
+        "tour_sub": "界面分为左侧功能栏、上方代理卡片和中间的对话。几个最常用的位置：",
+        "tour_cards": [
+            ("☰ 左侧图标栏", "对话、文件、自动化、监看、连接、安全；再点一次就收起。左下「更多」里有设置、API 密钥、勿扰和帮助。"),
+            ("⌨️ Ctrl+K 查找任何功能", "忘记功能在哪就按 Ctrl+K 输入搜索，设置和工具都能找到。"),
+            ("🔀 聚焦・并排・画布・总览", "顶部切换视图。并排在 3 个以上代理时变成轮播：左右拖动、点两侧或 Ctrl+Shift+←／→ 翻页。"),
+            ("🔎 搜索对话", "左侧对话上方的搜索框，标题和内容都能找到；多个关键词用空格隔开。"),
+            ("🎨 代理颜色", "黄色执行中、红色出错或额度用完、蓝色等你回复、绿色待命或完成。"),
+            ("🔄 自动更新", "开机后会检查新版本，在后台下载好才问你是否更新；可在「设置 → 常规与语言」关闭自动下载。"),
+        ],
+        "s4_badge": "STEP 5 · 立即体验",
         "s4_title": "点一下，让 Syntra 帮你跑第一个任务",
         "s4_sub": "任选一个安全示例指令，引导将自动关闭并在主界面开始执行（或直接点击右下角进入主界面）：",
         "s4_demos": [
@@ -126,7 +140,7 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         "s1_title": "Welcome to Syntra",
         "s1_sub": "Your native Windows AI Agent: beyond chat—read/write local files, operate desktop apps, and freely switch across 9 cloud APIs or offline local models.",
         "s1_lang_label": "Choose Display Language (Instant)",
-        "s1_tip": "Tip: You can switch languages anytime under Settings → Language, or reopen this guide from the Help menu.",
+        "s1_tip": "Tip: Change the language anytime in Settings (bottom left) → General & Language, or reopen this guide from More → Help.",
         "s2_badge": "STEP 2 · CONNECT YOUR AI BRAIN",
         "s2_title": "Connect a Model in 30 Seconds",
         "s2_sub": "Syntra is BYOK + local-first with zero vendor lock-in. Our website already includes step-by-step guides for all 9 API providers and local Ollama setup:",
@@ -144,7 +158,18 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
             ("🛡️ Do-Not-Disturb & Approval Gates", "Auto-pauses when you are gaming or watching videos. Always asks for your confirmation before sending messages, checking out, or deleting files."),
             ("🧩 Modular DLC & MCP Extensions", "Keeps the core lightweight and fast. Advanced security sentinels are loaded dynamically on demand only when their DLC is enabled."),
         ],
-        "s4_badge": "STEP 4 · TRY IT NOW",
+        "tour_badge": "STEP 4 · THE NEW LAYOUT",
+        "tour_title": "Where is everything?",
+        "tour_sub": "The window has a left icon rail, agent cards on top, and the chat in the middle. The places you'll use most:",
+        "tour_cards": [
+            ("☰ Left icon rail", "Chat, Files, Automation, Monitor, Connect, Security — click again to collapse. More (bottom left) holds Settings, API keys, Do Not Disturb and Help."),
+            ("⌨️ Ctrl+K finds anything", "Forgot where something is? Press Ctrl+K and type; every feature and setting is searchable."),
+            ("🔀 Focus · Side by side · Canvas · Overview", "Switch views at the top. With 3+ agents, side by side becomes a carousel: drag, click a side, or press Ctrl+Shift+←/→."),
+            ("🔎 Search conversations", "The box above your conversations searches titles and message content; separate several words with spaces."),
+            ("🎨 Agent colors", "Yellow = running, red = error or quota used up, blue = waiting for you, green = idle or done."),
+            ("🔄 Automatic updates", "New versions are checked at startup and downloaded in the background; you choose when to install. Turn off auto-download in Settings → General & Language."),
+        ],
+        "s4_badge": "STEP 5 · TRY IT NOW",
         "s4_title": "Run Your First Task in One Click",
         "s4_sub": "Pick a safe starter prompt below to close this wizard and watch Syntra work (or click Finish to enter the workspace):",
         "s4_demos": [
@@ -165,7 +190,7 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         "s1_title": "Syntra へようこそ",
         "s1_sub": "Windows ネイティブ AI エージェント：チャットだけでなく、ローカルファイルの操作、デスクトップアプリ制御、9大クラウド API とローカル LLM の自由な切替に対応。",
         "s1_lang_label": "表示言語を選択（即時反映）",
-        "s1_tip": "ヒント：言語は「設定 → 言語」からいつでも変更でき、このガイドも「ヘルプ」メニューから再表示できます。",
+        "s1_tip": "ヒント：言語は左下の「設定 → 一般と言語」からいつでも変更でき、このガイドは「その他 → ヘルプ」から再表示できます。",
         "s2_badge": "STEP 2 · AI モデルを接続",
         "s2_title": "30 秒で AI モデルをセットアップ",
         "s2_sub": "Syntra は BYOK（独自キー）とローカル実行の両方に対応。公式サイトに 9 大 API の取得手順とローカル Ollama 導入ガイドを用意しています：",
@@ -183,7 +208,18 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
             ("🛡️ 邪魔しない設計＆重要操作の確認", "ゲームや動画視聴を検知すると自動一時停止。メッセージ送信・決済・ファイル削除の前には必ず確認ダイアログを表示します。"),
             ("🧩 DLC ＆ MCP による軽量拡張", "本体は軽量・高速に保ち、高度なセキュリティ監視モジュール等は DLC 有効時のみ動的に読み込みます。"),
         ],
-        "s4_badge": "STEP 4 · すぐ試してみる",
+        "tour_badge": "STEP 4 · 新しい画面",
+        "tour_title": "どこに何がある？",
+        "tour_sub": "画面は左のアイコン列、上のエージェントカード、中央の会話でできています。よく使う場所：",
+        "tour_cards": [
+            ("☰ 左のアイコン列", "会話・ファイル・自動化・モニター・接続・セキュリティ。もう一度押すと閉じます。左下の「その他」に設定・API キー・おやすみモード・ヘルプがあります。"),
+            ("⌨️ Ctrl+K で何でも検索", "機能の場所を忘れたら Ctrl+K を押して入力。設定もツールも探せます。"),
+            ("🔀 フォーカス・並べて表示・キャンバス・一覧", "上部で表示を切り替え。エージェントが 3 つ以上だと並べて表示はカルーセルになり、ドラッグ・両側クリック・Ctrl+Shift+←／→ で切り替えます。"),
+            ("🔎 会話を検索", "会話一覧の上の検索欄で、タイトルと内容の両方を検索できます。複数の語はスペースで区切ります。"),
+            ("🎨 エージェントの色", "黄＝実行中、赤＝エラーまたは利用上限、青＝あなたの返事待ち、緑＝待機中または完了。"),
+            ("🔄 自動アップデート", "起動時に新しいバージョンを確認し、バックグラウンドでダウンロードしてから更新するか確認します。「設定 → 一般と言語」で自動ダウンロードをオフにできます。"),
+        ],
+        "s4_badge": "STEP 5 · すぐ試してみる",
         "s4_title": "ワンクリックで最初のタスクを実行",
         "s4_sub": "安全なサンプルを選んで動作を体験できます（または右下のボタンでそのままメイン画面へ）：",
         "s4_demos": [
@@ -204,7 +240,7 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         "s1_title": "Syntra에 오신 것을 환영합니다",
         "s1_sub": "Windows 네이티브 AI 에이전트: 단순 채팅을 넘어 로컬 파일 관리, 데스크톱 앱 제어, 9대 클라우드 API 및 오프라인 로컬 모델을 자유롭게 전환합니다.",
         "s1_lang_label": "표시 언어 선택 (즉시 적용)",
-        "s1_tip": "팁: 언어는 상단「설정 → 언어」에서 언제든 바꿀 수 있으며, 이 가이드는「도움말」메뉴에서 다시 열 수 있습니다.",
+        "s1_tip": "팁: 언어는 왼쪽 아래「설정 → 일반 및 언어」에서 언제든 바꿀 수 있고, 이 가이드는「더 보기 → 도움말」에서 다시 열 수 있습니다.",
         "s2_badge": "STEP 2 · AI 모델 연결",
         "s2_title": "30초 만에 AI 모델 연결하기",
         "s2_sub": "Syntra는 BYOK(개인 키)와 로컬 모델을 모두 지원합니다. 공식 웹사이트에 9대 API 발급 방법과 로컬 Ollama 설치 가이드가 준비되어 있습니다:",
@@ -222,7 +258,18 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
             ("🛡️ 방해 금지 및 고위험 승인", "게임이나 영상 시청 중에는 자동으로 일시 정지합니다. 메시지 전송, 결제, 파일 삭제 전에는 반드시 확인을 요청합니다."),
             ("🧩 모듈형 DLC 및 MCP 확장", "핵심 본체는 가볍고 빠르게 유지하며, 고급 보안 감시 모듈은 DLC 활성화 시에만 동적으로 로드됩니다."),
         ],
-        "s4_badge": "STEP 4 · 바로 체험하기",
+        "tour_badge": "STEP 4 · 새 화면 알아보기",
+        "tour_title": "무엇이 어디에 있나요?",
+        "tour_sub": "화면은 왼쪽 아이콘 막대, 위쪽 에이전트 카드, 가운데 대화로 이루어져 있습니다. 자주 쓰는 곳:",
+        "tour_cards": [
+            ("☰ 왼쪽 아이콘 막대", "대화·파일·자동화·모니터·연결·보안. 한 번 더 누르면 접힙니다. 왼쪽 아래「더 보기」에 설정·API 키·방해 금지·도움말이 있습니다."),
+            ("⌨️ Ctrl+K로 무엇이든 찾기", "기능 위치가 기억나지 않으면 Ctrl+K를 누르고 입력하세요. 설정과 도구를 모두 찾을 수 있습니다."),
+            ("🔀 집중·나란히·캔버스·개요", "위쪽에서 보기를 바꿉니다. 에이전트가 3개 이상이면 나란히 보기가 회전식으로 바뀌며, 드래그·양쪽 클릭·Ctrl+Shift+←/→로 넘깁니다."),
+            ("🔎 대화 검색", "대화 목록 위 검색창에서 제목과 내용을 모두 찾을 수 있습니다. 여러 단어는 공백으로 구분하세요."),
+            ("🎨 에이전트 색상", "노랑 = 실행 중, 빨강 = 오류 또는 한도 소진, 파랑 = 답변 대기, 초록 = 대기 또는 완료."),
+            ("🔄 자동 업데이트", "시작할 때 새 버전을 확인하고 백그라운드에서 내려받은 뒤 업데이트 여부를 묻습니다.「설정 → 일반 및 언어」에서 자동 다운로드를 끌 수 있습니다."),
+        ],
+        "s4_badge": "STEP 5 · 바로 체험하기",
         "s4_title": "원클릭으로 첫 번째 작업 실행",
         "s4_sub": "아래 안전한 예시 중 하나를 클릭하면 가이드가 닫히고 바로 실행됩니다(또는 우측 하단 버튼으로 메인 화면 이동):",
         "s4_demos": [
@@ -232,6 +279,10 @@ ONBOARDING_TEXTS: Dict[str, Dict[str, Any]] = {
         ],
     },
 }
+
+# 其他介面語言（德、法、西…、英式／澳式英文）：用繁中原文，畫面上由 ui/ui_translate.py 翻成使用者選的語言
+for _code in SUPPORTED_LANGUAGES:
+    ONBOARDING_TEXTS.setdefault(_code, ONBOARDING_TEXTS["zh_TW"])
 
 
 def get_onboarding_text(key: str, lang: Optional[str] = None) -> Any:
@@ -245,7 +296,7 @@ def get_onboarding_text(key: str, lang: Optional[str] = None) -> Any:
 class OnboardingWizard(QDialog):
     """5 語系互動式首次上手引導精靈。"""
 
-    demo_prompt_selected = pyqtSignal(str)
+    demo_prompt_selected = Signal(str)
 
     def __init__(
         self,
@@ -298,18 +349,16 @@ class OnboardingWizard(QDialog):
             }
             QLabel#badge {
                 color: #38bdf8;
-                font-size: 11.5px;
                 font-weight: 700;
                 letter-spacing: 1px;
             }
             QLabel#heroTitle {
                 color: #f8fafc;
                 font-size: 22px;
-                font-weight: 800;
+                font-weight: 700;
             }
             QLabel#heroSub {
                 color: #94a3b8;
-                font-size: 13.5px;
                 line-height: 1.5;
             }
             QFrame#card {
@@ -324,7 +373,7 @@ class OnboardingWizard(QDialog):
                 border-radius: 8px;
                 padding: 8px 14px;
                 font-size: 13px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QPushButton#langBtn:hover {
                 background: #1f273a;
@@ -342,8 +391,7 @@ class OnboardingWizard(QDialog):
                 border-radius: 9px;
                 padding: 12px 16px;
                 text-align: left;
-                font-size: 13.5px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QPushButton#actionCardBtn:hover {
                 background: #1e2a42;
@@ -394,7 +442,7 @@ class OnboardingWizard(QDialog):
         # 頂部進度列與快速語系標籤
         top_bar = QHBoxLayout()
         self.lbl_step = QLabel()
-        self.lbl_step.setStyleSheet("color: #60a5fa; font-weight: 700; font-size: 12.5px;")
+        self.lbl_step.setStyleSheet("color: #60a5fa; font-weight: 700;")
         top_bar.addWidget(self.lbl_step)
         top_bar.addStretch()
 
@@ -410,6 +458,7 @@ class OnboardingWizard(QDialog):
         self.stack.addWidget(self._wrap_page(self._build_step1_welcome()))
         self.stack.addWidget(self._wrap_page(self._build_step2_api()))
         self.stack.addWidget(self._wrap_page(self._build_step3_features()))
+        self.stack.addWidget(self._wrap_page(self._build_step_tour()))
         self.stack.addWidget(self._wrap_page(self._build_step4_demos()))
         self.stack.currentChanged.connect(self._update_nav_buttons)
         root.addWidget(self.stack, stretch=1)
@@ -509,7 +558,7 @@ class OnboardingWizard(QDialog):
         sc.setContentsMargins(14, 12, 14, 12)
         self.s2_status = QLabel()
         self.s2_status.setWordWrap(True)
-        self.s2_status.setStyleSheet("font-size: 13px; font-weight: 600;")
+        self.s2_status.setStyleSheet("font-size: 13px; font-weight: 700;")
         sc.addWidget(self.s2_status)
         lay.addWidget(status_card)
 
@@ -568,13 +617,50 @@ class OnboardingWizard(QDialog):
             lbl_t.setStyleSheet("color: #f8fafc; font-size: 14px; font-weight: 700;")
             lbl_t.setWordWrap(True)
             lbl_d = QLabel()
-            lbl_d.setStyleSheet("color: #94a3b8; font-size: 12.8px;")
+            lbl_d.setStyleSheet("color: #94a3b8;")
             lbl_d.setWordWrap(True)
             cl.addWidget(lbl_t)
             cl.addWidget(lbl_d)
             lay.addWidget(card)
             self._s3_card_widgets.append((lbl_t, lbl_d))
 
+        lay.addStretch()
+        return w
+
+    def _build_step_tour(self) -> QWidget:
+        """新版介面導覽：東西在哪裡（左側圖示列、Ctrl+K、檢視、搜尋對話、代理顏色、自動更新）"""
+        w = QWidget()
+        lay = QVBoxLayout(w)
+        lay.setContentsMargins(6, 6, 6, 6)
+        lay.setSpacing(10)
+        self.tour_badge = QLabel()
+        self.tour_badge.setObjectName("badge")
+        self.tour_title = QLabel()
+        self.tour_title.setObjectName("heroTitle")
+        self.tour_title.setWordWrap(True)
+        self.tour_sub = QLabel()
+        self.tour_sub.setObjectName("heroSub")
+        self.tour_sub.setWordWrap(True)
+        lay.addWidget(self.tour_badge)
+        lay.addWidget(self.tour_title)
+        lay.addWidget(self.tour_sub)
+        self._tour_card_widgets = []
+        for _ in range(len(get_onboarding_text("tour_cards") or [])):
+            card = QFrame()
+            card.setObjectName("card")
+            cl = QVBoxLayout(card)
+            cl.setContentsMargins(14, 9, 14, 9)
+            cl.setSpacing(3)
+            lbl_t = QLabel()
+            lbl_t.setStyleSheet("color: #f8fafc; font-size: 13.5px; font-weight: 700;")
+            lbl_t.setWordWrap(True)
+            lbl_d = QLabel()
+            lbl_d.setStyleSheet("color: #94a3b8;")
+            lbl_d.setWordWrap(True)
+            cl.addWidget(lbl_t)
+            cl.addWidget(lbl_d)
+            lay.addWidget(card)
+            self._tour_card_widgets.append((lbl_t, lbl_d))
         lay.addStretch()
         return w
 
@@ -651,10 +737,10 @@ class OnboardingWizard(QDialog):
         cnt = self._count_configured_providers()
         if cnt > 0:
             self.s2_status.setText(get_onboarding_text("s2_status_ok").format(count=cnt))
-            self.s2_status.setStyleSheet("color: #4ade80; font-size: 13px; font-weight: 600;")
+            self.s2_status.setStyleSheet("color: #4ade80; font-size: 13px; font-weight: 700;")
         else:
             self.s2_status.setText(get_onboarding_text("s2_status_empty"))
-            self.s2_status.setStyleSheet("color: #fbbf24; font-size: 13px; font-weight: 600;")
+            self.s2_status.setStyleSheet("color: #fbbf24; font-size: 13px; font-weight: 700;")
 
     def _retranslate(self):
         cur_lang = i18n.get_language()
@@ -689,6 +775,14 @@ class OnboardingWizard(QDialog):
         self.s3_sub.setText(get_onboarding_text("s3_sub", cur_lang))
         cards = get_onboarding_text("s3_cards", cur_lang)
         for (lbl_t, lbl_d), (title, desc) in zip(self._s3_card_widgets, cards):
+            lbl_t.setText(title)
+            lbl_d.setText(desc)
+
+        # 新版介面導覽
+        self.tour_badge.setText(get_onboarding_text("tour_badge", cur_lang))
+        self.tour_title.setText(get_onboarding_text("tour_title", cur_lang))
+        self.tour_sub.setText(get_onboarding_text("tour_sub", cur_lang))
+        for (lbl_t, lbl_d), (title, desc) in zip(self._tour_card_widgets, get_onboarding_text("tour_cards", cur_lang)):
             lbl_t.setText(title)
             lbl_d.setText(desc)
 

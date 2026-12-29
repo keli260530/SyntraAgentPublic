@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import os
 
-from PyQt5.QtCore import QByteArray, QSize, Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QIcon, QPainter, QPixmap
-from PyQt5.QtWidgets import QPushButton
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt, QThread, Signal
+from PySide6.QtGui import QColor, QFont, QIcon, QPainter, QPainterPath, QPixmap
+from PySide6.QtWidgets import QPushButton
 
 # Google 官方四色 "G" 標誌
 _G_LOGO_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
@@ -19,7 +19,7 @@ _G_LOGO_SVG = b"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
 
 def google_logo_icon(px: int = 20) -> QIcon:
     try:
-        from PyQt5.QtSvg import QSvgRenderer
+        from PySide6.QtSvg import QSvgRenderer
     except Exception:
         return QIcon()
     icon = QIcon()
@@ -47,7 +47,7 @@ class GoogleSignInButton(QPushButton):
             padding: 0 16px 0 12px;
             font-family: "Roboto", "Segoe UI", "Microsoft JhengHei UI", sans-serif;
             font-size: 14px;
-            font-weight: 500;
+            font-weight: 700;
             min-height: 40px;
             max-height: 40px;
             text-align: center;
@@ -67,13 +67,103 @@ class GoogleSignInButton(QPushButton):
         self.setFixedHeight(40)
         self.setMinimumWidth(220)
 
+    _account: dict = {}
+
     def set_signed_in(self, signed_in: bool):
-        self.setText("已連結 Google 帳戶（重新登入）" if signed_in else "使用 Google 帳戶登入")
+        """登入後：有讀到帳號就變成「以 xxx 的身分繼續使用」卡片；沒讀到先顯示一般文字，背景去讀。"""
+        if not signed_in:
+            self.set_account({})
+            self.setText("使用 Google 帳戶登入")
+            return
+        try:
+            from core import google_account
+            info = google_account.cached()
+        except Exception:
+            info = {}
+        if info:
+            self.set_account(info)
+        else:
+            self.setText("已連結 Google 帳戶")
+        try:
+            from core import google_account
+            from core.google_workspace_suite import google_suite
+            from PySide6.QtCore import QTimer
+            google_account.request(google_suite, lambda d: QTimer.singleShot(0, self, lambda: d and self.set_account(d)))
+        except Exception:
+            pass
+
+    def set_account(self, info: dict):
+        self._account = dict(info or {})
+        self._avatar = None
+        if self._account:
+            av = self._account.get("avatar") or ""
+            pm = QPixmap(av) if av else QPixmap()
+            self._avatar = None if pm.isNull() else pm
+            self.setFixedHeight(56)
+            self.setMinimumWidth(300)
+            self.setText("")
+            self.setIcon(QIcon())
+            name = self._account.get("name") or self._account.get("email", "").split("@")[0]
+            self.setToolTip(f"目前登入：{name}（{self._account.get('email', '')}）\n點一下可以切換帳號或重新授權")
+            self.setAccessibleName(f"以 {name} 的身分繼續使用")
+        else:
+            self.setFixedHeight(40)
+            self.setMinimumWidth(220)
+            self.setIcon(google_logo_icon(20))
+            self.setToolTip("")
+        self.update()
 
     def set_waiting(self, waiting: bool):
         self.setEnabled(not waiting)
         if waiting:
+            self.set_account({})
             self.setText("請在瀏覽器完成登入…")
+
+    def paintEvent(self, ev):
+        if not self._account:
+            return super().paintEvent(ev)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        r = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hover = self.underMouse()
+        p.setPen(QColor("#5F6368" if hover else "#DADCE0"))
+        p.setBrush(QColor("#F7F8F8" if hover else "#FFFFFF"))
+        p.drawRoundedRect(r, 8, 8)
+        # 頭像（圓形）
+        d = 32
+        ar = QRectF(12, (self.height() - d) / 2, d, d)
+        name = self._account.get("name") or self._account.get("email", "").split("@")[0]
+        if self._avatar is not None:
+            path = QPainterPath()
+            path.addEllipse(ar)
+            p.save()
+            p.setClipPath(path)
+            p.drawPixmap(ar.toRect(), self._avatar.scaled(d * 2, d * 2, Qt.KeepAspectRatioByExpanding, Qt.SmoothTransformation))
+            p.restore()
+        else:
+            p.setPen(Qt.NoPen)
+            p.setBrush(QColor("#1A73E8"))
+            p.drawEllipse(ar)
+            p.setPen(QColor("#FFFFFF"))
+            f = QFont(self.font()); f.setBold(True); f.setPixelSize(15)
+            p.setFont(f)
+            p.drawText(ar, Qt.AlignCenter, (name[:1] or "?").upper())
+        # 文字
+        tx = ar.right() + 12
+        tw = self.width() - tx - 44
+        f1 = QFont(self.font()); f1.setPixelSize(14); f1.setBold(True)
+        f2 = QFont(self.font()); f2.setPixelSize(12); f2.setBold(False)
+        p.setPen(QColor("#1F1F1F"))
+        p.setFont(f1)
+        line1 = p.fontMetrics().elidedText(f"以 {name} 的身分繼續使用", Qt.ElideRight, int(tw))
+        p.drawText(QRectF(tx, self.height() / 2 - 20, tw, 20), Qt.AlignLeft | Qt.AlignVCenter, line1)
+        p.setPen(QColor("#5F6368"))
+        p.setFont(f2)
+        line2 = p.fontMetrics().elidedText(self._account.get("email", ""), Qt.ElideRight, int(tw))
+        p.drawText(QRectF(tx, self.height() / 2, tw, 18), Qt.AlignLeft | Qt.AlignVCenter, line2)
+        # 右邊 G 標誌
+        google_logo_icon(20).paint(p, int(self.width() - 32), int(self.height() / 2 - 10), 20, 20)
+        p.end()
 
 
 # ---------------------------------------------------------------- 登入流程
@@ -160,14 +250,29 @@ def revoke_google_access(suite) -> "tuple[bool, str]":
         return False, f"無法刪除本機登入憑證 {suite.token_path}：{e}"
     suite.creds = None
     getattr(suite, "_services", {}).clear()
+    try:
+        from core import google_account
+        google_account.clear()
+    except Exception:
+        pass
     if not token:
         return True, "目前沒有登入 Google，已清除本機狀態。"
     return True, "已登出 Google 並撤銷 Syntra 的存取權。" + remote_note
 
 
+def _success_page() -> str:
+    """瀏覽器那一頁：有樣式的「登入成功」，跟著使用者的介面語言。"""
+    try:
+        from core import google_account
+        google_account.install_html_success_page()
+        return google_account.success_page_html()
+    except Exception:
+        return "Syntra: Google sign-in completed. You can close this tab."
+
+
 class GoogleLoginWorker(QThread):
     """在背景執行緒跑 OAuth：開啟系統瀏覽器的 Google 登入頁，本機接收回呼，不會讓視窗卡住。"""
-    done = pyqtSignal(bool, str)
+    done = Signal(bool, str)
 
     def __init__(self, suite, scopes, parent=None):
         super().__init__(parent)
@@ -181,7 +286,7 @@ class GoogleLoginWorker(QThread):
             creds = flow.run_local_server(
                 port=0, open_browser=True, timeout_seconds=LOGIN_TIMEOUT,
                 authorization_prompt_message="",
-                success_message="Syntra: Google sign-in completed. You can close this tab.",
+                success_message=_success_page(),
             )
             if not creds or not creds.valid:
                 self.done.emit(False, "沒有取得有效的授權（可能在瀏覽器按了取消或逾時）。")
@@ -205,7 +310,7 @@ def prompt_cloud_profile_after_login(parent, suite, settings_manager=None) -> No
     登入 Google 成功後，自動檢查使用者雲端硬碟是否已有 `Syntra_User_Profile` 個人化資料備份，
     並彈出視窗詢問使用者是否要將雲端個人化資料連回本機（或將本機資料備份至雲端）。
     """
-    from PyQt5.QtWidgets import QMessageBox
+    from PySide6.QtWidgets import QMessageBox
     from core.user_profile_manager import user_profile_manager
 
     info = user_profile_manager.get_personal_info()
@@ -237,7 +342,7 @@ def prompt_cloud_profile_after_login(parent, suite, settings_manager=None) -> No
         btn_overwrite = box.addButton("📥 連回並完整覆蓋本機", QMessageBox.ActionRole)
         btn_upload = box.addButton("☁️ 改以本機資料覆蓋雲端", QMessageBox.ActionRole)
         box.addButton("稍後再說", QMessageBox.RejectRole)
-        box.exec_()
+        box.exec()
 
         clicked = box.clickedButton()
         if clicked in (btn_merge, btn_overwrite):
@@ -279,7 +384,7 @@ def prompt_cloud_profile_after_login(parent, suite, settings_manager=None) -> No
         )
         btn_backup = box.addButton("☁️ 立即備份至我的雲端", QMessageBox.AcceptRole)
         box.addButton("暫不需要", QMessageBox.RejectRole)
-        box.exec_()
+        box.exec()
         if box.clickedButton() is btn_backup:
             res = user_profile_manager.sync_to_cloud(suite, settings_manager=settings_manager)
             if res.get("success"):

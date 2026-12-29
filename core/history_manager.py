@@ -21,8 +21,53 @@ class HistoryManager:
         else:
             self.storage_dir = Path(storage_dir)
         self.storage_dir.mkdir(parents=True, exist_ok=True)
+        if storage_dir is None:
+            self.import_legacy_sessions()
         # 初始化時先自動清理過期 2 週之暫存紀錄
         self.clean_expired_temporary_sessions(days=14)
+
+    @staticmethod
+    def legacy_history_dirs() -> List[Path]:
+        """舊版放對話紀錄的位置（程式資料夾、使用者資料夾裡的舊 data/）"""
+        dirs: List[Path] = []
+        try:
+            from core.runtime_paths import runtime_base_dir, user_data_root
+            base = runtime_base_dir()
+            dirs += [base / "user_profile" / "chat_history", base / "data" / "chat_history",
+                     user_data_root() / "data" / "chat_history"]
+        except Exception:
+            pass
+        return dirs
+
+    def import_legacy_sessions(self, sources: Optional[List[Path]] = None) -> int:
+        """把舊位置有、這裡沒有的對話複製過來（只複製、不刪舊檔、同名不覆蓋）。
+        補回來的對話標上 legacy_import，自動清理暫存區時不會刪它們，由使用者自己決定。"""
+        copied = 0
+        try:
+            here = self.storage_dir.resolve()
+        except Exception:
+            here = self.storage_dir
+        for src in (sources if sources is not None else self.legacy_history_dirs()):
+            try:
+                src = Path(src)
+                if not src.is_dir() or src.resolve() == here:
+                    continue
+                for f in src.glob("*.json"):
+                    target = self.storage_dir / f.name
+                    if target.exists():
+                        continue
+                    try:
+                        data = json.loads(f.read_text(encoding="utf-8"))
+                        if not isinstance(data, dict):
+                            continue
+                        data["legacy_import"] = True
+                        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                        copied += 1
+                    except Exception:
+                        continue
+            except Exception:
+                continue
+        return copied
 
     def _get_session_path(self, session_id: str) -> Path:
         safe_id = "".join(c for c in session_id if c.isalnum() or c in ("-", "_"))
@@ -44,7 +89,7 @@ class HistoryManager:
                     is_pinned = data.get("is_pinned", False)
                     updated_at = data.get("updated_at", data.get("created_at", 0))
                     # 暫存且未釘選且超期者清理
-                    if cat == "temp" and not is_pinned and updated_at < threshold:
+                    if cat == "temp" and not is_pinned and not data.get("legacy_import") and updated_at < threshold:
                         p.unlink(missing_ok=True)
                         deleted_count += 1
                 except Exception:

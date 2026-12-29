@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -40,11 +41,65 @@ _KNOWN_FOLDER_GUIDS: Dict[str, str] = {
 }
 
 
+_RESOLVE_CACHE: Dict[str, Path] = {}
+
+
+def _resolved(p: Path) -> Path:
+    """Path.resolve() 在 Windows 上要逐層查磁碟，很慢；同一個路徑只解析一次。
+    （設定、模型清單會在一次操作裡查上千次使用者資料夾，沒快取時介面會卡好幾秒）"""
+    key = str(p)
+    hit = _RESOLVE_CACHE.get(key)
+    if hit is None:
+        hit = p.resolve()
+        if len(_RESOLVE_CACHE) > 512:
+            _RESOLVE_CACHE.clear()
+        _RESOLVE_CACHE[key] = hit
+    return hit
+
+
 def runtime_base_dir() -> Path:
     """動態取得 Syntra 執行期根目錄（支援原始碼與 PyInstaller 打包執行檔）。"""
     if getattr(sys, "frozen", False):
-        return Path(sys.executable).resolve().parent
-    return Path(__file__).resolve().parent.parent
+        return _resolved(Path(sys.executable)).parent
+    return _resolved(Path(__file__)).parent.parent
+
+
+_FOLDERID_PROGRAM_DATA = "62AB5D82-FDC1-4DC3-A9DD-070D1D495D97"
+_FOLDERID_PROGRAM_FILES = "905E63B6-C1BF-494E-B29C-65B732D3D21A"
+_FOLDERID_PROGRAM_FILES_X86 = "7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E"
+
+
+def _api_windows_dir() -> Optional[Path]:
+    """直接問 Windows 系統資料夾在哪（環境變數被清掉或被竄改時也查得到）。"""
+    if os.name != "nt":
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buf, len(buf))
+        if 0 < n < len(buf) and buf.value:
+            return Path(buf.value)
+    except Exception:
+        pass
+    return None
+
+
+_FOLDERID_PROGRAM_DATA = "62AB5D82-FDC1-4DC3-A9DD-070D1D495D97"
+_FOLDERID_PROGRAM_FILES = "905E63B6-C1BF-494E-B29C-65B732D3D21A"
+_FOLDERID_PROGRAM_FILES_X86 = "7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E"
+
+
+def _api_windows_dir() -> Optional[Path]:
+    """直接問 Windows 系統資料夾在哪（環境變數被清掉或被竄改時也查得到）。"""
+    if os.name != "nt":
+        return None
+    try:
+        buf = ctypes.create_unicode_buffer(32768)
+        n = ctypes.windll.kernel32.GetSystemWindowsDirectoryW(buf, len(buf))
+        if 0 < n < len(buf) and buf.value:
+            return Path(buf.value)
+    except Exception:
+        pass
+    return None
 
 
 def system_drive() -> str:
@@ -53,18 +108,20 @@ def system_drive() -> str:
     if sd:
         return sd
     sr = (os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "").strip()
+    if not sr:
+        api = _api_windows_dir()
+        sr = str(api) if api else ""
     if len(sr) >= 2 and sr[1] == ":":
         return sr[:2]
-    anchor = Path(sys.executable).resolve().anchor.rstrip("\\/")
-    return anchor or "C:"
+    return Path(sys.executable).resolve().anchor.rstrip("\\/")
 
 
 def system_root() -> Path:
-    """動態取得 Windows 系統目錄（SystemRoot / WINDIR）。"""
+    """動態取得 Windows 系統目錄（SystemRoot / WINDIR，沒有就問 Windows API）。"""
     sr = (os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "").strip()
     if sr:
         return Path(sr)
-    return Path(f"{system_drive()}\\Windows")
+    return _api_windows_dir() or Path(f"{system_drive()}\\Windows")
 
 
 def system32_dir() -> Path:
@@ -85,6 +142,12 @@ def program_files_dirs() -> Tuple[Path, ...]:
             seen.add(low)
             out.append(p)
     if not out:
+        for guid in (_FOLDERID_PROGRAM_FILES, _FOLDERID_PROGRAM_FILES_X86):
+            p = _sh_known_folder(guid)
+            if p is not None and str(p).lower() not in seen:
+                seen.add(str(p).lower())
+                out.append(p)
+    if not out:
         sd = system_drive()
         for rel in ("Program Files", "Program Files (x86)"):
             p = Path(f"{sd}\\{rel}")
@@ -93,26 +156,40 @@ def program_files_dirs() -> Tuple[Path, ...]:
     return tuple(out)
 
 
+def program_files_dir() -> Path:
+    """本機主要的 Program Files 目錄（64 位元優先）。"""
+    dirs = program_files_dirs()
+    return dirs[0] if dirs else Path(f"{system_drive()}\\Program Files")
+
+
 def program_data_dir() -> Path:
     """動態取得 ProgramData 目錄。"""
     val = (os.environ.get("ProgramData") or os.environ.get("ALLUSERSPROFILE") or "").strip()
     if val:
         return Path(val)
-    return Path(f"{system_drive()}\\ProgramData")
+    return _sh_known_folder(_FOLDERID_PROGRAM_DATA) or Path(f"{system_drive()}\\ProgramData")
+
+
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", ctypes.c_ulong),
+        ("Data2", ctypes.c_ushort),
+        ("Data3", ctypes.c_ushort),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+_KNOWN_FOLDER_CACHE: Dict[str, Tuple[float, Path]] = {}
+_KNOWN_FOLDER_TTL = 30.0     # 秒：使用者搬移「文件」資料夾時最慢半分鐘跟上，平常不用每次都問 Windows
 
 
 def _sh_known_folder(guid_str: str) -> Optional[Path]:
     if os.name != "nt":
         return None
+    hit = _KNOWN_FOLDER_CACHE.get(guid_str)
+    if hit is not None and time.monotonic() - hit[0] < _KNOWN_FOLDER_TTL:
+        return hit[1]
     try:
-        class _GUID(ctypes.Structure):
-            _fields_ = [
-                ("Data1", ctypes.c_ulong),
-                ("Data2", ctypes.c_ushort),
-                ("Data3", ctypes.c_ushort),
-                ("Data4", ctypes.c_ubyte * 8),
-            ]
-
         u = uuid.UUID(guid_str)
         g = _GUID()
         g.Data1 = u.fields[0]
@@ -127,6 +204,7 @@ def _sh_known_folder(guid_str: str) -> Optional[Path]:
         if hr == 0 and p_path.value:
             val = p_path.value
             ctypes.windll.ole32.CoTaskMemFree(p_path)
+            _KNOWN_FOLDER_CACHE[guid_str] = (time.monotonic(), Path(val))
             return Path(val)
     except Exception:
         pass
@@ -380,7 +458,7 @@ _MIGRATION_DONE: Dict[str, bool] = {}
 
 def _inside(child: Path, parent: Path) -> bool:
     try:
-        child.resolve().relative_to(parent.resolve())
+        _resolved(child).relative_to(_resolved(parent))
         return True
     except Exception:
         return False

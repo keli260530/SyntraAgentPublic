@@ -13,9 +13,9 @@ from __future__ import annotations
 import ctypes
 import os
 
-from PyQt5.QtCore import Qt, QTimer
-from PyQt5.QtGui import QGuiApplication
-from PyQt5.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QGuiApplication
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 
 POLL_MS = 400
 _GWL_EXSTYLE = -20
@@ -77,7 +77,8 @@ class LearningStopBar(QWidget):
     def _check(self) -> None:
         try:
             from core import app_auto_mapper
-            st = app_auto_mapper.learning_status()
+            # 每 0.4 秒跑一次，只取記憶體裡的狀態；learning_status() 會讀好幾個檔案，放在介面執行緒會卡
+            st = app_auto_mapper.learning_active_brief()
         except Exception:
             st = {"active": False}
         if not st.get("active"):

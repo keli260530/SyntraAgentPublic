@@ -14,25 +14,13 @@ import re
 import weakref
 from typing import List, Optional, Tuple
 
-from PyQt5.QtCore import QEvent, QObject, QSettings, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QFont, QKeySequence, QTextCursor
-from PyQt5.QtWidgets import (
-    QApplication,
-    QComboBox,
-    QDialog,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QMenu,
-    QPlainTextEdit,
-    QPushButton,
-    QShortcut,
-    QSlider,
-    QTextBrowser,
-    QTextEdit,
-    QToolButton,
-    QWidget,
+from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, Signal
+from PySide6.QtGui import QFont, QKeySequence, QTextCursor
+from PySide6.QtWidgets import (
+    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton,
+    QSlider, QTextBrowser, QTextEdit, QToolButton, QWidget
 )
+from PySide6.QtGui import QShortcut
 
 # 預設基準字級 (13pt = 100%)
 BASE_FONT_PT: float = 13.0
@@ -89,11 +77,19 @@ def pct_to_pt(pct: float) -> float:
 
 
 def next_word_size(current_pt: float, step: int) -> float:
-    """
-    依照 Word 的 A▲ / A▼ 邏輯切換下一個或上一個字號：
-    - step > 0: 跳至大於 current_pt 的下一個 WORD_FONT_SIZES
-    - step < 0: 跳至小於 current_pt 的上一個 WORD_FONT_SIZES
-    """
+    """按一下 ＋／－、A▲／A▼、Ctrl++／Ctrl+-：每次只加減 1pt（以前照 Word 字號表跳，一次可能跳好幾級）。
+    不是整數時先對齊到整數。"""
+    import math
+    cur = clamp_pt(current_pt)
+    if not step:
+        return cur
+    if abs(cur - round(cur)) > 0.05:                  # 不是整數（例如 13.5）：先到最近的整數
+        return clamp_pt(float(math.ceil(cur) if step > 0 else math.floor(cur)))
+    return clamp_pt(float(round(cur)) + (1.0 if step > 0 else -1.0))
+
+
+def _next_word_size_table(current_pt: float, step: int) -> float:
+    """（舊的 Word 字號表跳法，保留給需要的地方）"""
     cur = clamp_pt(current_pt)
     if step > 0:
         for s in WORD_FONT_SIZES:
@@ -262,8 +258,8 @@ class WordFontSizeToolbarWidget(QWidget):
     Word 風格頂部工具列字級控制組件：
     [ 🔤 ] [ 字號下拉/手輸框 (8~72) ▾ ] [ A▲ ] [ A▼ ]
     """
-    sig_font_pt_changed = pyqtSignal(float)
-    sig_step_requested = pyqtSignal(int)
+    sig_font_pt_changed = Signal(float)
+    sig_step_requested = Signal(int)
 
     def __init__(self, initial_pt: float = BASE_FONT_PT, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -274,19 +270,16 @@ class WordFontSizeToolbarWidget(QWidget):
         layout.setContentsMargins(2, 0, 2, 0)
         layout.setSpacing(3)
 
-        lbl_icon = QLabel("🔤")
-        lbl_icon.setProperty("_skip_font_scaler", True)
-        lbl_icon.setToolTip("全域文字大小 (Word 字級調節：可直接輸入數字或點選，亦支援 Ctrl + 滑鼠滾輪)")
-        lbl_icon.setStyleSheet("background: transparent; font-size: 13px; padding: 0 2px;")
-        layout.addWidget(lbl_icon)
+        # （前面的 🔤 小圖示拿掉：旁邊已經寫了「字號」，留著只是多一個看不懂的方塊）
 
         # Word 可編輯字號下拉選單
         self.combo_size = QComboBox()
         self.combo_size.setProperty("_skip_font_scaler", True)
         self.combo_size.setEditable(True)
         self.combo_size.setInsertPolicy(QComboBox.NoInsert)
-        self.combo_size.setFixedWidth(64)
-        self.combo_size.setFixedHeight(28)
+        self.combo_size.setMinimumWidth(76)               # 字變大時數字也放得下（以前 64 固定寬，20 會被切成 0）
+        self.combo_size.setMaximumWidth(110)
+        self.combo_size.setMinimumHeight(30)
         self.combo_size.setToolTip(
             "文字大小 (pt)\n"
             "• 像 Word 一樣直接點選字號 (8 ~ 72)\n"
@@ -303,8 +296,7 @@ class WordFontSizeToolbarWidget(QWidget):
                 border: 1px solid rgba(255, 255, 255, 0.16);
                 border-radius: 6px;
                 padding: 2px 18px 2px 6px;
-                font-weight: 600;
-                font-size: 12.5px;
+                font-weight: 700;
             }
             QComboBox:hover {
                 border-color: #60a5fa;
@@ -322,11 +314,11 @@ class WordFontSizeToolbarWidget(QWidget):
                 selection-background-color: #2563eb;
                 selection-color: #ffffff;
                 border: 1px solid rgba(255, 255, 255, 0.15);
-                font-size: 12.5px;
             }
         """)
 
-        self.combo_size.activated[str].connect(self._on_combo_text_committed)
+        # Qt 6 的 QComboBox.activated 只剩 int 版本；帶文字的版本改名為 textActivated
+        self.combo_size.textActivated.connect(self._on_combo_text_committed)
         if self.combo_size.lineEdit():
             self.combo_size.lineEdit().returnPressed.connect(
                 lambda: self._on_combo_text_committed(self.combo_size.currentText())
@@ -362,7 +354,7 @@ class WordFontSizeToolbarWidget(QWidget):
         self.btn_inc.setText("A▲")
         self.btn_inc.setFixedHeight(28)
         self.btn_inc.setCursor(Qt.PointingHandCursor)
-        self.btn_inc.setToolTip("放大文字 (Ctrl + Shift + > 或 Ctrl + +)")
+        self.btn_inc.setToolTip("放大 1pt（Ctrl + +）")
         self.btn_inc.setStyleSheet(btn_qss)
         self.btn_inc.clicked.connect(lambda: self.sig_step_requested.emit(1))
         layout.addWidget(self.btn_inc)
@@ -373,7 +365,7 @@ class WordFontSizeToolbarWidget(QWidget):
         self.btn_dec.setText("A▼")
         self.btn_dec.setFixedHeight(28)
         self.btn_dec.setCursor(Qt.PointingHandCursor)
-        self.btn_dec.setToolTip("縮小文字 (Ctrl + Shift + < 或 Ctrl + -)")
+        self.btn_dec.setToolTip("縮小 1pt（Ctrl + -）")
         self.btn_dec.setStyleSheet(btn_qss)
         self.btn_dec.clicked.connect(lambda: self.sig_step_requested.emit(-1))
         layout.addWidget(self.btn_dec)
@@ -417,8 +409,8 @@ class WordStatusZoomWidget(QWidget):
     Word 風格右下角狀態列縮放滑桿組件：
     [ － ] ────●──── [ ＋ ] [ 100% (13pt) ]
     """
-    sig_font_pt_changed = pyqtSignal(float)
-    sig_step_requested = pyqtSignal(int)
+    sig_font_pt_changed = Signal(float)
+    sig_step_requested = Signal(int)
 
     def __init__(self, initial_pt: float = BASE_FONT_PT, parent: Optional[QWidget] = None):
         super().__init__(parent)
@@ -431,13 +423,13 @@ class WordStatusZoomWidget(QWidget):
 
         btn_style = """
             QToolButton {
-                background: transparent;
-                color: #94a3b8;
-                border: 1px solid transparent;
+                background: #1b1f2a;
+                color: #e2e8f0;
+                border: 1px solid rgba(255, 255, 255, 0.16);
                 border-radius: 4px;
                 font-weight: bold;
-                font-size: 12px;
-                padding: 0 4px;
+                font-size: 15px;
+                padding: 0;
             }
             QToolButton:hover {
                 background: #1e2230;
@@ -449,9 +441,9 @@ class WordStatusZoomWidget(QWidget):
         self.btn_minus = QToolButton()
         self.btn_minus.setProperty("_skip_font_scaler", True)
         self.btn_minus.setText("－")
-        self.btn_minus.setFixedSize(22, 20)
+        self.btn_minus.setFixedSize(30, 28)
         self.btn_minus.setCursor(Qt.PointingHandCursor)
-        self.btn_minus.setToolTip("縮小文字 (Ctrl + -)")
+        self.btn_minus.setToolTip("縮小 1pt（Ctrl + -）")
         self.btn_minus.setStyleSheet(btn_style)
         self.btn_minus.clicked.connect(lambda: self.sig_step_requested.emit(-1))
         layout.addWidget(self.btn_minus)
@@ -493,9 +485,9 @@ class WordStatusZoomWidget(QWidget):
         self.btn_plus = QToolButton()
         self.btn_plus.setProperty("_skip_font_scaler", True)
         self.btn_plus.setText("＋")
-        self.btn_plus.setFixedSize(22, 20)
+        self.btn_plus.setFixedSize(30, 28)
         self.btn_plus.setCursor(Qt.PointingHandCursor)
-        self.btn_plus.setToolTip("放大文字 (Ctrl + +)")
+        self.btn_plus.setToolTip("放大 1pt（Ctrl + +）")
         self.btn_plus.setStyleSheet(btn_style)
         self.btn_plus.clicked.connect(lambda: self.sig_step_requested.emit(1))
         layout.addWidget(self.btn_plus)
@@ -512,8 +504,7 @@ class WordStatusZoomWidget(QWidget):
                 color: #cbd5e1;
                 border: 1px solid transparent;
                 border-radius: 4px;
-                font-size: 11.5px;
-                font-weight: 600;
+                font-weight: 700;
                 padding: 0 6px;
             }
             QToolButton:hover {
@@ -667,8 +658,8 @@ class WordFontScaleMixin:
                 raw_block = (
                     "<table width='100%' cellspacing='0' cellpadding='10' bgcolor='#0b0d12' "
                     "style='border:1px solid #262b33; margin:8px 0;'><tr><td>"
-                    f"<div style='color:#60a5fa; font-family:Consolas,monospace; font-size:12.5px;'>$ {_html.escape(command)}</div>"
-                    f"<pre style='color:{color}; font-family:Consolas,\"Microsoft JhengHei\",monospace; font-size:12.5px; margin:6px 0 0 0;'>"
+                    f"<div style='color:#60a5fa; font-family:Consolas,monospace;'>$ {_html.escape(command)}</div>"
+                    f"<pre style='color:{color}; font-family:Consolas,\"Microsoft JhengHei\",monospace; margin:6px 0 0 0;'>"
                     f"{_html.escape(output or '（沒有輸出）')}</pre></td></tr></table>"
                 )
                 scaled_block = scale_css_font_sizes(raw_block, current_app_scale())
@@ -748,7 +739,8 @@ class WordFontScaleMixin:
         app = QApplication.instance()
         if app is not None and not hasattr(self, "_app_wheel_filter"):
             self._app_wheel_filter = _AppWheelAndShowFilter(self, app)
-            app.installEventFilter(self._app_wheel_filter)
+            from ui import event_hub   # 共用單一過濾器，只收 Wheel／Show
+            event_hub.subscribe(app, self._app_wheel_filter, (QEvent.Wheel, QEvent.Show))
 
         # 6. 為所有既有代理的 chat_browser 掛載自動縮放並套用初始字級
         for slot in getattr(self, "agent_slots", {}).values():

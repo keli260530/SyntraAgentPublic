@@ -484,6 +484,13 @@ def _kill_tree(proc: "subprocess.Popen") -> None:
         pass
 
 
+def _renderer_crashed(log_path: Path) -> bool:
+    try:
+        return "Abnormal renderer termination" in log_path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def _print_once(exe: str, src: Path, tmp_pdf: Path, profile: Path, timeout: float) -> Tuple[bool, str]:
     """用一個瀏覽器印一次。PDF 寫好、大小穩定就算完成（有時瀏覽器印完不會自己結束，不必等它）。"""
     cmd = [exe, "--headless=new", "--disable-gpu", "--in-process-gpu", "--no-first-run",
@@ -497,7 +504,7 @@ def _print_once(exe: str, src: Path, tmp_pdf: Path, profile: Path, timeout: floa
         proc = subprocess.Popen(cmd, stdout=logf, stderr=subprocess.STDOUT,
                                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         t0 = time.monotonic()
-        last_size, stable = -1, 0
+        last_size, stable, crashed = -1, 0, False
         while time.monotonic() - t0 < timeout:
             done = proc.poll() is not None
             size = tmp_pdf.stat().st_size if tmp_pdf.is_file() else -1
@@ -507,6 +514,9 @@ def _print_once(exe: str, src: Path, tmp_pdf: Path, profile: Path, timeout: floa
                 stable = 0
             last_size = size
             if done or stable >= 3:   # 結束了，或 PDF 已寫好且 1.5 秒沒再變大
+                break
+            if size < 0 and _renderer_crashed(log_path):   # 畫面程序已經掛了：再等也不會印出來
+                crashed = True
                 break
             time.sleep(0.5)
         timed_out = proc.poll() is None and not (tmp_pdf.is_file() and tmp_pdf.stat().st_size >= 200)
@@ -519,6 +529,8 @@ def _print_once(exe: str, src: Path, tmp_pdf: Path, profile: Path, timeout: floa
     except OSError:
         tail = ""
     name = Path(exe).stem
+    if crashed:
+        return False, f"{name} 的畫面程序一啟動就異常結束（瀏覽器自己的沙箱在這台電腦上暫時跑不起來，通常重新開機就好）"
     if timed_out:
         return False, f"{name} 列印超過 {int(timeout)} 秒沒有完成"
     return False, f"{name} 沒有產出 PDF：{tail}" if tail else f"{name} 沒有產出 PDF"
@@ -548,7 +560,7 @@ def html_to_pdf(html_text: str, out_path: Union[str, Path], timeout: int = ATTEM
                 shutil.move(str(tmp_pdf), str(out))
                 return True
             errors.append(err)
-        last_error = "；".join(errors) + "。請稍後再試（瀏覽器可能正在更新），或關掉卡住的瀏覽器視窗。"
+        last_error = "；".join(errors) + "。請稍後再試（瀏覽器可能正在更新）；如果每次都失敗，請重新開機再試，急著用可以先存成 Word 或 Markdown。"
         return False
     finally:
         try:

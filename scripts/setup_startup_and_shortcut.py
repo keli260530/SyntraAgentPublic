@@ -190,7 +190,8 @@ def search_for_relocated_project_fast():
         sys_drv = (os.environ.get("SystemDrive") or "").rstrip("\\\\/").lower() + "\\\\"
         drives.sort(key=lambda d: (d.lower() == sys_drv, d.lower()))
     except Exception:
-        _sys_drv = (os.environ.get("SystemDrive") or "C:").rstrip("\\\\/")
+        from core import runtime_paths as _rp_drv
+        _sys_drv = _rp_drv.system_drive()
         drives = [_sys_drv + "\\\\"]
     for letter in drives:
         if os.path.exists(letter):
@@ -330,9 +331,11 @@ def _our_shortcuts() -> list:
     """桌面與開始功能表裡屬於 Syntra 的捷徑（不論名稱新舊）。"""
     from core import runtime_paths as _rp
     found = []
-    for folder in (_rp.desktop_dir(), _rp.known_folder("start_menu")):
+    # 桌面只看最上層：桌面常放整個專案資料夾，往下遞迴會掃幾萬個檔案，開機時卡好幾秒
+    for folder, deep in ((_rp.desktop_dir(), False), (_rp.known_folder("start_menu"), True)):
         try:
-            found.extend(p for p in Path(folder).rglob("*.lnk") if "syntra" in p.name.lower())
+            it = Path(folder).rglob("*.lnk") if deep else Path(folder).glob("*.lnk")
+            found.extend(p for p in it if "syntra" in p.name.lower())
         except Exception:
             pass
     return found

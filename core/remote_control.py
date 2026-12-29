@@ -49,11 +49,11 @@ class DirectInvoker:
 
 
 def _make_qt_invoker():
-    """桌面版：把函式丟到 Qt 主執行緒執行並等待結果（延後 import，無介面模式不需要 PyQt5）"""
-    from PyQt5.QtCore import QObject, pyqtSignal
+    """桌面版：把函式丟到 Qt 主執行緒執行並等待結果（延後 import，無介面模式不需要 PySide6）"""
+    from PySide6.QtCore import QObject, Signal
 
     class MainThreadInvoker(QObject):
-        _call = pyqtSignal(object)
+        _call = Signal(object)
 
         def __init__(self):
             super().__init__()

@@ -17,37 +17,15 @@ from dataclasses import dataclass
 import re
 from typing import Any, Dict, List, Optional, Protocol, Sequence, Tuple
 
-from PyQt5.QtCore import QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import (
-    QColor,
-    QCursor,
-    QFont,
-    QFontMetrics,
-    QIcon,
-    QKeyEvent,
-    QPainter,
-    QPen,
-    QPixmap,
-)
-from PyQt5.QtWidgets import (
-    QAbstractItemView,
-    QApplication,
-    QFrame,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QStackedWidget,
-    QStyle,
-    QStyledItemDelegate,
-    QStyleOptionViewItem,
-    QVBoxLayout,
-    QWidget,
+from PySide6.QtCore import QEvent, QModelIndex, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QCursor, QFont, QFontMetrics, QIcon, QKeyEvent, QPainter, QPen, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractItemView, QApplication, QFrame, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem,
+    QPushButton, QStackedWidget, QStyle, QStyledItemDelegate, QStyleOptionViewItem, QVBoxLayout, QWidget
 )
 
 from core.model_router import CapabilityVector, ModelCapabilityIntrospector, ModelRouter
+from ui.theme import pc
 from ui.model_icons import _draw_brand_qimage, resolve_model_brand
 
 _NON_ALNUM_RE = re.compile(r"[^a-z0-9\u4e00-\u9fff]+")
@@ -576,6 +554,9 @@ class DefaultModelMetadataResolver:
             parts.append(warning_text)
 
         if special_kind not in ("embedding", "audio_only", "image_only", "non_chat"):
+            if getattr(vec, "tier", 0):
+                from core.model_tiers import TIER_LABELS
+                parts.append(f"適合{TIER_LABELS[vec.tier]}的工作（{vec.tier_why}）")
             strengths: List[str] = []
             if flags.get("vision"):
                 strengths.append("看圖理解")
@@ -904,16 +885,16 @@ class ModelItemDelegate(QStyledItemDelegate):
 
         outer = QRectF(option.rect).adjusted(4.0, 2.0, -4.0, -2.0)
         if is_selected:
-            painter.setBrush(QColor("#132f4c"))
-            painter.setPen(QPen(QColor("#0284c7"), 1.0))
+            painter.setBrush(pc("#132f4c", role="bg"))
+            painter.setPen(QPen(pc("#0284c7", role="fg"), 1.0))
             painter.drawRoundedRect(outer, 8.0, 8.0)
         elif is_hovered:
-            painter.setBrush(QColor(255, 255, 255, 14))
+            painter.setBrush(pc(255, 255, 255, 14, role="bg"))
             painter.setPen(Qt.NoPen)
             painter.drawRoundedRect(outer, 8.0, 8.0)
         elif is_active:
-            painter.setBrush(QColor(56, 189, 248, 16))
-            painter.setPen(QPen(QColor(56, 189, 248, 60), 1.0))
+            painter.setBrush(pc(56, 189, 248, 16, role="bg"))
+            painter.setPen(QPen(pc(56, 189, 248, 60, role="fg"), 1.0))
             painter.drawRoundedRect(outer, 8.0, 8.0)
 
         # 1. 左側啟用勾號 + 品牌圖示 + 金鑰燈號
@@ -925,7 +906,7 @@ class ModelItemDelegate(QStyledItemDelegate):
             f_chk.setPointSizeF(9.5)
             f_chk.setBold(True)
             painter.setFont(f_chk)
-            painter.setPen(QColor("#38bdf8"))
+            painter.setPen(pc("#38bdf8", role="fg"))
             painter.drawText(QRectF(left_x, outer.top(), 14.0, outer.height()), Qt.AlignVCenter | Qt.AlignCenter, "✓")
         left_x += 16.0
 
@@ -933,8 +914,8 @@ class ModelItemDelegate(QStyledItemDelegate):
         if pm is not None and not pm.isNull():
             painter.drawPixmap(int(left_x), int(center_y - 9.0), 18, 18, pm)
         if not entry.is_pinned_special:
-            dot_color = QColor("#34d399") if (entry.has_key or entry.is_local) else QColor("#64748b")
-            painter.setPen(QPen(QColor("#141923"), 1.2))
+            dot_color = pc("#34d399", role="fg") if (entry.has_key or entry.is_local) else pc("#64748b", role="fg")
+            painter.setPen(QPen(pc("#141923", role="fg"), 1.2))
             painter.setBrush(dot_color)
             painter.drawEllipse(QRectF(left_x + 12.5, center_y + 3.0, 6.5, 6.5))
         left_x += 25.0
@@ -955,10 +936,10 @@ class ModelItemDelegate(QStyledItemDelegate):
                 break
             by = outer.top() + 6.5
             b_rect = QRectF(bx, by, float(tw), bh)
-            painter.setBrush(QColor(badge.bg_hex))
-            painter.setPen(QPen(QColor(badge.border_hex), 0.9))
+            painter.setBrush(pc(badge.bg_hex, role="bg"))
+            painter.setPen(QPen(pc(badge.border_hex, role="fg"), 0.9))
             painter.drawRoundedRect(b_rect, 4.5, 4.5)
-            painter.setPen(QColor(badge.fg_hex))
+            painter.setPen(pc(badge.fg_hex, role="fg"))
             painter.drawText(b_rect, Qt.AlignCenter, badge.label)
             right_limit = bx - 4.0
 
@@ -979,8 +960,8 @@ class ModelItemDelegate(QStyledItemDelegate):
             y=outer.top() + 5.0,
             max_w=title_avail_w,
             line_h=18.0,
-            base_color=QColor("#f8fafc") if (entry.has_key or entry.is_pinned_special) else QColor("#94a3b8"),
-            hi_color=QColor("#38bdf8"),
+            base_color=pc("#f8fafc", role="fg") if (entry.has_key or entry.is_pinned_special) else pc("#94a3b8", role="fg"),
+            hi_color=pc("#38bdf8", role="fg"),
         )
 
         # 4. 副標題（供應商與能力一句話摘要）
@@ -990,8 +971,8 @@ class ModelItemDelegate(QStyledItemDelegate):
         sfm = QFontMetrics(sub_font)
         sub_w = max(80, int(outer.right() - 10.0 - left_x))
         elided_sub = sfm.elidedText(entry.summary_line, Qt.ElideRight, sub_w)
-        sub_color = QColor("#fbbf24") if (entry.warning_text and not entry.capabilities.get("chat_ready", True)) else (
-            QColor("#cbd5e1") if is_selected else QColor("#64748b")
+        sub_color = pc("#fbbf24", role="fg") if (entry.warning_text and not entry.capabilities.get("chat_ready", True)) else (
+            pc("#cbd5e1", role="fg") if is_selected else pc("#64748b", role="fg")
         )
         painter.setPen(sub_color)
         painter.drawText(
@@ -1041,7 +1022,7 @@ class ModelItemDelegate(QStyledItemDelegate):
             if is_hi:
                 bg_r = QRectF(cur_x - 0.5, y + 2.0, float(seg_w) + 1.0, line_h - 4.0)
                 painter.setPen(Qt.NoPen)
-                painter.setBrush(QColor(56, 189, 248, 38))
+                painter.setBrush(pc(56, 189, 248, 38, role="bg"))
                 painter.drawRoundedRect(bg_r, 3.0, 3.0)
                 painter.setPen(hi_color)
             else:
@@ -1058,8 +1039,8 @@ class ModelSelectorPopup(QFrame):
     - 開啟瞬間自動聚焦模糊搜尋框，支援鍵盤 ↑ / ↓ / PgUp / PgDn / Enter / Esc 全流程無滑鼠操作。
     - 內建分類快篩標籤與底部即時模型能力／戰績／注意事項提示面板。
     """
-    sig_model_selected = pyqtSignal(str, str)  # (full_id, display_name)
-    sig_open_api_manager = pyqtSignal()
+    sig_model_selected = Signal(str, str)  # (full_id, display_name)
+    sig_open_api_manager = Signal()
 
     POPUP_WIDTH = 464
     POPUP_MAX_HEIGHT = 472
@@ -1083,7 +1064,8 @@ class ModelSelectorPopup(QFrame):
         title_text: str = "Model · 模型選擇與智慧路由",
         show_api_settings_button: bool = True,
     ):
-        super().__init__(parent, Qt.Popup | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
+        # 不用 Qt.Popup：彈出選單型視窗不是「作用中視窗」，搜尋框切不了中文輸入法；點到外面時由 changeEvent 關閉
+        super().__init__(parent, Qt.Tool | Qt.FramelessWindowHint | Qt.NoDropShadowWindowHint)
         self.setAttribute(Qt.WA_TranslucentBackground, True)
         self._resolver: IModelMetadataResolver = resolver or DefaultModelMetadataResolver()
         self._matcher: FuzzyModelMatcher = matcher or FuzzyModelMatcher()
@@ -1118,7 +1100,7 @@ class ModelSelectorPopup(QFrame):
         hdr = QHBoxLayout()
         hdr.setContentsMargins(2, 0, 2, 0)
         self.lbl_title = QLabel(title_text)
-        self.lbl_title.setStyleSheet("color: #cbd5e1; font-size: 11.5px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_title.setStyleSheet("color: #cbd5e1; font-weight: 700; background: transparent; border: none;")
         hdr.addWidget(self.lbl_title)
         hdr.addStretch(1)
 
@@ -1139,7 +1121,6 @@ class ModelSelectorPopup(QFrame):
                 border-radius: 8px;
                 padding: 0 10px;
                 color: #f1f5f9;
-                font-size: 12.5px;
                 selection-background-color: #0284c7;
             }
             QLineEdit:focus {
@@ -1179,7 +1160,7 @@ class ModelSelectorPopup(QFrame):
                     background: rgba(2, 132, 199, 0.28);
                     border: 1px solid #38bdf8;
                     color: #f0f9ff;
-                    font-weight: 600;
+                    font-weight: 700;
                 }
             """)
             btn.clicked.connect(lambda checked, k=cat_key: self._on_category_clicked(k))
@@ -1248,7 +1229,7 @@ class ModelSelectorPopup(QFrame):
         hint_top = QHBoxLayout()
         hint_top.setContentsMargins(0, 0, 0, 0)
         self.lbl_hint_title = QLabel("", self.hint_card)
-        self.lbl_hint_title.setStyleSheet("color: #e2e8f0; font-size: 11px; font-weight: 600; background: transparent; border: none;")
+        self.lbl_hint_title.setStyleSheet("color: #e2e8f0; font-size: 11px; font-weight: 700; background: transparent; border: none;")
         hint_top.addWidget(self.lbl_hint_title, 1)
 
         self.lbl_key_guide = QLabel("↑↓ 預覽 · Enter 套用", self.hint_card)
@@ -1258,7 +1239,7 @@ class ModelSelectorPopup(QFrame):
 
         self.lbl_hint_body = QLabel("", self.hint_card)
         self.lbl_hint_body.setWordWrap(True)
-        self.lbl_hint_body.setStyleSheet("color: #94a3b8; font-size: 10.5px; background: transparent; border: none;")
+        self.lbl_hint_body.setStyleSheet("color: #94a3b8; background: transparent; border: none;")
         hint_lay.addWidget(self.lbl_hint_body)
         self._apply_hint_card_style(has_warning=False)
         root.addWidget(self.hint_card)
@@ -1370,6 +1351,18 @@ class ModelSelectorPopup(QFrame):
         self.raise_()
         self.activateWindow()
         self.search_input.setFocus(Qt.PopupFocusReason)
+
+    def changeEvent(self, ev) -> None:  # noqa: N802
+        super().changeEvent(ev)
+        if ev.type() == QEvent.ActivationChange and self.isActiveWindow():
+            self._was_active = True
+        if ev.type() == QEvent.ActivationChange and self.isVisible() and not self.isActiveWindow():
+            QTimer.singleShot(0, self._close_if_inactive)
+
+    def _close_if_inactive(self) -> None:
+        # 只有「曾經是作用中視窗、後來被點到外面」才關；沒拿到作用中（Windows 不讓搶前景）就不要一打開就自己關掉
+        if self.isVisible() and not self.isActiveWindow() and getattr(self, "_was_active", False):
+            self.close()
 
     def _screen_available_rect(self, global_pt: QPoint) -> QRect:
         scr = QApplication.screenAt(global_pt) or QApplication.primaryScreen()
@@ -1544,7 +1537,7 @@ class ModelSelectorPopup(QFrame):
 
         if obj is self.list_widget.viewport():
             if event.type() == QEvent.MouseMove:
-                pos = event.pos()  # type: ignore[attr-defined]
+                pos = event.position().toPoint()  # type: ignore[attr-defined]  # Qt 6：pos() 已棄用
                 idx = self.list_widget.indexAt(pos)
                 row = idx.row() if idx.isValid() else -1
                 if row != self.delegate._hovered_row:

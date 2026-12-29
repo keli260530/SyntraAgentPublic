@@ -172,7 +172,7 @@ def cmd_run(a):
     session = None
     if getattr(a, "test", False):
         # 測試模式：先記下原本開著的視窗／分頁，使用者在用電腦就先等；結束後只關測試期間新開的
-        from core.test_session_guard import DesktopSession
+        from core.desktop_session_guard import DesktopSession
         session = DesktopSession("無介面測試", log=log).start()
         if getattr(a, "use_now", False):
             log("▶ 使用者同意現在直接用電腦：不等使用者離開、使用者操作時也不停（只限這次）")

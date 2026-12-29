@@ -210,6 +210,8 @@ class WebAuditor:
             soup = BeautifulSoup(html, "html.parser")
             for tag in soup(["script", "style", "noscript", "svg", "footer", "nav"]):
                 tag.decompose()
+            from core import content_guard
+            content_guard.drop_hidden(soup)
             self._mark_trend_direction(soup)
 
             title = (soup.title.string.strip() if soup.title and soup.title.string else url)

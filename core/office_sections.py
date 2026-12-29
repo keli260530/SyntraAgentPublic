@@ -154,6 +154,8 @@ def render_at(doc, pos: int, text: str, base_level: int = 0) -> Tuple[int, Dict[
 
 def write_word_section(doc, section: str, text: str, mode: str = "replace", level: int = 2) -> Dict[str, Any]:
     """把 text 寫進 doc 裡標題為 section 的那一節（replace＝換掉原本內容；append＝接在那一節最後）。"""
+    from . import omml
+    text, maths = omml.mask(text)
     with LOCK:
         sec = find_section(doc, section)
         created = sec is None
@@ -175,9 +177,11 @@ def write_word_section(doc, section: str, text: str, mode: str = "replace", leve
                 doc.Content.InsertParagraphAfter()
                 pos = int(doc.Content.End) - 1
         _, layout = render_at(doc, pos, text, base_level=lvl)
+        if maths.items:
+            layout.update(_orender.place_equations(doc, maths))
         # 讀回來確認真的寫進這一節（每做一步就檢查）
         body = section_text(doc, section) or ""
-        first = _orender.first_plain_line(text)
+        first = _orender.first_plain_line(text).split(omml.A)[0].strip()      # 公式前面的文字
         ok = (not first) or _norm(first)[:40] in _norm(body)
         return {"ok": ok, "section": sec["title"], "level": lvl, "created": created, "mode": mode,
                 "layout": layout, "document": str(getattr(doc, "Name", "") or ""),

@@ -35,7 +35,7 @@ EXCLUDE_DIRS = {
     "dist", "build", "training", ".syntra", ".claude", ".claude-plugin", "claude_mods", "claude-mods",
     ".idea", ".vscode", "website", ".wrangler", ".agents", ".agent", "_agents", "_agent", "skills",
     "mcp_services", "mcp-servers", "user_profile", "dlc", "official_security_shield", "guardian", "modules",
-    "drivers", "supabase", "deploy", "tests", "reports", "screenshots", "recordings",
+    "drivers", "supabase", "deploy", "tests", "speech_packs", "reports", "screenshots", "recordings",
 }
 EXCLUDE_FILES = [
     "*.pyc", "*.pyo", "*.log", "*.jsonl", "*.tmp", "*.bak", "*.dpapi", "*.vault", "*.chat.json",
@@ -171,11 +171,11 @@ PORTABLE_EXE_SPECS: List[Tuple[str, str, str, Tuple[str, ...]]] = [
 
 
 def _system_root() -> Path:
-    sr = (os.environ.get("SystemRoot") or os.environ.get("WINDIR") or "").strip()
-    if sr:
-        return Path(sr)
-    sd = (os.environ.get("SystemDrive") or Path(sys.executable).resolve().anchor.rstrip("\\/") or "C:").rstrip("\\/")
-    return Path(f"{sd}\\Windows")
+    """Windows 資料夾：交給 core.runtime_paths（環境變數 → Windows API），不猜 C 槽。"""
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from core import runtime_paths
+    return runtime_paths.system_root()
 
 
 def _csc() -> Path:

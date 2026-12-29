@@ -4,20 +4,21 @@ from __future__ import annotations
 
 from typing import Any, Dict, Optional
 
-from PyQt5.QtCore import QRectF, Qt
-from PyQt5.QtGui import QColor, QFont, QPainter
-from PyQt5.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtCore import QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QPainter
+from PySide6.QtWidgets import QSizePolicy, QWidget
 
 from core.agent_team import fmt_tokens
 from ui.font_scaler import current_app_scale
+from ui.theme import pc
 
 
 def usage_color(ratio: float) -> QColor:
     if ratio >= 0.85:
-        return QColor("#ef4444")
+        return pc("#ef4444", role="fg")
     if ratio >= 0.6:
-        return QColor("#f59e0b")
-    return QColor("#22c55e")
+        return pc("#f59e0b", role="fg")
+    return pc("#22c55e", role="fg")
 
 
 def usage_text(u: Optional[Dict[str, Any]], compact: bool = False) -> str:
@@ -71,7 +72,7 @@ class UsageBar(QWidget):
         y = 0 if self.compact else self.height() - h
         track = QRectF(0, y, self.width(), h)
         p.setPen(Qt.NoPen)
-        p.setBrush(QColor(255, 255, 255, 22))
+        p.setBrush(pc(255, 255, 255, 22, role="bg"))
         p.drawRoundedRect(track, 2, 2)
         if ratio > 0:
             p.setBrush(usage_color(ratio))
@@ -81,7 +82,7 @@ class UsageBar(QWidget):
             want_h = max(16, int(round(16 * scale)))
             if self.height() != want_h:
                 self.setFixedHeight(want_h)
-            p.setPen(QColor("#94a3b8"))
+            p.setPen(pc("#94a3b8", role="fg"))
             f = QFont(self.font())
             f.setPointSizeF(max(5.5, round(7.5 * scale, 1)))
             p.setFont(f)

@@ -19,10 +19,12 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
-from PyQt5.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer
-from PyQt5.QtGui import QCursor, QDrag
-from PyQt5.QtWidgets import (QApplication, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox,
-                             QPushButton, QVBoxLayout, QWidget)
+from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer
+from PySide6.QtGui import QCursor, QDrag
+from PySide6.QtWidgets import (
+    QApplication, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton,
+    QVBoxLayout, QWidget
+)
 
 from ui.agent_canvas import CANVAS_ITEM_MIME, CARD_H, CARD_W, TOOL_H, TOOL_W
 
@@ -60,12 +62,12 @@ class _DragButton(QPushButton):
 
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
-            self._press_pos = e.pos()
+            self._press_pos = e.position().toPoint()  # Qt 6：QMouseEvent.pos() 已棄用
         super().mousePressEvent(e)
 
     def mouseMoveEvent(self, e):
         if (self._press_pos is None or not (e.buttons() & Qt.LeftButton)
-                or (e.pos() - self._press_pos).manhattanLength() < QApplication.startDragDistance()):
+                or (e.position().toPoint() - self._press_pos).manhattanLength() < QApplication.startDragDistance()):
             return super().mouseMoveEvent(e)
         self._press_pos = None
         self.setDown(False)          # 拖曳就不算點擊，放開後不會再觸發 clicked
@@ -76,7 +78,7 @@ class _DragButton(QPushButton):
         pm = self.grab()
         drag.setPixmap(pm)
         drag.setHotSpot(QPoint(pm.width() // 2, pm.height() // 2))
-        drag.exec_(Qt.CopyAction)
+        drag.exec(Qt.CopyAction)
 
     def mouseReleaseEvent(self, e):
         self._press_pos = None
@@ -152,8 +154,19 @@ class AgentTeamExtrasMixin:
                 content = f"{t.content}\n{t.extracted[:120]}"
             if t.kind == "computer" and not t.content:
                 content = "允許代理讀取目前畫面文字（ocr_screen）"
-            out.append({"id": t.node_id, "kind": t.kind, "icon": icon, "label": label, "title": t.title,
-                        "content": content})
+            item = {"id": t.node_id, "kind": t.kind, "icon": icon, "label": label, "title": t.title,
+                    "content": content}
+            if t.kind == "image":
+                item["path"] = t.content                     # 縮圖用原始路徑（content 可能附上辨識出的文字）
+            elif t.kind == "link" and t.content:
+                from core import link_preview
+                pv = link_preview.cached(t.content)
+                if pv is None:
+                    link_preview.request(t.content, lambda _r: self._team_bridge.team_event.emit("changed"))
+                    item["preview"] = {"loading": True}
+                else:
+                    item["preview"] = {k: pv.get(k, "") for k in ("title", "desc", "site", "image", "error")}
+            out.append(item)
         return out
 
     def _team_tool_links(self):
@@ -169,8 +182,22 @@ class AgentTeamExtrasMixin:
         canvas = self.agent_canvas
         canvas.positions[node.node_id] = pos if pos is not None else canvas.visible_center() - QPointF(100, 50)
         canvas.refresh()
-        self.statusBar().showMessage("工具已加到畫布：從它的 ● 拖線到代理，代理就能使用", 5000)
+        self._team_notify("工具已加到畫布：從它邊上的 ● 拖一條線到代理，代理就能使用")
         self._team_schedule_save()
+
+    def _team_notify(self, text: str, level: str = "info", global_pos=None, ms: int = 0) -> None:
+        """畫布上的提示：浮在畫布上（錯誤＝紅框＋⚠，跳在滑鼠旁邊），同時留在狀態列。"""
+        ms = ms or (7000 if level in ("warn", "error") else 4500)
+        self.statusBar().showMessage(text, ms)
+        host = getattr(self, "agent_canvas", None)
+        if host is None or not host.isVisible():
+            host = self.centralWidget() or self
+        at = host.mapFromGlobal(global_pos) if global_pos is not None else None
+        try:
+            from ui.shell_v2 import show_toast
+            show_toast(host, text, ms=ms, level=level, at=at)
+        except Exception:
+            pass
 
     def _team_edit_tool(self, node_id: str):
         node = getattr(team, "tools", {}).get(node_id)
@@ -180,17 +207,21 @@ class AgentTeamExtrasMixin:
 
     def _team_edit_tool_node(self, node, creating: bool) -> bool:
         if node.kind == "note":
-            text, ok = QInputDialog.getMultiLineText(self, "便利貼", "內容（連到的代理每一輪都會看到）：", node.content)
-            if not ok:
+            from ui.note_dialog import NoteDialog
+            dlg = NoteDialog(self, node.content)
+            if dlg.exec() != QDialog.Accepted:
                 return False
-            node.content = text.strip()
+            node.content = dlg.text().strip()
             node.title = (node.content.splitlines() or [""])[0][:16]
         elif node.kind == "link":
             url, ok = QInputDialog.getText(self, "連結", "網址：", text=node.content or "https://")
             if not ok or not url.strip():
                 return False
-            node.content = url.strip()
-            title, ok2 = QInputDialog.getText(self, "連結", "名稱（可留空）：", text=node.title)
+            from core import link_preview
+            if node.content and link_preview.normalize(node.content) != link_preview.normalize(url):
+                link_preview.forget(node.content)            # 換了網址：舊預覽不要了
+            node.content = link_preview.normalize(url)
+            title, ok2 = QInputDialog.getText(self, "連結", "名稱（可留空，留空就用網頁標題）：", text=node.title)
             node.title = title.strip() if ok2 else node.title
         elif node.kind == "image":
             path, _ = QFileDialog.getOpenFileName(self, "選擇圖片", os.path.dirname(node.content) if node.content else "",
@@ -206,7 +237,7 @@ class AgentTeamExtrasMixin:
             b_folder = box.addButton("指定一個資料夾", QMessageBox.AcceptRole)
             b_screen = box.addButton("只讀目前畫面文字", QMessageBox.ActionRole)
             box.addButton("取消", QMessageBox.RejectRole)
-            box.exec_()
+            box.exec()
             if box.clickedButton() is b_folder:
                 folder = QFileDialog.getExistingDirectory(self, "選擇允許代理查閱的資料夾", node.content or str(Path.home()))
                 if not folder:
@@ -258,7 +289,9 @@ class AgentTeamExtrasMixin:
             res = team.start_team_task(node_id, picker=picker, ranker=ranker)
             msg = (f"👥 已交給團隊：組長「{self._team_name_of(res['leader'])}」（{res.get('how') or '單人'}）開始分工（{len(res['team'])} 位）"
                    if res.get("ok") else f"⚠️ {res.get('error') or '交給團隊失敗'}")
-            QTimer.singleShot(0, lambda: (self.statusBar().showMessage(msg, 8000), self.agent_canvas.refresh()))
+            # 在背景執行緒：帶 context（self＝主視窗）才會排到 UI 執行緒執行，不帶的話計時器永遠不會觸發
+            QTimer.singleShot(0, self, lambda: (self._team_notify(msg, "ok" if res.get("ok") else "error"),
+                                                 self.agent_canvas.refresh()))
 
         threading.Thread(target=run, daemon=True, name="team-run-note").start()
 
@@ -276,12 +309,12 @@ class AgentTeamExtrasMixin:
     def _team_connect(self, src: str, dst: str, global_pos: QPoint):
         is_tool = lambda x: x in getattr(team, "tools", {})  # noqa: E731
         if is_tool(src) and is_tool(dst):
-            self.statusBar().showMessage("工具之間不能互連；請把工具連到代理", 4000)
+            self._team_notify("工具之間不能互連。請把這條線拉到代理卡片上（工具要連給代理才能用）", "error", global_pos)
             return
         if is_tool(src) or is_tool(dst):
             tool, agent = (src, dst) if is_tool(src) else (dst, src)
             if team.link_tool(tool, agent):
-                self.statusBar().showMessage(f"已把工具連給 {self._team_name_of(agent)}", 4000)
+                self._team_notify(f"已把工具連給 {self._team_name_of(agent)}", "ok", global_pos)
                 self._team_schedule_save()
             return
         if src not in self.agent_slots or dst not in self.agent_slots:
@@ -294,7 +327,7 @@ class AgentTeamExtrasMixin:
             a_attach = menu.addAction(f"📎 把「{self._team_name_of(src)}」掛到「{self._team_name_of(dst)}」底下（變子代理）")
         if self._team_can_attach(dst, src):
             a_attach_rev = menu.addAction(f"📎 把「{self._team_name_of(dst)}」掛到「{self._team_name_of(src)}」底下（變子代理）")
-        chosen = menu.exec_(global_pos)
+        chosen = menu.exec(global_pos)
         if chosen is a_link:
             self._team_link(src, dst)
         elif chosen is a_chat:
@@ -498,6 +531,16 @@ class AgentTeamExtrasMixin:
         slot = self.agent_slots.get(getattr(self, "active_agent_id", None))
         return getattr(slot, "model_id", None) if slot else None
 
+    def set_agent_quick_model(self, agent_id: str, model_id: Optional[str]):
+        """這個代理做事中「簡單的先回答」用哪個模型（None＝不另外選：只有智慧模式才會先回答）。"""
+        slot = self.agent_slots.get(agent_id)
+        if slot is None:
+            return
+        slot.quick_model_id = model_id or None
+        self.statusBar().showMessage(
+            f"⚡ {slot.name} 先回答用：{model_id}" if model_id else f"⚡ {slot.name} 不另外選先回答的模型", 4000)
+        self._team_schedule_save()
+
     def set_agent_model(self, agent_id: str, model_id: Optional[str]):
         slot = self.agent_slots.get(agent_id)
         if slot is None:
@@ -512,16 +555,18 @@ class AgentTeamExtrasMixin:
     _SCROLL_MENU_STYLE = "QMenu { menu-scrollable: 1; }"
 
     def _team_fill_model_menu(self, agent_id: str, cur: Optional[str], m_model: QMenu,
-                              handlers: Dict[Any, Callable[[], None]]):
+                              handlers: Dict[Any, Callable[[], None]], setter=None, none_label: str = "跟隨全域設定",
+                              with_search: bool = True):
+        setter = setter or self.set_agent_model
         m_model.setStyleSheet(self._SCROLL_MENU_STYLE)
-        a = m_model.addAction("✓ 跟隨全域設定" if not cur else "跟隨全域設定")
-        handlers[a] = lambda: self.set_agent_model(agent_id, None)
+        a = m_model.addAction(("✓ " if not cur else "") + none_label)
+        handlers[a] = lambda: setter(agent_id, None)
 
         groups: Dict[str, List[tuple]] = {}
         for full, text in self._team_models():
             if full == "auto_router":
                 act = m_model.addAction(("✓ " if full == cur else "") + text)
-                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+                handlers[act] = (lambda f=full: setter(agent_id, f))
                 continue
             prov, sep, name = text.rpartition("·")
             prov = prov.strip() if sep else "其他"
@@ -537,8 +582,10 @@ class AgentTeamExtrasMixin:
             sub.setStyleSheet(self._SCROLL_MENU_STYLE)
             for full, name, _t in items:
                 act = sub.addAction(("✓ " if full == cur else "") + name)
-                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+                handlers[act] = (lambda f=full: setter(agent_id, f))
 
+        if not with_search:
+            return
         m_model.addSeparator()
         a = m_model.addAction("🔍 搜尋全部模型…")
 
@@ -557,6 +604,11 @@ class AgentTeamExtrasMixin:
         # 不會像以前一樣攤成整個螢幕寬、超出畫面。最下面另有「搜尋全部模型…」。
         m_model = menu.addMenu("🧠 模型")
         self._team_fill_model_menu(agent_id, cur, m_model, handlers)
+        # 同一個代理可以再選一個「先回答用」的快模型：做事中問簡單問題時由它馬上回答（主模型照常做事）
+        qcur = getattr(slot, "quick_model_id", None) if slot else None
+        m_quick = menu.addMenu("⚡ 先回答用的模型" + ("" if not qcur else "（已選）"))
+        self._team_fill_model_menu(agent_id, qcur, m_quick, handlers, setter=self.set_agent_quick_model,
+                                   none_label="不另外選（智慧模式才先回答）", with_search=False)
 
         if team.peer_team(agent_id):   # 畫布團隊：使用者指定組長（優先於 ⭐ 主控）
             lead, how = team.team_leader_info(agent_id)
@@ -612,6 +664,7 @@ class AgentTeamExtrasMixin:
             agents.append({
                 "agent_id": aid, "name": s.name, "parent_id": getattr(s, "parent_id", None),
                 "session_id": s.session_id, "model_id": getattr(s, "model_id", None),
+                "quick_model_id": getattr(s, "quick_model_id", None),
                 "cwd": own.cwd if own else None, "usage": u.as_dict() if u else None,
                 "messages": msgs[-MAX_SAVED_MESSAGES:],
             })
@@ -700,6 +753,7 @@ class AgentTeamExtrasMixin:
 
     def _team_restore_slot(self, slot, a: Dict[str, Any]):
         slot.model_id = a.get("model_id")
+        slot.quick_model_id = a.get("quick_model_id")
         session_id = a.get("session_id") or slot.session_id
         messages = None
         try:

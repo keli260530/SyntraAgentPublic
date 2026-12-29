@@ -113,6 +113,11 @@ try:  # 找可合法使用的圖片（CC 授權／公眾領域），簡報與報
     TOOL_SPECS += _IMAGE_SPECS
 except Exception:
     _IMAGE_SPECS = []
+try:  # 需要時才下載單一 3D 模型（NVIDIA SimReady，CC BY 4.0）
+    from core.asset3d import TOOL_SPECS as _ASSET3D_SPECS
+    TOOL_SPECS += _ASSET3D_SPECS
+except Exception:
+    _ASSET3D_SPECS = []
 try:  # 文字轉語音（Windows 內建聲音，離線）：語音摘要、念課文
     from core.audio_tools import TOOL_SPECS as _AUDIO_SPECS
     TOOL_SPECS += _AUDIO_SPECS
@@ -128,6 +133,7 @@ READ_ONLY = set(TOOL_NAMES) - {"run_demo_playbook",   # 重播會操作介面：
                                 "find_places",         # 共用背景瀏覽器：不能和其他 browser_* 同時跑
                                 "extract_products",
                                 "find_images",         # 會寫檔到使用者資料夾
+                                "get_3d_asset",
                                 "text_to_speech",      # 語音合成同時只能一段
                                 "send_to_phone",       # 會把內容送出電腦
                                 "agenda_add", "agenda_update", "agenda_delete", "agenda_export", "agenda_import"}
@@ -562,6 +568,9 @@ async def run_tool(name: str, args: Dict[str, Any], brain=None) -> Tuple[str, Op
             from core import audio_tools as _au
             import json as _json
             return _json.dumps(await asyncio.to_thread(_au.run_tool, name, args), ensure_ascii=False), None
+        if name in ("find_3d_assets", "get_3d_asset"):
+            from core import asset3d as _a3
+            return await _a3.run_tool(name, args, brain)
         if name == "find_images":
             from core import image_search as _img
             return await _img.run_tool(name, args, brain)

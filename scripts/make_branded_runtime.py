@@ -188,11 +188,11 @@ def build(out: Path, icon: Optional[Path] = DEFAULT_ICON) -> Path:
 
 
 def check(exe: Path) -> Tuple[bool, str]:
-    code = ("import sys, PyQt5.QtCore, win32api, psutil, httpx; "
+    code = ("import sys, PySide6.QtCore, win32api, psutil, httpx; "
             "print(sys.version_info[:2], sys.executable)")
     try:
         r = subprocess.run([str(exe).replace("Syntra.exe", "Syntra.exe"), "-c", code], capture_output=True, text=True,
-                           timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                           errors="replace", timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     except Exception as e:
         return False, f"{type(e).__name__}: {e}"
     return r.returncode == 0, (r.stdout or r.stderr).strip()[-400:]

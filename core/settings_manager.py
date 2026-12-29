@@ -149,6 +149,12 @@ class SettingsManager:
             if wh or sec:
                 wh["has_secret"] = bool(sec)
                 data["webhook"] = wh
+            ab = data.get("ai_bridge") or {}      # AI 連線：金鑰雜湊與對方的金鑰都不外露
+            if ab:
+                ab["clients"] = sorted(ab.get("clients") or {})
+                ab["has_grok_key"] = bool(ab.pop("grok_key", ""))
+                ab.pop("grok_url", None)
+                data["ai_bridge"] = ab
         return data
 
     def get_raw(self) -> Dict[str, Any]:
@@ -266,9 +272,22 @@ class SettingsManager:
 
         if "dnd" in payload and isinstance(payload["dnd"], dict):
             self._settings["dnd"].update(payload["dnd"])
+        if "live_vision" in payload:          # 動作後即時畫面（預設開）
+            self._settings["live_vision"] = bool(payload["live_vision"])
 
         if "supervisor" in payload and isinstance(payload["supervisor"], dict):
             self._settings["supervisor"].update(payload["supervisor"])
+        if "voice" in payload and isinstance(payload["voice"], dict):   # 語音輸入
+            v_in, v_out = payload["voice"], self._settings.setdefault("voice", {})
+            if v_in.get("engine") in ("auto", "local", "cloud"):
+                v_out["engine"] = v_in["engine"]
+            for k in ("auto_send",):
+                if k in v_in:
+                    v_out[k] = bool(v_in[k])
+            if "cloud_consent" in v_in:
+                v_out["cloud_consent"] = None if v_in["cloud_consent"] is None else bool(v_in["cloud_consent"])
+            if "hotkey" in v_in and isinstance(v_in["hotkey"], str):
+                v_out["hotkey"] = v_in["hotkey"].strip().lower()[:40]
 
         if "routing" in payload and isinstance(payload["routing"], dict):
             r_in, r_out = payload["routing"], self._settings.setdefault("routing", dict(ROUTING_DEFAULTS))
@@ -288,6 +307,12 @@ class SettingsManager:
                     perms.setdefault(section, {}).update(payload["permissions"][section])
             if "precedent_auto_approve" in payload["permissions"]:  # 依前例自動核准開關
                 perms["precedent_auto_approve"] = bool(payload["permissions"]["precedent_auto_approve"])
+            from core import app_auto_mapper
+            app_auto_mapper.reset_learn_flags()
+            if self._settings.get("setting_notice_muted"):     # 打開過的設定，以後又關掉時可以再問
+                from core import setting_gate
+                self._settings["setting_notice_muted"] = [
+                    i for i in self._settings["setting_notice_muted"] if setting_gate.still_off(self._settings, i)]
 
         if "security" in payload and isinstance(payload["security"], dict):
             s_in = payload["security"]

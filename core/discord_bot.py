@@ -339,7 +339,9 @@ class DiscordBotBridge:
                         {
                             "type": 2,
                             "style": 1,
-                            "label": "▶️ 重置熔斷並繼續重試 3 次",
+                            "label": "▶️ 重新計數並繼續重試 {} 次".format(
+                                int(((getattr(self, "supervisor", None) and self.supervisor.active_session) or {})
+                                    .get("max_failures", 3))),
                             "custom_id": "sup_resume",
                         },
                         {

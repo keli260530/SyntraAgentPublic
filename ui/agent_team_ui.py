@@ -12,30 +12,215 @@ from __future__ import annotations
 import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
-from PyQt5.QtCore import QObject, Qt, QTimer, pyqtSignal
-from PyQt5.QtWidgets import (QActionGroup, QHBoxLayout, QMenu, QPushButton, QSizePolicy, QSplitter, QVBoxLayout,
-                             QWidget)
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QMenu, QPushButton, QSizePolicy, QSplitter, QVBoxLayout, QWidget
+from PySide6.QtGui import QActionGroup
 
 from core.agent_team import team
 from core.agent_terminal import terminal_manager
-from ui.agent_canvas import AgentCanvas, CanvasModel
+from ui.agent_canvas import AgentCanvas, CanvasGroupBar, CanvasModel
 from ui.agent_team_extras import AgentTeamExtrasMixin
 from ui.agent_terminal_widget import AgentTerminalWidget
 from ui.usage_bar import UsageBar, usage_text, usage_tooltip
 from ui.font_scaler import WordFontScaleMixin, current_app_scale, hook_text_browser_scaling, scale_css_font_sizes
 
 _TAB_ACTIVE = ("background: #283044; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px;"
-               " font-weight: bold; padding: 2px 10px; font-size: 12.5px;")
+               " font-weight: bold; padding: 2px 10px;")
 _TAB_IDLE = ("background: #1e2230; color: #94a3b8; border: 1px solid rgba(255,255,255,0.08); border-radius: 6px;"
-             " padding: 2px 10px; font-size: 12.5px;")
+             " padding: 2px 10px;")
 _TAB_SUB_IDLE = ("background: #171b26; color: #8391a7; border: 1px solid rgba(255,255,255,0.06); border-radius: 6px;"
-                 " padding: 2px 8px; font-size: 11.5px;")
+                 " padding: 2px 8px;")
 
 
 class _Bridge(QObject):
     """背景執行緒 → UI 執行緒。"""
-    call = pyqtSignal(object)
-    team_event = pyqtSignal(str)
+    call = Signal(object)
+    team_event = Signal(str)
+
+
+class _SplitSwipeFilter(QObject):
+    """並排輪播的「左右拖曳換頁」：
+    - 觸控板兩指左右滑、Shift＋滾輪：整個並排區都可以用。
+    - 滑鼠按住左右拖：在兩側的代理、上方的 ‹ › 切換列、面板頂端標題列都可以拖。
+      中間那個代理的對話內容照常可以選字，不會被當成拖曳。
+    - 兩側代理按一下（沒拖）放開才換到中間，不會一按下去畫面就跳走。"""
+
+    DRAG_STEP_PX = 70        # 拖多遠換一頁（可以一路拖過好幾個）
+    WHEEL_STEP = 120         # 橫向滾動累積多少換一頁
+    WHEEL_COOLDOWN_MS = 280
+
+    def __init__(self, win):
+        super().__init__(win)
+        self.win = win
+        self._press = None          # (起點 x, 起點 y, 物件所屬代理, 是否側邊, 是否可拖)
+        self._dragging = False
+        self._wheel_acc = 0
+        self._wheel_block = False
+
+    def _on(self) -> bool:
+        w = self.win
+        return getattr(w, "agent_view_mode", "tab") == "split" and len(w._team_split_ids()) >= 2
+
+    def _carousel(self) -> bool:
+        return len(self.win._team_split_ids()) >= self.win._SPLIT_CAROUSEL_MIN
+
+    @staticmethod
+    def _grab_cursor(on: bool) -> None:
+        from PySide6.QtWidgets import QApplication
+        if on:
+            QApplication.setOverrideCursor(Qt.ClosedHandCursor)
+        else:
+            QApplication.restoreOverrideCursor()
+
+    @staticmethod
+    def _gpos(ev):
+        try:
+            return ev.globalPosition().toPoint()
+        except AttributeError:
+            return ev.globalPos()
+
+    def eventFilter(self, obj, ev):
+        t = ev.type()
+        if t == QEvent.Wheel:
+            return self._wheel(ev)
+        if t not in (QEvent.MouseButtonPress, QEvent.MouseMove, QEvent.MouseButtonRelease):
+            return False
+        if t == QEvent.MouseMove and not ev.buttons() and obj.property("splitViewport"):
+            self._hover_cursor(obj, ev)              # 游標跟實際行為一致：字上＝選字，空白處＝可以拖
+            return False
+        if not self._on():
+            self._press, self._dragging = None, False
+            return False
+        if t == QEvent.MouseButtonPress:
+            if ev.button() != Qt.LeftButton:
+                return False
+            aid = obj.property("splitAgentId")
+            carousel = self._carousel()
+            side = carousel and bool(aid) and aid != getattr(self.win, "active_agent_id", None)
+            blank = carousel and (not side) and bool(obj.property("splitViewport")) and self._on_blank(obj, ev)
+            # 標題列（名稱、狀態、面板邊緣的空白）永遠可以拖；兩個代理時拖＝對調左右位置
+            handle = bool(obj.property("splitDragHandle")) or bool(obj.property("splitPanel"))
+            draggable = side or blank or handle
+            g = self._gpos(ev)
+            self._press = [g.x(), g.y(), aid, side, draggable]
+            self._dragging = False
+            # 側邊、中間的空白處：不交給對話框（不會一按就跳、也不會拖出一段選取）
+            return side or blank
+        if self._press is None:
+            return False
+        if t == QEvent.MouseMove:
+            if not (ev.buttons() & Qt.LeftButton) or not self._press[4]:
+                return False
+            g = self._gpos(ev)
+            dx, dy = g.x() - self._press[0], g.y() - self._press[1]
+            if not self._dragging and abs(dx) > 12 and abs(dx) > abs(dy) * 1.3:
+                self._dragging = True
+                self._grab_cursor(True)
+            if self._dragging and abs(dx) >= self.DRAG_STEP_PX:
+                if self._carousel():
+                    self.win._team_split_step(-1 if dx > 0 else 1)   # 往右拖＝看上一個，往左拖＝看下一個
+                elif self._press[2]:
+                    self.win._team_split_move(self._press[2], 1 if dx > 0 else -1)   # 拖到哪邊就排到哪邊
+                self._press[0], self._press[1] = g.x(), g.y()
+            return self._dragging or self._press[3] or (self._press[4] and bool(obj.property("splitViewport")))
+        # 放開
+        press, dragging = self._press, self._dragging
+        self._press, self._dragging = None, False
+        if dragging:
+            self._grab_cursor(False)
+            return True
+        if press[3] and press[2] in getattr(self.win, "agent_slots", {}):
+            self.win.switch_to_agent(press[2])                 # 側邊按一下：換到中間
+            return True
+        return bool(press[4] and obj.property("splitViewport"))   # 中間空白處的按下已攔下，放開也一起攔
+
+    def _hover_cursor(self, vp, ev) -> None:
+        """對話內容區的游標：
+        並排輪播的兩側＝手掌（可拖、點一下換到中間）；中間或一般情況下，字上＝文字游標、
+        連結＝手指、空白處在輪播時＝手掌（拖了會換頁），其他時候＝一般箭頭。"""
+        want = None
+        if self._on():
+            aid = vp.property("splitAgentId")
+            carousel = self._carousel()
+            if carousel and aid and aid != getattr(self.win, "active_agent_id", None):
+                want = Qt.OpenHandCursor
+            elif carousel and self._on_blank(vp, ev):
+                want = Qt.OpenHandCursor
+        if want is None:
+            browser = vp.parentWidget()
+            try:
+                pos = ev.position().toPoint()
+            except AttributeError:
+                pos = ev.pos()
+            if browser is not None and hasattr(browser, "anchorAt") and browser.anchorAt(pos):
+                want = Qt.PointingHandCursor
+            elif self._on_text(vp, ev):
+                want = Qt.IBeamCursor
+            else:
+                want = Qt.ArrowCursor
+        if vp.cursor().shape() != want:
+            vp.setCursor(want)
+
+    @staticmethod
+    def _on_text(obj, ev) -> bool:
+        browser = obj.parentWidget()
+        if browser is None or not hasattr(browser, "document"):
+            return False
+        try:
+            pos = ev.position()
+        except AttributeError:
+            pos = ev.localPos()
+        from PySide6.QtCore import QPointF
+        doc_pos = QPointF(pos.x() + browser.horizontalScrollBar().value(),
+                          pos.y() + browser.verticalScrollBar().value())
+        try:
+            return browser.document().documentLayout().hitTest(doc_pos, Qt.ExactHit) >= 0
+        except Exception:
+            return False
+
+    @staticmethod
+    def _on_blank(obj, ev) -> bool:
+        """中間代理：按在對話的空白處（沒有字、沒有連結）才算拖曳換頁；按在字上照常選字。"""
+        browser = obj.parentWidget() if obj.property("splitViewport") else None
+        if browser is None or not hasattr(browser, "document"):
+            return obj.property("splitPanel") is True      # 面板外框／邊緣
+        try:
+            pos = ev.position()
+        except AttributeError:
+            pos = ev.localPos()
+        from PySide6.QtCore import QPointF
+        doc_pos = QPointF(pos.x() + browser.horizontalScrollBar().value(),
+                          pos.y() + browser.verticalScrollBar().value())
+        try:
+            hit = browser.document().documentLayout().hitTest(doc_pos, Qt.ExactHit)
+        except Exception:
+            return False
+        if hit >= 0:
+            return False                       # 按在字上：選字
+        return not browser.anchorAt(pos.toPoint())
+
+    def _wheel(self, ev) -> bool:
+        if not self._on() or not self._carousel():
+            return False
+        d = ev.angleDelta()
+        x, y = d.x(), d.y()
+        if x == 0 and (ev.modifiers() & Qt.ShiftModifier):
+            x, y = y, 0                     # Shift＋一般滾輪也能左右換
+        if abs(x) <= abs(y):
+            return False                    # 上下滾：照常捲對話
+        if self._wheel_block:
+            return True
+        self._wheel_acc += x
+        if abs(self._wheel_acc) >= self.WHEEL_STEP:
+            self.win._team_split_step(-1 if self._wheel_acc > 0 else 1)
+            self._wheel_acc = 0
+            self._wheel_block = True
+            QTimer.singleShot(self.WHEEL_COOLDOWN_MS, self._unblock)
+        return True
+
+    def _unblock(self):
+        self._wheel_block = False
+        self._wheel_acc = 0
 
 
 class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
@@ -78,6 +263,14 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             moved=self._team_schedule_save, pick_model=self._team_pick_model, run_note=self._team_run_note,
             drop_item=self._team_canvas_drop))
         self.agent_canvas_box = self._team_build_canvas_box(self.agent_canvas)
+        # 群組分頁（全部／每組串在一起的代理）放在畫布正上方；沒有群組時自動隱藏
+        self.agent_canvas_groups = CanvasGroupBar(self.agent_canvas)
+        _box_lay = self.agent_canvas_box.layout()
+        _idx = _box_lay.indexOf(self.agent_canvas) if _box_lay is not None else -1
+        if _idx >= 0:
+            _box_lay.insertWidget(_idx, self.agent_canvas_groups)
+        elif _box_lay is not None:
+            _box_lay.insertWidget(0, self.agent_canvas_groups)
         self.agent_canvas_box.hide()
         view_layout.addWidget(self.agent_canvas_box)
         self._canvas_timer = QTimer(self)
@@ -102,7 +295,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
 
         def _real_main_login():
             import os
-            from PyQt5.QtWidgets import QMessageBox
+            from PySide6.QtWidgets import QMessageBox
             from core.google_workspace_suite import google_suite
             from core.permissions import enabled_google_scopes
             from ui.google_signin_button import GoogleLoginWorker, prompt_cloud_profile_after_login
@@ -136,7 +329,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
 
             if hasattr(self, "lbl_main_google_status"):
                 self.lbl_main_google_status.setText("🔵 <b>請在瀏覽器完成 Google 帳號授權…</b>")
-                self.lbl_main_google_status.setStyleSheet("color: #60a5fa; font-size: 12.5px; font-weight: 600;")
+                self.lbl_main_google_status.setStyleSheet("color: #60a5fa; font-weight: 700;")
 
             self._main_google_worker = GoogleLoginWorker(google_suite, scopes, self)
 
@@ -171,7 +364,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         self._daily_hub_injected = True
         tab_layout = tab_widget.layout()
 
-        from PyQt5.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
+        from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
         from core.user_profile_manager import user_profile_manager
         from core.daily_life_tools import (
             generate_wellbeing_report,
@@ -188,16 +381,16 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         v_lay.setSpacing(6)
         self.lbl_main_vault_path = QLabel(f"🛡️ 保護路徑：<code>{user_profile_manager.profile_dir}</code>")
         self.lbl_main_vault_path.setWordWrap(True)
-        self.lbl_main_vault_path.setStyleSheet("color: #38bdf8; font-size: 11.5px;")
+        self.lbl_main_vault_path.setStyleSheet("color: #38bdf8;")
         v_lay.addWidget(self.lbl_main_vault_path)
 
         row_v = QHBoxLayout()
         btn_v_backup = QPushButton("☁️ 備份個資至雲端")
-        btn_v_backup.setStyleSheet("padding: 5px 8px; font-size: 11.5px; font-weight: 600;")
+        btn_v_backup.setStyleSheet("padding: 5px 8px; font-weight: 700;")
         btn_v_restore = QPushButton("📥 從雲端詢問連回")
-        btn_v_restore.setStyleSheet("padding: 5px 8px; font-size: 11.5px;")
+        btn_v_restore.setStyleSheet("padding: 5px 8px;")
         btn_v_open = QPushButton("📂 開啟資料夾")
-        btn_v_open.setStyleSheet("padding: 5px 8px; font-size: 11.5px;")
+        btn_v_open.setStyleSheet("padding: 5px 8px;")
 
         def _do_backup():
             if not google_suite.is_authenticated():
@@ -239,6 +432,19 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         grp_daily = QGroupBox("⚡ 日常桌面整理與情境切換")
         d_lay = QVBoxLayout(grp_daily)
         d_lay.setSpacing(6)
+        # 結果顯示在這個區塊自己的框裡（以前寫進「習慣同步」的框，那個框收起來時根本看不到）
+        from PySide6.QtWidgets import QPlainTextEdit
+        daily_out = QPlainTextEdit()
+        daily_out.setReadOnly(True)
+        daily_out.setMinimumHeight(110)
+        daily_out.hide()
+
+        class _Out:
+            @staticmethod
+            def setPlainText(text):
+                daily_out.setPlainText(text)
+                daily_out.show()
+        txt_view = _Out()
 
         row_org = QHBoxLayout()
         btn_org_dl = QPushButton("🧹 整理下載區")
@@ -246,7 +452,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         btn_org_undo = QPushButton("↩️ 還原整理")
         btn_wellbeing = QPushButton("📊 用機報告")
         for b in (btn_org_dl, btn_org_desk, btn_org_undo, btn_wellbeing):
-            b.setStyleSheet("padding: 5px 6px; font-size: 11.5px;")
+            b.setStyleSheet("padding: 5px 6px;")
             row_org.addWidget(b)
         d_lay.addLayout(row_org)
 
@@ -302,7 +508,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         row_scene = QHBoxLayout()
         for s_label, s_code in [("💻 工作", "work"), ("🎤 開會", "meeting"), ("🎮 娛樂", "entertainment"), ("🌿 休息", "rest")]:
             bs = QPushButton(s_label)
-            bs.setStyleSheet("padding: 5px 6px; font-size: 11.5px; font-weight: 600;")
+            bs.setStyleSheet("padding: 5px 6px; font-weight: 700;")
 
             def _switch_s(_chk=False, code=s_code):
                 res = switch_workspace_scene(code, getattr(self, "settings_manager", None))
@@ -315,7 +521,13 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             bs.clicked.connect(_switch_s)
             row_scene.addWidget(bs)
         d_lay.addLayout(row_scene)
+        d_lay.addWidget(daily_out)
         tab_layout.addWidget(grp_daily)
+        try:
+            from ui.google_page_simple import simplify
+            simplify(self)
+        except Exception:
+            pass
 
     # ------------------------------------------------ 執行緒工具
     def _team_in_ui(self, fn: Callable[[], Any], timeout: float = 15.0) -> Any:
@@ -380,6 +592,17 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         split.setStretchFactor(0, 4)
         split.setStretchFactor(1, 1)
         split.setSizes([620, 170])
+        # 終端平常收起：有指令要跑（AI 或你）才跳出來；按「收起」或 AI 跑完 30 秒沒人用就收回
+        term = slot.terminal_widget
+        term.hide()
+
+        def _show_term(sp=split, t=term):
+            if not t.isVisible():
+                t.show()
+                total = max(sum(sp.sizes()), 400)
+                sp.setSizes([int(total * 0.72), int(total * 0.28)])
+        term.wants_show.connect(_show_term)
+        term.wants_hide.connect(term.hide)
         lay.addWidget(split, 1)
         slot.container = box
         return box
@@ -572,7 +795,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         a_new = menu.addAction("＋ 新增主代理")
         a_close = menu.addAction("✕ 關閉這個代理")
         a_close.setEnabled(len(self.agent_slots) > 1)
-        chosen = menu.exec_(widget.mapToGlobal(pos))
+        chosen = menu.exec(widget.mapToGlobal(pos))
         if chosen is a_switch:
             self.switch_to_agent(agent_id)
         elif chosen is a_sub:
@@ -603,6 +826,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             self._team_place_chat(slot)
         self.agent_stack.setVisible(mode == "tab")
         self.agent_split.setVisible(mode == "split")
+        self._team_layout_split(force=True)
         self.agent_canvas_box.setVisible(mode == "canvas")
         active = self.agent_slots.get(getattr(self, "active_agent_id", None))
         if mode == "tab" and active is not None:
@@ -614,7 +838,216 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         if mode == "canvas":
             self.agent_canvas.refresh()
             QTimer.singleShot(60, self.agent_canvas.fit_all)
+        for m, b in (getattr(self, "_view_switch_btns", None) or {}).items():   # 頂端「分頁／並排／畫布」切換鈕
+            if b.isChecked() != (m == mode):
+                b.blockSignals(True)
+                b.setChecked(m == mode)
+                b.blockSignals(False)
+        QTimer.singleShot(0, self._team_catch_up_chats)
         self._team_schedule_save()
+
+    def _team_catch_up_chats(self) -> None:
+        """切換檢視／代理後：看不到的時候有新訊息進來的對話框，直接捲到最新一段。
+        沒有新訊息就不動（使用者自己捲上去看舊的，切來切去不會被拉走）。"""
+        for slot in list(getattr(self, "agent_slots", {}).values()):
+            b = getattr(slot, "chat_browser", None)
+            if b is None:
+                continue
+            n = len(getattr(slot, "messages", []) or [])
+            if not b.isVisible():
+                continue
+            if getattr(slot, "_seen_msg_count", None) != n:
+                slot._seen_msg_count = n
+                sb = b.verticalScrollBar()
+                sb.setValue(sb.maximum())
+                # 版面剛換位置時高度還在算：下一輪再補一次
+                QTimer.singleShot(60, lambda sb=sb: sb.setValue(sb.maximum()))
+
+    # ───────── 並排＝輪播：代理多時中間那個完整顯示，左右各露出一部分 ─────────
+    _SPLIT_CAROUSEL_MIN = 3        # 3 個以上代理才用輪播；1～2 個照舊平均並排
+    _SPLIT_SIDE_RATIO = 0.2        # 兩側各佔寬度的 2 成，中間 6 成
+
+    def _team_split_nav_bar(self):
+        bar = getattr(self, "_split_nav_bar", None)
+        if bar is not None:
+            return bar
+        parent = self.agent_split.parentWidget()
+        lay = parent.layout() if parent is not None else None
+        if lay is None:
+            return None
+        bar = QWidget()
+        bar.setObjectName("splitCarouselBar")
+        h = QHBoxLayout(bar)
+        h.setContentsMargins(8, 4, 8, 4)
+        h.setSpacing(8)
+        prev_b = QPushButton()
+        next_b = QPushButton()
+        try:
+            from PySide6.QtCore import QSize
+            from ui.shell_v2 import make_icon
+            for btn, name in ((prev_b, "chev-left"), (next_b, "chev-right")):
+                btn.setIcon(make_icon(name, "#cbd5e1", 18))
+                btn.setIconSize(QSize(18, 18))
+        except Exception:
+            prev_b.setText("<")
+            next_b.setText(">")
+        for btn, step, tip in ((prev_b, -1, "上一個代理（Ctrl+Shift+←）"), (next_b, 1, "下一個代理（Ctrl+Shift+→）")):
+            btn.setFixedSize(30, 26)
+            btn.setObjectName("splitCarouselNav")
+            # 全域按鈕樣式的內距會把小按鈕裡的箭頭擠不見，這裡自己定
+            btn.setStyleSheet("QPushButton#splitCarouselNav { padding: 0; border-radius: 13px;"
+                              " background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.10); }"
+                              "QPushButton#splitCarouselNav:hover { background: rgba(56,189,248,0.18); }")
+            btn.setToolTip(tip)
+            btn.setAccessibleName(tip)
+            btn.setCursor(Qt.PointingHandCursor)
+            btn.clicked.connect(lambda _=False, st=step: self._team_split_step(st))
+        lbl = QLabel()
+        lbl.setAlignment(Qt.AlignCenter)
+        lbl.setStyleSheet("color: #9aa1ad; font-size: 12px;")
+        h.addStretch(1)
+        h.addWidget(prev_b)
+        h.addWidget(lbl)
+        h.addWidget(next_b)
+        h.addStretch(1)
+        bar.setSizePolicy(QSizePolicy.Preferred, QSizePolicy.Fixed)   # 只佔一列高，不吃掉面板的空間
+        bar.setProperty("splitDragHandle", True)
+        bar.setCursor(Qt.OpenHandCursor)
+        bar.setToolTip("左右拖曳、觸控板左右滑，或按 ‹ › 換代理")
+        bar.installEventFilter(self._team_split_swipe())
+        lay.insertWidget(lay.indexOf(self.agent_split), bar)
+        bar.hide()
+        self._split_nav_bar, self._split_nav_label = bar, lbl
+        try:
+            from PySide6.QtGui import QKeySequence, QShortcut
+            for seq, st in (("Ctrl+Shift+Left", -1), ("Ctrl+Shift+Right", 1)):
+                sc = QShortcut(QKeySequence(seq), self)
+                sc.setContext(Qt.WindowShortcut)
+                sc.activated.connect(lambda st=st: self._team_split_step(st)
+                                     if getattr(self, "agent_view_mode", "tab") == "split" else None)
+        except Exception:
+            pass
+        return bar
+
+    def _team_split_swipe(self):
+        f = getattr(self, "_split_swipe_filter", None)
+        if f is None:
+            f = self._split_swipe_filter = _SplitSwipeFilter(self)
+        return f
+
+    def _team_hook_split_swipe(self, slot) -> None:
+        """每個代理面板裝一次拖曳／滑動偵測（面板、對話框、對話框內容區、頂端標題列）。"""
+        pw = getattr(slot, "panel_widget", None)
+        if pw is None or getattr(slot, "_split_swipe_hooked", False):
+            return
+        slot._split_swipe_hooked = True
+        f = self._team_split_swipe()
+        targets = [pw]
+        pw.setProperty("splitPanel", True)
+        b = getattr(slot, "chat_browser", None)
+        if b is not None:
+            targets += [b, b.viewport()]
+            b.viewport().setProperty("splitViewport", True)
+        pw.setCursor(Qt.OpenHandCursor)          # 面板邊緣、標題列空白：手掌游標＝可以拖
+        if b is not None:
+            b.setCursor(Qt.ArrowCursor)            # 對話框本身維持一般游標
+            b.viewport().setCursor(Qt.ArrowCursor)  # 內容區不要繼承面板的手掌；移動時再依位置換（字上＝文字游標）
+            b.viewport().setMouseTracking(True)
+        for lbl in (getattr(slot, "lbl_name", None), getattr(slot, "lbl_status_tag", None)):
+            if lbl is not None:
+                lbl.setCursor(Qt.OpenHandCursor)
+                lbl.setToolTip("按住左右拖：換位置／換代理")
+                lbl.setProperty("splitDragHandle", True)
+                targets.append(lbl)
+        for t in targets:
+            t.setProperty("splitAgentId", slot.agent_id)
+            t.installEventFilter(f)      # 晚裝的先執行：比「點一下就切換」的舊偵測先看到
+
+    def _team_split_ids(self) -> list:
+        """排進並排的代理：有面板、而且不是剛按 ✕ 還在 6 秒復原期的。"""
+        return [a for a, s in self.agent_slots.items()
+                if getattr(s, "panel_widget", None) is not None and not getattr(s, "pending_close", False)]
+
+    def _team_split_move(self, aid: str, step: int) -> None:
+        """並排時把這個代理往左（-1）或往右（+1）挪一格；分頁列、畫布的順序一起跟著變。"""
+        ids = list(self.agent_slots.keys())
+        if aid not in ids:
+            return
+        i = ids.index(aid)
+        j = i + step
+        if not (0 <= j < len(ids)):
+            return
+        ids[i], ids[j] = ids[j], ids[i]
+        self.agent_slots = {k: self.agent_slots[k] for k in ids}
+        try:
+            self._refresh_agent_tab_bar()
+        except Exception:
+            pass
+        self._team_layout_split(force=True)
+        save = getattr(self, "_team_schedule_save", None)
+        if callable(save):
+            save()
+
+    def _team_split_step(self, step: int) -> None:
+        ids = self._team_split_ids()
+        if len(ids) < 2:
+            return
+        cur = getattr(self, "active_agent_id", None)
+        i = ids.index(cur) if cur in ids else 0
+        self.switch_to_agent(ids[(i + step) % len(ids)])
+
+    def _team_layout_split(self, force: bool = False) -> None:
+        """並排檢視的排法。3 個以上代理時：只顯示「上一個｜目前｜下一個」，目前那個在中間、最寬，
+        頭尾相連；點兩側或按 ‹ › 就換到中間。其他代理先藏起來，不會每個都被擠成一條。"""
+        split = getattr(self, "agent_split", None)
+        if split is None:
+            return
+        on = getattr(self, "agent_view_mode", "tab") == "split"
+        ids = self._team_split_ids()
+        n = len(ids)
+        carousel = on and n >= self._SPLIT_CAROUSEL_MIN
+        cur = getattr(self, "active_agent_id", None)
+        i = ids.index(cur) if cur in ids else 0
+        if carousel:
+            shown = [ids[(i - 1) % n], ids[i], ids[(i + 1) % n]]
+        else:
+            shown = list(ids)
+        sig = (on, tuple(shown), n, split.width() // 40)
+        if not force and sig == getattr(self, "_split_layout_sig", None):
+            return
+        self._split_layout_sig = sig
+        bar = self._team_split_nav_bar()
+        if bar is not None:
+            bar.setVisible(carousel)
+            if carousel:
+                name = self._agent_display_name(ids[i]) if hasattr(self, "_agent_display_name") else ids[i]
+                self._split_nav_label.setText(f"{i + 1} / {n}　·　{name}")
+        if not on:
+            return
+        for aid in ids:
+            self._team_hook_split_swipe(self.agent_slots[aid])
+        split.setUpdatesEnabled(False)
+        try:
+            for pos, aid in enumerate(shown):
+                pw = self.agent_slots[aid].panel_widget
+                if split.indexOf(pw) != pos:
+                    split.insertWidget(pos, pw)
+            for aid, sl in self.agent_slots.items():
+                pw = getattr(sl, "panel_widget", None)
+                if pw is None:
+                    continue
+                pw.setVisible(aid in shown)
+                # 輪播的兩側可以縮窄（頂端按鈕被裁掉沒關係，點一下就換到中間）；中間和一般並排照原本最小寬度
+                side_panel = carousel and aid in shown and aid != ids[i]
+                pw.setMinimumWidth(110 if side_panel else 0)
+            w = max(split.width(), 600)
+            if carousel:
+                side = int(w * self._SPLIT_SIDE_RATIO)
+                split.setSizes([side, w - 2 * side, side] + [0] * (split.count() - 3))
+            elif shown:
+                split.setSizes([w // len(shown)] * len(shown) + [0] * (split.count() - len(shown)))
+        finally:
+            split.setUpdatesEnabled(True)
 
     def toggle_canvas_view(self, on: Optional[bool] = None):
         on = (self.agent_view_mode != "canvas") if on is None else on
@@ -645,7 +1078,9 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             group.addAction(a)
             acts[mode] = a
         self._act_split_view = acts["split"]
-        menu.aboutToShow.connect(lambda: acts[getattr(self, "agent_view_mode", "tab")].setChecked(True))
+        # 總覽／待處理不在這個選單裡：那時不勾任何一項（原本會因為找不到而出錯）
+        menu.aboutToShow.connect(lambda: (acts.get(getattr(self, "agent_view_mode", "tab")) or
+                                          type("_N", (), {"setChecked": lambda *_: None})()).setChecked(True))
 
     def _team_canvas_nodes(self) -> List[dict]:
         nodes = []
@@ -660,6 +1095,8 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
             nodes.append({"id": aid, "name": s.name, "is_main": not getattr(s, "parent_id", None),
                           "is_master": aid == getattr(self, "_main_agent_id", None),
                           "parent": getattr(s, "parent_id", None), "status": s.status, "preview": preview[:900],
+                          "needs_user": bool(getattr(s, "needs_user", False)),
+                          "error_kind": str(getattr(s, "error_kind", "") or ""),
                           "usage": u.as_dict() if u else {}, "active": aid == getattr(self, "active_agent_id", None),
                           "model": self._team_model_label(aid), "model_display": self._team_model_display(aid)})
         return nodes
@@ -692,7 +1129,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
 
     # ------------------------------------------------ 更新
     def _team_on_event(self, kind: str):
-        # 這是 Qt 訊號處理函式：任何例外都不能往外丟，否則 PyQt 會直接結束整個程式
+        # 這是 Qt 訊號處理函式：任何例外都不往外丟，在這裡印出後吞掉（舊的 PyQt5 會因此直接結束整個程式）
         try:
             self._team_on_event_impl(kind)
         except Exception:

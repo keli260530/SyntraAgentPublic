@@ -32,7 +32,7 @@ _APP_TOOLS = {
 }
 # 純觀察類工具不必記進步驟（重播時模型自己會看）
 _SKIP_IN_RECIPE = {"list_windows", "capture_desktop_screen", "inspect_accessibility_tree", "ocr_screen", "computer_read_pages",
-                   "list_installed_software", "app_howto", "learn_app_ui", "computer_wait", "read_app_document", "find_app_feature",
+                   "list_installed_software", "app_howto", "run_steps", "task_segments", "learn_app_ui", "computer_wait", "read_app_document", "find_app_feature",
                    # 查資料不算「操作軟體」：只上網搜尋／讀說明的回合不該被記成某軟體的成功做法
                    "web_search", "web_fetch", "read_app_help", "research_app_howto", "save_app_knowledge"}
 # 可能帶入外部不可信內容（網頁、外部文件、視窗 OCR/截圖、郵件）的工具
@@ -55,12 +55,13 @@ def is_tainted_turn(tool_steps: List[Dict[str, Any]], tainted: bool = False) -> 
     if tainted:
         return True
     steps = list(tool_steps or [])
+    if any(st.get("injection") for st in steps):       # 讀到想指揮 AI 的外部內容：整輪都不學
+        return True
     has_dangerous = any(st.get("tool") in _DANGEROUS_TOOLS for st in steps)
     if has_dangerous:
         return True
     has_untrusted = any(
         st.get("tool") in _UNTRUSTED_SOURCE_TOOLS
-        or "<untrusted_external_data>" in str(st.get("result_preview", ""))
         for st in steps
     )
     if has_untrusted and any(st.get("tool") == "write_text_file" for st in steps):
@@ -146,7 +147,8 @@ def record_turn(user_message: str, tool_steps: List[Dict[str, Any]], final_ok: b
     app = detect_app(user_message, tool_steps)
     if not app:
         return None
-    steps = [{"tool": st["tool"], "args": _clip_args(st.get("args", {}))}
+    steps = [{"tool": st["tool"], "args": _clip_args(st.get("args", {})),
+              **({"expect": st["expect"]} if st.get("expect") else {})}
              for st in tool_steps if st.get("tool") not in _SKIP_IN_RECIPE]
     if not steps:
         return None
@@ -165,6 +167,24 @@ def record_turn(user_message: str, tool_steps: List[Dict[str, Any]], final_ok: b
     return entry
 
 
+def note_flow_results(user_message: str, tool_steps: List[Dict[str, Any]], data_dir: Optional[Path] = None) -> None:
+    """照以前的流程一次送出（run_steps）的結果：成功就歸零，連續失敗兩次就不再推薦（軟體可能改版了）。"""
+    plans = [st for st in (tool_steps or []) if st.get("tool") == "run_steps" and st.get("status") == "DONE"]
+    app = detect_app(user_message, tool_steps) if plans else None
+    if not app:
+        return
+    entries, changed = load(app, data_dir), False
+    for st in plans:
+        seq = [s.get("tool") for s in ((st.get("args") or {}).get("steps") or []) if isinstance(s, dict)]
+        for e in entries:
+            if [s["tool"] for s in e.get("steps") or []] == seq and similarity(e["request"], user_message) >= MIN_SIMILARITY:
+                e["fails"] = int(e.get("fails") or 0) + 1 if st.get("failed") else 0
+                changed = True
+    if changed:
+        ((data_dir or _DATA_DIR) / f"{app}.jsonl").write_text(
+            "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n", encoding="utf-8")
+
+
 def load(app: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     path = (data_dir or _DATA_DIR) / f"{app}.jsonl"
     if not path.exists():
@@ -179,7 +199,7 @@ def load(app: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
 
 
 def find_similar(app: str, request: str, k: int = 2, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
-    scored = [(similarity(e["request"], request), e) for e in load(app, data_dir)]
+    scored = [(similarity(e["request"], request), e) for e in load(app, data_dir) if int(e.get("fails") or 0) < 2]
     scored = [(s, e) for s, e in scored if s >= MIN_SIMILARITY]
     scored.sort(key=lambda x: -x[0])
     return [dict(e, similarity=round(s, 2)) for s, e in scored[:k]]
@@ -192,11 +212,15 @@ def render(entries: List[Dict[str, Any]]) -> str:
     ]
     if not safe_entries:
         return ""
+    from .action_plan import replayable
     lines = ["#### ✅ 以前成功過的做法（照這個順序做，參數依這次要求調整）"]
     for e in safe_entries:
         lines.append(f"- 要求「{e['request'][:80]}」（{e['saved_at']}）：")
         for i, st in enumerate(e["steps"], 1):
-            lines.append(f"  {i}. `{st['tool']}` {json.dumps(st['args'], ensure_ascii=False)}")
+            lines.append(f"  {i}. `{st['tool']}` {json.dumps(st['args'], ensure_ascii=False)}"
+                         + (f" → 應該看到 {json.dumps(st['expect'], ensure_ascii=False)}" if st.get("expect") else ""))
+        if replayable(e["steps"]):
+            lines.append("  ⚡ 這幾步可以用 run_steps 一次送出（把內容換成這次的），不用一步一步問。")
     return "\n".join(lines)
 
 

@@ -9,17 +9,10 @@ from __future__ import annotations
 
 from typing import Any, Dict, List, Optional, Tuple
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QCheckBox,
-    QDialog,
-    QHBoxLayout,
-    QLabel,
-    QLineEdit,
-    QListWidget,
-    QListWidgetItem,
-    QPushButton,
-    QVBoxLayout,
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QCheckBox, QDialog, QHBoxLayout, QLabel, QLineEdit, QListWidget, QListWidgetItem, QPushButton,
+    QVBoxLayout
 )
 
 
@@ -62,7 +55,7 @@ class AppConsentDialog(QDialog):
         root.addWidget(lbl_title)
 
         lbl_sub = QLabel(subtitle)
-        lbl_sub.setStyleSheet("font-size: 12.5px; color: #94a3b8;")
+        lbl_sub.setStyleSheet("color: #94a3b8;")
         lbl_sub.setWordWrap(True)
         root.addWidget(lbl_sub)
 
@@ -156,7 +149,7 @@ def prompt_app_consent_blocking(
 ) -> Optional[Tuple[List[Dict[str, Any]], List[Dict[str, Any]], bool]]:
     """在 Qt 主執行緒安全彈出多選視窗；若無法取得 QApplication 則回傳 None 退回審批卡。"""
     try:
-        from PyQt5.QtWidgets import QApplication
+        from PySide6.QtWidgets import QApplication
         app_inst = QApplication.instance()
         if app_inst is None:
             return None
@@ -168,7 +161,7 @@ def prompt_app_consent_blocking(
             phase=phase,
             parent=parent,
         )
-        if dlg.exec_() == QDialog.Accepted:
+        if dlg.exec() == QDialog.Accepted:
             return dlg.selected_and_skipped()
         return ([], list(apps), bool(dlg.chk_remember.isChecked()))
     except Exception:

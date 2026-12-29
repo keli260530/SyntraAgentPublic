@@ -165,8 +165,60 @@ def _type_inline(sel, text: str) -> None:
         sel.TypeText(re.sub(r"`([^`]*)`", r"\1", text[pos:]))
 
 
+_FLAT_OPC = ('<?xml version="1.0" standalone="yes"?><pkg:package xmlns:pkg="http://schemas.microsoft.com/office/2006/xmlPackage">'
+             '<pkg:part pkg:name="/_rels/.rels" pkg:contentType="application/vnd.openxmlformats-package.relationships+xml"><pkg:xmlData>'
+             '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" '
+             'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>'
+             '</Relationships></pkg:xmlData></pkg:part><pkg:part pkg:name="/word/document.xml" '
+             'pkg:contentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"><pkg:xmlData>'
+             '<w:document xmlns:w="%s" xmlns:m="%s"><w:body><w:p>%s</w:p></w:body></w:document></pkg:xmlData></pkg:part></pkg:package>')
+
+
+def place_equations(doc, maths) -> Dict[str, Any]:
+    """開著的 Word 文件：把公式佔位字換成真的 Word 公式；轉不了的換成一般文字並回報。
+    佔位字在放開鎖之前一定全部換掉，隊友不會看到。"""
+    from . import omml
+    done, warnings = 0, list(maths.warnings)
+    for n in range(len(maths.items) - 1, -1, -1):
+        src, block = maths.items[n]
+        mark = f"{omml.A}{n}{omml.Z}"
+        r = doc.Content
+        if not r.Find.Execute(mark):
+            continue
+        start, end = int(r.Start), int(r.End)
+        try:
+            xml = omml.convert(src)
+            if not block and str(r.Paragraphs(1).Range.Text or "").strip("\r\x07") == mark:
+                doc.Range(end, end).InsertAfter("\u200b")          # 單獨一格的行內公式：照原本的對齊，不要自動置中
+            # 直接 InsertXML 會把那一段的樣式（編號、項目符號、標題）洗成內文，所以先放在文件最後的暫存段，
+            # 再只搬「公式本身」過去；暫存段馬上刪掉
+            base = int(doc.Content.End)
+            doc.Content.InsertParagraphAfter()
+            grown = int(doc.Content.End) - base
+            try:
+                tail = int(doc.Content.End) - 1
+                doc.Range(tail, tail).InsertXML(_FLAT_OPC % (omml.W_NS, omml.M_NS, xml))
+                grown = int(doc.Content.End) - base
+                made = doc.Range(base, int(doc.Content.End)).OMaths
+                if int(made.Count) != 1:
+                    raise RuntimeError("Word 沒有認出公式")
+                doc.Range(start, end).FormattedText = made(1).Range.FormattedText
+            finally:
+                stop = int(doc.Content.End) - 1
+                doc.Range(stop - grown, stop).Delete()
+            done += 1
+        except Exception as e:  # noqa: BLE001
+            r = doc.Content
+            if r.Find.Execute(mark):
+                r.Text = maths.plain(mark)
+            warnings.append(f"這條公式沒有轉成 Word 公式，改用文字，請檢查：{src[:80]}（{str(e)[:80]}）")
+    return {"equations": done, **({"warnings": warnings} if warnings else {})}
+
+
 def render_into_word(app, text: str) -> Dict[str, Any]:
     """在 Word 目前游標位置插入格式化內容。app = Word.Application（已連上的自動化物件）。"""
+    from . import omml
+    text, maths = omml.mask(text)
     blocks = parse(text)
     doc = app.ActiveDocument
     sel = app.Selection
@@ -226,7 +278,8 @@ def render_into_word(app, text: str) -> Dict[str, Any]:
             after.Select()
             sel = app.Selection
             sel.TypeParagraph()
-    return {"blocks": len(blocks), **stats(blocks)}
+    extra = place_equations(doc, maths) if maths.items else {}
+    return {"blocks": len(blocks), **stats(blocks), **extra}
 
 
 def move_to_end(app) -> None:

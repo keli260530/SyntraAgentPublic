@@ -6,15 +6,8 @@ API Key 智慧接入與管理完整說明指南（支援 5 語系：zh_TW / zh_C
 import webbrowser
 from typing import Dict, Optional
 
-from PyQt5.QtCore import Qt
-from PyQt5.QtWidgets import (
-    QApplication,
-    QDialog,
-    QHBoxLayout,
-    QPushButton,
-    QTextBrowser,
-    QVBoxLayout,
-)
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication, QDialog, QHBoxLayout, QPushButton, QTextBrowser, QVBoxLayout
 
 from core.i18n import i18n
 
@@ -238,6 +231,11 @@ HELP_HTML_BY_LANG: Dict[str, str] = {
 """,
 }
 
+# 其他介面語言：用繁中原文，畫面上由 ui/ui_translate.py 依標籤一段一段翻成使用者選的語言
+from core.i18n import SUPPORTED_LANGUAGES as _ALL_LANGS
+for _code in _ALL_LANGS:
+    HELP_HTML_BY_LANG.setdefault(_code, HELP_HTML_BY_LANG["zh_TW"])
+
 # 向後相容預設匯出
 HELP_HTML = HELP_HTML_BY_LANG["zh_TW"]
 
@@ -306,7 +304,7 @@ class ApiHelpDialog(QDialog):
                 border: 1px solid rgba(255, 255, 255, 0.12);
                 border-radius: 8px;
                 padding: 7px 16px;
-                font-weight: 600;
+                font-weight: 700;
             }
             QPushButton:hover {
                 background-color: #283044;

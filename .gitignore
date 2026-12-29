@@ -168,6 +168,8 @@ Desktop.ini
 # ---------- 可執行檔（避免誤傳樣本與夾帶舊版資料之安裝檔，安裝包僅發佈至 GitHub Releases） ----------
 *.exe
 *.dll
+# 例外：救援啟動器（自己寫的 launcher.c 編譯，7 KB）；沒有它，從 git 打包的正式版做不出救援隨身碟
+!assets/rescue/SyntraRescue.exe
 
 # ---------- 安裝程式狀態（installer 產生的本機紀錄） ----------
 .syntra/
@@ -184,3 +186,11 @@ dlc_licenses.json
 dlc_content_keys.json
 Syntra_AppTest_Tmp_*
 syntra_dlc_sandbox_*
+
+# 開發者自己用的診斷腳本（含本機路徑，不進版本庫）
+diag_*.ps1
+remove_killer_software.ps1
+test_chromium.ps1
+
+# 實測原始紀錄（含本機路徑、可能有位置等個資，只留在本機）
+reports/e2e_*/

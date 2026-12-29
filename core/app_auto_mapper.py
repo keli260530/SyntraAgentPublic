@@ -1198,7 +1198,8 @@ def system_tool_reason(app_entry: Dict[str, Any], profile: Optional[Dict[str, An
     target = str(app_entry.get("launch_target") or "")
     low_target = target.lower().replace("/", "\\")
     exe = os.path.splitext(os.path.basename(low_target.rstrip("\\")))[0]
-    windir = os.environ.get("WINDIR", r"C:\Windows").lower().rstrip("\\") + "\\"
+    from core import runtime_paths as _sysp
+    windir = str(_sysp.system_root()).lower().rstrip("\\") + "\\"
 
     if low_target.endswith((".msc", ".cpl", ".msi")):
         return "系統管理主控台或安裝套件"
@@ -1522,46 +1523,97 @@ def protected_app_reason(app_entry: Dict[str, Any], profile: Optional[Dict[str, 
 
 _INSTALLER_REASON_WORDS = ("安裝", "移除", "uninstall", "installer", "setup", "repair", "reset", "updater",
                            "update assistant", "redistributable", "重置", "修復", "更新程式")
-_AUTO_LEARN_SETTING_CACHE: Dict[str, Any] = {"ts": 0.0, "on": False}
+# 預設不自動學的軟體類別 → 設定 → 應用程式裡的開關（permissions.apps.<key>），使用者同意才學
+LEARN_FLAGS = {"games": "games_learn", "anticheat": "games_anticheat_learn", "system": "system_tools_auto_learn",
+               "installer": "installers_learn", "sensitive": "chat_pay_learn"}
+_LEARN_FLAG_CACHE: Dict[str, Any] = {"ts": 0.0, "apps": {}}
+
+
+def _learn_flag(kind: str) -> bool:
+    """使用者有沒有同意自動學這一類。快取 30 秒，免得每次都讀設定檔；存檔後會清掉。"""
+    now = time.time()
+    if now - _LEARN_FLAG_CACHE["ts"] >= 30:
+        try:
+            from .settings_manager import SettingsManager
+            apps = ((SettingsManager().get_raw() or {}).get("permissions") or {}).get("apps") or {}
+        except Exception:
+            apps = {}
+        _LEARN_FLAG_CACHE.update(ts=now, apps=apps)
+    return bool(_LEARN_FLAG_CACHE["apps"].get(LEARN_FLAGS[kind]))
+
+
+def reset_learn_flags() -> None:
+    _LEARN_FLAG_CACHE["ts"] = 0.0
 
 
 def system_auto_learn_enabled() -> bool:
-    """設定 → 應用程式：「允許主動學習系統程式」（預設關）。快取 30 秒，免得每次都讀設定檔。"""
-    now = time.time()
-    if now - _AUTO_LEARN_SETTING_CACHE["ts"] < 30:
-        return bool(_AUTO_LEARN_SETTING_CACHE["on"])
-    on = False
-    try:
-        from .settings_manager import SettingsManager
-        raw = SettingsManager().get_raw() or {}
-        on = bool(((raw.get("permissions") or {}).get("apps") or {}).get("system_tools_auto_learn"))
-    except Exception:
-        on = False
-    _AUTO_LEARN_SETTING_CACHE.update(ts=now, on=on)
-    return on
+    return _learn_flag("system")
+
+
+_ANTI_CHEAT_MARKS = ("easyanticheat", "battleye", "anticheat", "anti-cheat", "start_protected_game", "vgc", "vanguard",
+                     "gameguard", "xigncode", "faceit", "punkbuster")
+
+
+def game_learn_enabled() -> bool:
+    return _learn_flag("games")
+
+
+def has_anti_cheat(app_entry: Dict[str, Any]) -> bool:
+    """有反作弊的遊戲：AI 操作可能讓帳號被停權，就算開了「允許學習遊戲」也不自動學。看不到安裝位置的當作有。"""
+    exe = str(app_entry.get("launch_target") or "").strip().strip('"')
+    if not (os.path.isabs(exe) and exe.lower().endswith(".exe")):
+        return True
+    d = os.path.dirname(os.path.normpath(exe))
+    for _ in range(4):          # 反作弊常放在遊戲根目錄，執行檔在好幾層底下
+        if not d or d == os.path.dirname(d) or os.path.normcase(d) in _generic_dirs() or _is_shared_dir(os.path.normcase(d)):
+            break
+        try:
+            names = [n.lower() for n in os.listdir(d)[:4000]]
+        except OSError:
+            return True
+        if any(m in n for n in names for m in _ANTI_CHEAT_MARKS if m != "vgc") or "vgc.exe" in names:
+            return True
+        d = os.path.dirname(d)
+    return False
+
+
+def game_learn_ok(app_entry: Dict[str, Any]) -> bool:
+    if not game_learn_enabled():
+        return False
+    return _learn_flag("anticheat") or not has_anti_cheat(app_entry)
 
 
 def is_installer_like_reason(reason: str) -> bool:
-    """安裝／移除／修復／重置類：打開就可能改動整台電腦，就算開了主動學習也不自動開。"""
+    """安裝／移除／修復／重置類：打開就可能改動整台電腦，要使用者另外同意才自動開。"""
     low = (reason or "").lower()
     return "安裝程式快取" in low or any(w in low for w in _INSTALLER_REASON_WORDS)
 
 
-def system_tool_auto_learn_blocked(app_entry: Dict[str, Any], profile: Optional[Dict[str, Any]] = None) -> bool:
-    """系統程式能不能自動學：預設不行；使用者在設定打開「主動學習系統程式」後可以，但安裝／移除類永遠不行。"""
+def learn_block_kind(app_entry: Dict[str, Any], profile: Optional[Dict[str, Any]] = None) -> str:
+    """這個軟體因為哪一類還沒經過使用者同意而不自動學（LEARN_FLAGS 的鍵）；可以學就回空字串。"""
     if game_reason(app_entry, profile):
-        return True  # 遊戲永遠不自動學（AI 模擬操作可能被反作弊判定），使用者要學再單獨指定
+        if not game_learn_enabled():
+            return "games"
+        return "" if game_learn_ok(app_entry) else "anticheat"
     reason = system_tool_reason(app_entry, profile)
-    if not reason:
-        return False
-    return (not system_auto_learn_enabled()) or is_installer_like_reason(reason) or \
-        is_installer_like_reason(os.path.basename(str(app_entry.get("launch_target") or "")))
+    if reason:
+        if is_installer_like_reason(reason) or \
+                is_installer_like_reason(os.path.basename(str(app_entry.get("launch_target") or ""))):
+            return "" if _learn_flag("installer") else "installer"
+        return "" if system_auto_learn_enabled() else "system"
+    if is_chat_or_payment_app(app_entry, profile) and not _learn_flag("sensitive"):
+        return "sensitive"
+    return ""
+
+
+def system_tool_auto_learn_blocked(app_entry: Dict[str, Any], profile: Optional[Dict[str, Any]] = None) -> bool:
+    """會動系統的程式與遊戲能不能自動學：預設不行，使用者在設定同意那一類之後可以。"""
+    return learn_block_kind(app_entry, profile) not in ("", "sensitive")
 
 
 def _auto_learn_blocked(app_entry: Dict[str, Any], profile: Optional[Dict[str, Any]] = None) -> bool:
-    """背景／批次自動學習要避開的：Syntra 自己＋聊天付款類＋會動系統的程式＋遊戲。"""
-    return (is_self_app(app_entry) or is_chat_or_payment_app(app_entry, profile)
-            or system_tool_auto_learn_blocked(app_entry, profile))
+    """背景／批次自動學習要避開的：Syntra 自己＋使用者還沒同意的類別。"""
+    return is_self_app(app_entry) or bool(learn_block_kind(app_entry, profile))
 
 
 def load_test_queue(data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -2021,6 +2073,15 @@ def remove_never_scan(keys: List[str], data_dir: Optional[Path] = None) -> Dict[
             "message": f"已把 {shown} 移出「永遠不掃」，之後需要時可以再學。"}
 
 
+def learning_active_brief() -> Dict[str, Any]:
+    """只看記憶體的學習狀態（正在學什麼、是否停止中），不讀任何檔案。
+    給每幾百毫秒輪詢一次的介面用；要排隊數、等待說明等完整資訊用 learning_status()。"""
+    with _LEARN_LOCK:
+        active = _LEARN_ACTIVE["count"] > 0
+        what = _LEARN_ACTIVE["what"]
+    return {"active": active, "what": what, "stopping": active and _LEARN_STOP.is_set()}
+
+
 def learning_status(data_dir: Optional[Path] = None) -> Dict[str, Any]:
     with _LEARN_LOCK:
         active = _LEARN_ACTIVE["count"] > 0
@@ -2154,7 +2215,7 @@ def _human_idle_seconds() -> float:
     """使用者「親手」多久沒碰鍵盤滑鼠。優先用只記真人輸入的監看（Syntra 自己的模擬點擊不算），
     沒有在監看時退回 Windows 的最後輸入時間。"""
     try:
-        from core import test_session_guard as _tsg
+        from core import desktop_session_guard as _tsg
         sec = _tsg.physical_idle_seconds()
         if sec is not None:
             return float(sec)
@@ -2584,7 +2645,7 @@ def _start_desktop_session(app_entry: Dict[str, Any], brain=None):
     if not _app_authorized(brain, app_entry):
         return None   # 沒授權的軟體根本不會開，不必去讀使用者的視窗
     try:
-        from core.test_session_guard import DesktopSession
+        from core.desktop_session_guard import DesktopSession
         name = f"軟體實測 {app_entry.get('name') or app_entry.get('key') or ''}".strip()
         return DesktopSession(name).start()
     except Exception:
@@ -2677,6 +2738,8 @@ async def _live_test_and_complete_map_impl(
     profiles_map = load_profiles(data_dir)
     sys_reason = system_tool_reason(app_entry, profiles_map.get(key))
     g_reason = "" if sys_reason else game_reason(app_entry, profiles_map.get(key))
+    if g_reason and game_learn_ok(app_entry):      # 使用者已經在設定同意學遊戲
+        g_reason = ""
     is_sensitive = bool(is_chat_or_payment_app(app_entry, profiles_map.get(key)) or sys_reason or g_reason)
     if is_sensitive:
         kind_text = (f"會動到系統的程式（{sys_reason}）" if sys_reason
@@ -3029,6 +3092,20 @@ async def run_discovery_and_mapping_flow(
 
     # 會動到系統的程式：批次（全機／新軟體／未認識）一律先不學，使用者親自指定才學
     system_skipped: List[Dict[str, Any]] = []
+    if mode_low != "single" and brain is not None:
+        kinds: Dict[str, int] = {}
+        for t in targets:
+            k = learn_block_kind(t)
+            if k:
+                kinds[k] = kinds.get(k, 0) + 1
+        if kinds:       # 使用者要求學一整批，裡面有預設不學的：說明原因，讓使用者決定要開放哪幾類
+            from . import setting_gate
+
+            def _opened() -> bool:
+                apps = ((brain.settings_manager.get_raw() or {}).get("permissions") or {}).get("apps") or {}
+                return any(apps.get(LEARN_FLAGS[k]) for k in kinds)
+            if await setting_gate.ask(brain, setting_gate.LEARN_SCOPE, setting_gate.reason_learn(kinds), _opened):
+                reset_learn_flags()
     if mode_low != "single":
         system_skipped = [t for t in targets if system_tool_auto_learn_blocked(t)]
         targets = [t for t in targets if not system_tool_auto_learn_blocked(t)]

@@ -41,7 +41,7 @@ def _silent(cmd, timeout=120):
         from core.process_utils import silent_run
         return silent_run(cmd, timeout=timeout)
     except ImportError:
-        return subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
 
 
 # ---------------------------------------------------------------- plan.json
@@ -124,12 +124,13 @@ def build_plan() -> dict:
     services = _read_services()
     # 被 Syntra 抓過的程式，不能被當成「正常」
     services = {n: s for n, s in services.items() if s["image"].strip('"').lower() not in flagged_low}
+    from core import runtime_paths as _sysp
     return {
         "version": 1,
         "created": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "system_drive": os.environ.get("SystemDrive", "C:"),
+        "system_drive": _sysp.system_drive(),
         "computer": os.environ.get("COMPUTERNAME", ""),
-        "windows_dir": os.environ.get("SystemRoot", r"C:\Windows"),
+        "windows_dir": str(_sysp.system_root()),
         "lang": _ui_lang(),
         "services": services,
         "run_entries": _read_run_entries(),
@@ -214,11 +215,13 @@ def build_app(dest: Path) -> dict:
 def selftest(app_dir: Path):
     """在乾淨的環境變數下跑一次救援工具的自我測試，確認這份 Python 單獨就能跑。"""
     env = {k: v for k, v in os.environ.items() if not k.upper().startswith("PYTHON")}
-    env["PATH"] = os.environ.get("SystemRoot", r"C:\Windows") + r"\System32"
+    from core import runtime_paths as _sysp
+    env["PATH"] = str(_sysp.system_root()) + r"\System32"
     try:
         r = subprocess.run([str(Path(app_dir) / "py" / "python.exe"), "-I", "-B",
                             str(Path(app_dir) / "rescue_tool.py"), "--selftest"],
-                           capture_output=True, text=True, timeout=60, env=env, cwd=str(app_dir))
+                           capture_output=True, text=True, errors="replace", timeout=60, env=env,
+                           cwd=str(app_dir))
         out = (r.stdout or "") + (r.stderr or "")
         return ("SYNTRA_RESCUE_SELFTEST_OK" in out and r.returncode == 0), out
     except Exception as e:

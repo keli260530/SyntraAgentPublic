@@ -176,10 +176,31 @@ class Rescue:
             return False
         return True
 
+    def online_windows_dir(self) -> str:
+        """這台電腦「正常開機時」的 Windows 路徑：先看平常記下的，沒有就讀離線登錄檔自己記的 SystemRoot。"""
+        wd = str(self.plan.get("windows_dir") or "").rstrip("\\")
+        if len(wd) >= 2 and wd[1] == ":":
+            return wd
+        try:
+            got = self.reg.get("SOFTWARE", r"Microsoft\Windows NT\CurrentVersion", "SystemRoot")
+        except Exception:
+            got = None
+        wd = str(got[0]).rstrip("\\") if got and got[0] else ""
+        if len(wd) >= 2 and wd[1] == ":":
+            return wd
+        return "C:\\Windows"  # 登錄檔也讀不到時的最後備援（Windows 預設位置）
+
+    def online_drive(self) -> str:
+        """正常開機時的系統磁碟代號（例如 C: 或 D:），不假設一定是 C:。"""
+        d = str(self.plan.get("system_drive") or "").rstrip("\\")
+        if len(d) == 2 and d[1] == ":":
+            return d
+        return self.online_windows_dir()[:2]
+
     def map_path(self, p: str) -> Path:
-        """把平常記下的路徑（開頭是 C:）換成修復環境裡的磁碟代號（例如 D:）。"""
+        """把平常記下的路徑（開頭是正常開機時的磁碟，例如 C:）換成修復環境裡的磁碟代號（例如 D:）。"""
         p = str(p or "")
-        old = str(self.plan.get("system_drive") or "C:").rstrip("\\").lower()
+        old = self.online_drive().lower()
         if p.lower().startswith(old + "\\"):
             return self.root / p[len(old) + 1:]
         return Path(p)
@@ -284,8 +305,8 @@ class Rescue:
         if ui:
             parts = [x.strip().lower() for x in str(ui[0]).split(",") if x.strip()]
             if len(parts) != 1 or not parts[0].endswith("\\system32\\userinit.exe"):
-                drive = str(self.plan.get("system_drive") or "C:")
-                bad.append({"name": "Userinit", "now": ui[0], "fix": f"{drive}\\Windows\\system32\\userinit.exe,",
+                bad.append({"name": "Userinit", "now": ui[0],
+                            "fix": f"{self.online_windows_dir()}\\system32\\userinit.exe,",
                             "type": ui[1]})
         return bad
 

@@ -64,8 +64,8 @@ MODULES: Tuple[Module, ...] = (
     Module(
         id="desktop-ui",
         name="桌面介面",
-        summary="PyQt5 桌面視窗、系統匣、快速輸入列、全域熱鍵",
-        packages=("PyQt5>=5.15.0", "pynput>=1.7.6"),
+        summary="PySide6 桌面視窗、系統匣、快速輸入列、全域熱鍵",
+        packages=("PySide6-Essentials>=6.8", "pynput>=1.7.6"),
         depends=("core",),
         paths=("desktop_app.py", "tray_launcher.py", "ui"),
         platforms=WIN,
@@ -111,7 +111,7 @@ MODULES: Tuple[Module, ...] = (
             "requests>=2.31.0",
         ),
         depends=("core",),
-        paths=("core/google_workspace_suite.py", "skills/google-workspace"),
+        paths=("core/google_workspace_suite.py",),
         size_mb=60,
         notes=("需要在設定面板登入 Google 帳號才會啟用。",),
     ),
@@ -121,7 +121,7 @@ MODULES: Tuple[Module, ...] = (
         summary="MCP 伺服器連接與 skills/ 技能包（部分 MCP 伺服器需要 Node.js）",
         packages=("pyyaml>=6.0",),
         depends=("core",),
-        paths=("core/mcp_client.py", "core/mcp_skill_manager.py", "skills"),
+        paths=("core/mcp_client.py", "core/mcp_skill_manager.py"),   # skills/ 是選用的，沒附也能用
         size_mb=5,
     ),
     Module(

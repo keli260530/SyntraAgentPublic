@@ -8,8 +8,8 @@ import time
 from typing import Any, Callable, Dict, Optional, Tuple
 from PIL import Image
 
-from PyQt5.QtCore import QObject, QTimer, pyqtSignal, pyqtSlot
-from PyQt5.QtGui import QImage, QPixmap
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
+from PySide6.QtGui import QImage, QPixmap
 
 
 def _runtime_base_dir() -> Path:
@@ -126,9 +126,9 @@ class ScreenStreamer(QObject):
     2. 預覽模式使用長駐 WGC Session 並在畫面無異動時跳過重複渲染；閒置時自動釋放 WGC Session。
     3. 保持 `sig_frame_ready(QPixmap, Image.Image)` 與 `sig_recording_tick(float, int)` 完全相容。
     """
-    sig_frame_ready = pyqtSignal(QPixmap, Image.Image)
-    sig_recording_tick = pyqtSignal(float, int)  # (elapsed_seconds, frame_count)
-    _sig_qimage_ready = pyqtSignal(QImage, object)
+    sig_frame_ready = Signal(QPixmap, Image.Image)
+    sig_recording_tick = Signal(float, int)  # (elapsed_seconds, frame_count)
+    _sig_qimage_ready = Signal(QImage, object)
 
     def __init__(self, desktop_controller, fps: int = 10, parent=None):
         super().__init__(parent)
@@ -328,9 +328,16 @@ class ScreenStreamer(QObject):
                         self.sig_recording_tick.emit(stat["elapsed_seconds"], stat["frame_count"])
 
                     img_rgb = img.convert("RGB")
-                    data = img_rgb.tobytes("raw", "RGB")
+                    # 預覽框只有約 190px 高：在這條背景執行緒先縮小，主執行緒就不用每張都把
+                    # 整張 1920x1080 轉成 QPixmap 再平滑縮放（那會讓介面一頓一頓的）。
+                    # 給 AI 用的 img_rgb 維持原尺寸。
+                    preview = img_rgb
+                    if img_rgb.width > 640 or img_rgb.height > 360:
+                        preview = img_rgb.copy()
+                        preview.thumbnail((640, 360))
+                    data = preview.tobytes("raw", "RGB")
                     qimg = QImage(
-                        data, img_rgb.width, img_rgb.height, img_rgb.width * 3, QImage.Format_RGB888
+                        data, preview.width, preview.height, preview.width * 3, QImage.Format_RGB888
                     ).copy()
                     self._sig_qimage_ready.emit(qimg, img_rgb)
             except Exception:
@@ -346,7 +353,7 @@ class ScreenStreamer(QObject):
 
         self._release_pinned_session(stop_if_unused=True)
 
-    @pyqtSlot(QImage, object)
+    @Slot(QImage, object)
     def _emit_pixmap_on_gui(self, qimg: QImage, pil_img: Any):
         try:
             pix = QPixmap.fromImage(qimg)
