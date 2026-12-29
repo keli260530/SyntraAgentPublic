@@ -3,7 +3,7 @@
 Syntra 星樞 · 官方密碼學簽章驗證與零停機熱更新引擎 (Hot-Update & Signed DLC/DLL Verifier)
 
 核心能力：
-1. 自家更新檔與 DLC / DLL 數位簽章認證 (Ed25519 非對稱公私鑰 + HMAC-SHA256 雙重防護)：
+1. 自家更新檔與 DLC / DLL 數位簽章認證 (Ed25519，驗證公鑰內建於程式)：
    - 每個官方熱更新包 (`update_bundle.json` / 資料夾) 與每個選配 DLC 模組 (`modules/<id>/signature.json`)
      均包含清單內所有 `.py`、`.json`、`.dll`、`.pyd` 檔案的 SHA-256 雜湊與官方簽章。
    - 嚴格防止未簽章代碼、竄改後的模組、或惡意側載 (DLL Hijacking / 未列管 `.dll`/`.py`) 被載入。
@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import datetime
 import hashlib
-import hmac
 import importlib
 import json
 import os
@@ -100,113 +99,67 @@ def _canonical_json(obj: Any) -> bytes:
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
 
 
+# 官方發行者公鑰（只能驗證、不能簽署，可以公開）。私鑰只在發行者的電腦：data/.publisher_keys/publisher_ed25519.key。
+# 一定要內建在程式裡：以前每台電腦各自產生驗證金鑰，官方簽的 DLC 在別人的電腦上全部驗不過。
+OFFICIAL_PUBLISHER_PUBKEY_PEM = b"""-----BEGIN PUBLIC KEY-----
+MCowBQYDK2VwAyEACV7QSxKa+QXmTwL5Fme2rzaPgKOngLE3naJKJMl5U1g=
+-----END PUBLIC KEY-----
+"""
+
+
 class SyntraSignatureAuthority:
     """
-    Syntra 官方發行商簽章與驗證中心：
-    優先採用 Ed25519 非對稱數位簽章（若環境具備 cryptography），並同時附上本機強化金鑰衍生之 HMAC-SHA256 雙因子簽章。
+    Syntra 官方發行者簽章與驗證（Ed25519）：
+    驗證只認程式內建的官方公鑰，任何電腦結果都一樣；簽署需要對應的私鑰，只有發行者的電腦做得到。
     """
 
     PUBLISHER_ID = "Syntra-Official-Publisher-v1"
 
     def __init__(self, keys_dir: Optional[Path] = None):
-        self.keys_dir = Path(keys_dir) if keys_dir else KEYS_DIR
-        self.keys_dir.mkdir(parents=True, exist_ok=True)
-        self._priv_key_path = self.keys_dir / "publisher_ed25519.key"
-        self._pub_key_path = self.keys_dir / "publisher_ed25519.pub"
-        self._hmac_secret_path = self.keys_dir / "publisher_hmac.secret"
-        self._ensure_keys()
+        self._keys_dir = Path(keys_dir) if keys_dir else None
 
-    def _ensure_keys(self) -> None:
-        if not self._hmac_secret_path.exists():
-            import secrets
-            seed = secrets.token_bytes(32)
-            self._hmac_secret_path.write_bytes(seed.hex().encode("ascii"))
-
-        try:
-            from cryptography.hazmat.primitives import serialization
-            from cryptography.hazmat.primitives.asymmetric import ed25519
-
-            if not self._priv_key_path.exists() or not self._pub_key_path.exists():
-                priv = ed25519.Ed25519PrivateKey.generate()
-                pub = priv.public_key()
-                self._priv_key_path.write_bytes(
-                    priv.private_bytes(
-                        encoding=serialization.Encoding.PEM,
-                        format=serialization.PrivateFormat.PKCS8,
-                        encryption_algorithm=serialization.NoEncryption(),
-                    )
-                )
-                self._pub_key_path.write_bytes(
-                    pub.public_bytes(
-                        encoding=serialization.Encoding.PEM,
-                        format=serialization.PublicFormat.SubjectPublicKeyInfo,
-                    )
-                )
-        except Exception:
-            pass
+    @property
+    def private_key_path(self) -> Path:
+        return (self._keys_dir or KEYS_DIR) / "publisher_ed25519.key"
 
     def get_public_key_fingerprint(self) -> str:
-        if self._pub_key_path.exists():
-            return _sha256_bytes(self._pub_key_path.read_bytes())[:16]
-        return _sha256_bytes(self._hmac_secret_path.read_bytes())[:16]
+        return _sha256_bytes(OFFICIAL_PUBLISHER_PUBKEY_PEM.strip())[:16]
 
     def sign_payload(self, payload_dict: Dict[str, Any]) -> Dict[str, str]:
-        raw = _canonical_json(payload_dict)
-        secret = bytes.fromhex(self._hmac_secret_path.read_text(encoding="ascii").strip())
-        hmac_sig = hmac.new(secret, raw, hashlib.sha256).hexdigest()
-
-        ed_sig_hex = ""
-        scheme = "HMAC-SHA256"
-        try:
-            from cryptography.hazmat.primitives import serialization
-            if self._priv_key_path.exists():
-                priv = serialization.load_pem_private_key(self._priv_key_path.read_bytes(), password=None)
-                ed_sig_hex = priv.sign(raw).hex()
-                scheme = "Ed25519+HMAC-SHA256"
-        except Exception:
-            pass
-
-        return {
+        """用官方私鑰簽署；沒有私鑰、或私鑰跟內建公鑰不成對就丟 ValueError（不簽出別人驗不過的東西）。"""
+        from cryptography.hazmat.primitives import serialization
+        if not self.private_key_path.is_file():
+            raise ValueError("這台電腦沒有官方簽署金鑰，只有發行者可以簽署")
+        priv = serialization.load_pem_private_key(self.private_key_path.read_bytes(), password=None)
+        sig_block = {
             "publisher": self.PUBLISHER_ID,
-            "scheme": scheme,
+            "scheme": "Ed25519",
             "key_fingerprint": self.get_public_key_fingerprint(),
-            "ed25519_signature": ed_sig_hex,
-            "hmac_sha256": hmac_sig,
+            "ed25519_signature": priv.sign(_canonical_json(payload_dict)).hex(),
         }
+        if not self.verify_payload(payload_dict, sig_block)[0]:
+            raise ValueError("這把簽署金鑰跟程式內建的官方公鑰不成對，簽出來別人會驗不過")
+        return sig_block
 
     def verify_payload(self, payload_dict: Dict[str, Any], sig_block: Dict[str, Any]) -> Tuple[bool, str]:
         if not isinstance(sig_block, dict):
             return False, "缺少數位簽章區塊 (signature_block)"
         if sig_block.get("publisher") != self.PUBLISHER_ID:
             return False, f"發行商身分不符：{sig_block.get('publisher')}"
-
-        raw = _canonical_json(payload_dict)
-
-        # 1. 驗證 HMAC-SHA256
-        expected_hmac = ""
+        sig_hex = str(sig_block.get("ed25519_signature") or "")
+        if not sig_hex:
+            return False, "缺少 Ed25519 數位簽章"
         try:
-            secret = bytes.fromhex(self._hmac_secret_path.read_text(encoding="ascii").strip())
-            expected_hmac = hmac.new(secret, raw, hashlib.sha256).hexdigest()
-        except Exception as e:
-            return False, f"讀取驗證金鑰失敗：{e}"
-
-        actual_hmac = str(sig_block.get("hmac_sha256") or "")
-        if not actual_hmac or not hmac.compare_digest(expected_hmac, actual_hmac):
-            return False, "HMAC-SHA256 數位簽章驗證失敗（檔案可能遭竄改或非自家官方簽發）"
-
-        # 2. 若本機具備官方 Ed25519 公鑰，一律強制校驗非對稱簽章（禁止降級為純 HMAC）
-        ed_sig_hex = str(sig_block.get("ed25519_signature") or "")
-        if self._pub_key_path.exists():
-            if not ed_sig_hex:
-                return False, "缺少 Ed25519 非對稱數位簽章，拒絕降級驗證"
-            try:
-                from cryptography.hazmat.primitives import serialization
-                pub = serialization.load_pem_public_key(self._pub_key_path.read_bytes())
-                pub.verify(bytes.fromhex(ed_sig_hex), raw)
-            except Exception as e:
-                return False, f"Ed25519 非對稱公鑰簽章驗證未通過：{e}"
-
-        return True, f"✅ 官方數位簽章驗證通過 ({sig_block.get('scheme', 'HMAC-SHA256')}, Key={sig_block.get('key_fingerprint')})"
+            from cryptography.exceptions import InvalidSignature
+            from cryptography.hazmat.primitives import serialization
+        except ImportError:
+            return False, "缺少 cryptography 元件，無法驗證數位簽章，請重新安裝 Syntra"
+        try:
+            pub = serialization.load_pem_public_key(OFFICIAL_PUBLISHER_PUBKEY_PEM)
+            pub.verify(bytes.fromhex(sig_hex), _canonical_json(payload_dict))
+        except (InvalidSignature, ValueError):
+            return False, "數位簽章驗證失敗（檔案可能遭竄改，或不是官方簽發）"
+        return True, f"✅ 官方數位簽章驗證通過 (Ed25519, Key={self.get_public_key_fingerprint()})"
 
 
 class HotUpdateManager:
@@ -273,7 +226,10 @@ class HotUpdateManager:
             "files_sha256": files_hashes,
             "native_binaries": dll_list,
         }
-        sig_block = self.authority.sign_payload(payload)
+        try:
+            sig_block = self.authority.sign_payload(payload)
+        except (ValueError, ImportError) as e:
+            return {"ok": False, "error": f"無法簽署：{e}"}
         sig_doc = {
             "payload": payload,
             "signature_block": sig_block,
@@ -407,8 +363,8 @@ class HotUpdateManager:
             "version": payload.get("version", "1.0.0"),
             "verified_files_count": len(actual_files),
             "native_binaries": payload.get("native_binaries", []),
-            "scheme": sig_block.get("scheme", "HMAC-SHA256"),
-            "key_fingerprint": sig_block.get("key_fingerprint", ""),
+            "scheme": "Ed25519",
+            "key_fingerprint": self.authority.get_public_key_fingerprint(),
             "message": sig_msg,
         }
 
@@ -423,7 +379,7 @@ class HotUpdateManager:
         output_path: Optional[Path | str] = None,
     ) -> Dict[str, Any]:
         """
-        將欲熱更新的檔案集合 `{相對路徑: 完整程式碼或 hex 二進位}` 打包並附上官方 Ed25519 + HMAC-SHA256 數位簽章。
+        將欲熱更新的檔案集合 `{相對路徑: 完整程式碼或 hex 二進位}` 打包並附上官方 Ed25519 數位簽章。
         支援 `.py`、`.json` 以及二進位 `.dll`/`.pyd`（以 `HEX:` 前綴表示二進位內容）。
         """
         normalized_files: Dict[str, str] = {}
@@ -446,7 +402,10 @@ class HotUpdateManager:
             "description": description,
             "files_sha256": files_sha256,
         }
-        sig_block = self.authority.sign_payload(payload)
+        try:
+            sig_block = self.authority.sign_payload(payload)
+        except (ValueError, ImportError) as e:
+            return {"ok": False, "error": f"無法簽署：{e}"}
         bundle = {
             "payload": payload,
             "files_content": normalized_files,
@@ -751,7 +710,7 @@ class HotUpdateManager:
         自帶網頁 / 遠端更新檔檢查器：
         1. 從指定的官方更新網址 (`feed_url` 或 `settings.json` 中的 `update_feed_url`，亦支援本地/區域網路發佈路徑)
            取得最新熱更新描述檔 (`syntra_hot_update` JSON)。
-        2. 自動比對版本號並強制執行 `verify_hot_update_bundle` 官方數位簽章認證（Ed25519 + HMAC-SHA256）。
+        2. 自動比對版本號並強制執行 `verify_hot_update_bundle` 官方數位簽章認證（Ed25519）。
         3. 若 `auto_apply=True` 且有新版且簽章合法，直接執行不關機零停機熱更新！
         """
         import urllib.request
@@ -1009,17 +968,11 @@ def install_hot_update_and_dlc_hooks() -> None:
     # 4. 包裝 AddonModuleManager.install_external_module_folder：匯入外部 DLC 時強制驗證簽章与 DLL 完整性
     _orig_install_ext = AddonModuleManager.install_external_module_folder
 
-    def _patched_install_external(self, source_dir: str, sign_as_official: bool = False) -> Dict[str, Any]:
+    def _patched_install_external(self, source_dir: str) -> Dict[str, Any]:
         src = Path(source_dir).expanduser().resolve()
         manifest_file = src / "module.json"
         if not src.is_dir() or not manifest_file.exists():
             return {"ok": False, "error": "選取的資料夾內找不到 module.json 模組描述檔"}
-        if sign_as_official:
-            try:
-                meta = json.loads(manifest_file.read_text(encoding="utf-8"))
-                hot_update_manager.sign_dlc_directory(src, version=str(meta.get("version", "1.0.0")))
-            except Exception:
-                pass
         sig_res = hot_update_manager.verify_dlc_directory(src)
         if not sig_res.get("verified"):
             return {
