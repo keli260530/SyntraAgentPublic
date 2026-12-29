@@ -119,6 +119,8 @@ TOOL_ACTIONS: Dict[str, str] = {
     "agenda_import": "匯入行事曆檔（.ics）",
     "find_images": "找可合法使用的圖片",
     "find_3d_assets": "找現成的 3D 模型",
+    "document_format_guide": "查圖表與報表的做法",
+    "draw_figure": "畫圖",
     "get_3d_asset": "下載 3D 模型",
     "send_to_phone": "傳訊息或檔案到你的手機",
     "text_to_speech": "把文字念成語音檔",

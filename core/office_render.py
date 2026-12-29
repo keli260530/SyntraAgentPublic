@@ -50,6 +50,35 @@ def strip_inline(s: str) -> str:
     return re.sub(r"`([^`]*)`", r"\1", s)
 
 
+_IMAGE = re.compile(r"^\s*!\[([^\]]*)\]\(([^)]+)\)\s*$")
+
+
+def put_picture(doc, start: int, b: Dict[str, Any]) -> int:
+    """在 start（一個空段落的開頭）放圖片，段落置中。圖存進文件裡，不連結原檔。回傳那一段的結尾。"""
+    import os
+    path = os.path.abspath(os.path.expandvars(os.path.expanduser(b["path"])))
+    r = doc.Range(start, start)
+    if not os.path.isfile(path):
+        r.InsertAfter(f"（找不到圖片：{b.get('alt') or os.path.basename(path)}）")
+        return int(doc.Range(start, start).Paragraphs(1).Range.End)
+    pic = doc.InlineShapes.AddPicture(path, False, True, r)
+    try:
+        page = doc.Range(start, start).PageSetup
+        room = float(page.PageWidth) - float(page.LeftMargin) - float(page.RightMargin)
+        pic.LockAspectRatio = True
+        w, h = float(pic.Width), float(pic.Height)
+        if w > room > 72:
+            pic.Width, pic.Height = room, h * room / w
+        if b.get("alt"):
+            pic.AlternativeText = b["alt"]
+    except Exception:
+        pass
+    para = doc.Range(start, start).Paragraphs(1)
+    para.Alignment = 1
+    para.LineSpacingRule = 0                       # 固定行高會把圖切掉
+    return int(para.Range.End)
+
+
 def parse(text: str) -> List[Dict[str, Any]]:
     """切成區塊：heading / para / bullet / number / table / hr。"""
     lines = (text or "").replace("\r\n", "\n").split("\n")
@@ -67,6 +96,11 @@ def parse(text: str) -> List[Dict[str, Any]]:
                 i += 1
             i += 1
             blocks.append({"type": "code", "text": "\n".join(body)})
+            continue
+        img = _IMAGE.match(line)
+        if img:
+            blocks.append({"type": "image", "alt": img.group(1), "path": img.group(2).strip().strip('"')})
+            i += 1
             continue
         # 表格：這一行有 |，下一行是分隔列
         if "|" in line and i + 1 < len(lines) and _TABLE_SEP.match(lines[i + 1]):
@@ -217,6 +251,15 @@ def place_equations(doc, maths) -> Dict[str, Any]:
 
 def render_into_word(app, text: str) -> Dict[str, Any]:
     """在 Word 目前游標位置插入格式化內容。app = Word.Application（已連上的自動化物件）。"""
+    from . import doc_blocks
+    with doc_blocks.prepare(text) as pre:
+        res = _render_into_word(app, pre.md)
+    if pre.warnings:
+        res["warnings"] = pre.warnings + list(res.get("warnings") or [])
+    return {**res, **pre.info()}
+
+
+def _render_into_word(app, text: str) -> Dict[str, Any]:
     from . import omml
     text, maths = omml.mask(text)
     blocks = parse(text)
@@ -248,6 +291,13 @@ def render_into_word(app, text: str) -> Dict[str, Any]:
             sel.TypeParagraph()
         elif t == "hr":
             continue
+        elif t == "image":
+            sel.Style = normal
+            at = int(sel.Start)
+            sel.TypeParagraph()
+            end = put_picture(doc, at, b)
+            sel.SetRange(end, end)
+            sel.Style = normal
         elif t == "code":
             sel.Style = normal
             for ln in b["text"].splitlines() or [""]:

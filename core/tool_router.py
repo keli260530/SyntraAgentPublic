@@ -55,7 +55,8 @@ ALWAYS_KEEP = (
     "list_folder", "grep_files",  # 像檔案總管一樣找東西：列資料夾排序計數、逐檔搜尋文字
     "get_system_info",  # 電腦規格與系統設定（不用解析 systeminfo）
     "query_table",  # Excel／CSV 篩選加總計數（程式計算）
-    "app_howto", "write_text_file", "edit_word_document", "manage_files", "open_file_in_app",  # 軟體操作知識庫：操作軟體前先查、寫檔一步完成
+    "app_howto", "write_text_file", "edit_word_document", "manage_files", "open_file_in_app",
+    "document_format_guide", "draw_figure",  # 圖與報表：查寫法、畫圖看成品；軟體操作知識庫：操作軟體前先查、寫檔一步完成
     "web_howto",  # 操作網頁前先查：通用網站參考＋使用者確認過的網站心得
     "extract_products",  # 購物比價讀價格／庫存（本機選擇器沒重訓前也要看得到）
     "news_search", "market_quote", "calculate",  # 最新新聞、股票匯率行情、精準計算（不靠模型心算）
