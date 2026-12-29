@@ -54,6 +54,7 @@ EXCLUDE_GLOBS = ["*.pyc", "*.pyo", "*.log", "*.jsonl", "*.tmp", "*.bak", "*.dpap
                  ".env", ".env.*", "*.pem", "*.key", "*.pfx", "*.p12", "*.exe", "*.enc", "*.pyd", "*.skill",
                  "SKILL.md", "CLAUDE.md", "CLAUDE.local.md", "claude_desktop_config.json", "*claude*mod*",
                  ".mcp.json", "mcp.json", "mcp_config.json", "mcp_servers.json", "tmp_*", "temp_*", "scratch_*"]
+KEEP_FILES = {"assets/rescue/SyntraRescue.exe"}   # 例外：自己編譯的救援啟動器；沒帶到，安裝版就做不出救援隨身碟
 EXCLUDE_FILES = {
     "scripts/apply_custom_icon.py", "scripts/build_protected_dlc.py",
     "scripts/skill_bench.py", "scripts/bench_fixture_app.py",
@@ -239,6 +240,8 @@ def build_runtime(dest: Path) -> Tuple[int, int]:
 
 # ----------------------------------------------------------------------------- 程式檔
 def _excluded(rel: Path) -> bool:
+    if rel.as_posix() in KEEP_FILES:
+        return False
     if rel.as_posix() in EXCLUDE_FILES:
         return True
     if any(p in EXCLUDE_DIRS for p in rel.parts[:-1]):
@@ -329,6 +332,28 @@ def compile_cs(src: Path, out: Path, resources: List[Tuple[Path, str]] = ()) -> 
         raise RuntimeError(f"編譯 {src.name} 失敗：\n{r.stdout}\n{r.stderr}")
 
 
+def app_version() -> str:
+    return (ROOT / "VERSION").read_text(encoding="utf-8").strip()
+
+
+def versioned_source(src: Path, out_dir: Path) -> Path:
+    """把安裝精靈原始碼裡的版本換成 VERSION 的版本（視窗標題、檔案內容版本、安裝紀錄），不用每次手改。"""
+    ver = app_version()
+    m = re.fullmatch(r"V(\d+)\.(\d+)", ver)
+    if not m:
+        raise SystemExit(f"❌ VERSION 格式不對：{ver!r}（應該像 V1.002）")
+    text = src.read_text(encoding="utf-8-sig")
+    for old, new in (("(V1.000 ", f"({ver} "),
+                     ('AssemblyVersion("1.0.0.0")', f'AssemblyVersion("{m[1]}.{int(m[2])}.0.0")'),
+                     ('\\"install_version\\": \\"1.0.0\\"', f'\\"install_version\\": \\"{ver}\\"')):
+        if text.count(old) != 1:
+            raise SystemExit(f"❌ {src.name} 找不到要換版本的地方：{old}")
+        text = text.replace(old, new)
+    out = out_dir / src.name
+    out.write_text(text, encoding="utf-8-sig")
+    return out
+
+
 def make_payload(stage: Path, out: Path) -> int:
     n = 0
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as z:
@@ -358,7 +383,7 @@ def build() -> Path:
     compile_cs(ROOT / "installer" / "launcher" / "SyntraUninstaller.cs", STAGE / "Uninstall.exe")
     n = make_payload(STAGE, PAYLOAD)
     print(f"封包：{n} 個檔案，{PAYLOAD.stat().st_size / 1e6:.0f} MB")
-    compile_cs(ROOT / "installer" / "launcher" / "ModernWizardInstaller.cs", OUT_EXE,
+    compile_cs(versioned_source(ROOT / "installer" / "launcher" / "ModernWizardInstaller.cs", DIST), OUT_EXE,
                [(PAYLOAD, "Syntra.payload.zip")])
     print(f"完成：{OUT_EXE}（{OUT_EXE.stat().st_size / 1e6:.0f} MB）")
     return OUT_EXE

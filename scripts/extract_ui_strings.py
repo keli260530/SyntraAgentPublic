@@ -21,8 +21,9 @@ CJK = re.compile(r"[\u3400-\u9fff\uf900-\ufaff]")
 # 這些檔案的 HTML 長文：不收整段，改收「標籤之間的每一段文字」（畫面上翻譯器也是一段一段翻）
 HTML_SEGMENT_FILES = {"core/help_dialog.py"}
 SOURCES = ["ui", "desktop_app.py", "core/chat_input_card.py", "core/tool_labels.py", "core/help_dialog.py",
-           "core/model_selector_popup.py", "core/permissions.py"]
+           "core/model_selector_popup.py", "core/permissions.py", "core/setting_gate.py", "core/use_policy.py"]
 MODULE_JSONS = ["guardian/module.json", "modules/*/module.json"]   # DLC 的名稱與說明（翻譯放 core/locales，不動簽章檔）
+MODEL_ONLY_FILES = {"live_call_ui.py"}        # 裡面的字是給模型看的，不會顯示在畫面上
 OUT = ROOT / "core" / "locales" / "source.json"
 SKIP_CALLS = {"print", "debug", "info", "warning", "error", "exception", "critical", "_log", "log", "_log_boot"}
 
@@ -31,7 +32,7 @@ def _files():
     for s in SOURCES:
         p = ROOT / s
         if p.is_dir():
-            yield from sorted(p.rglob("*.py"))
+            yield from (f for f in sorted(p.rglob("*.py")) if f.name not in MODEL_ONLY_FILES)
         elif p.exists():
             yield p
 
@@ -112,7 +113,8 @@ def extract() -> dict:
                     continue
                 found.setdefault(seg, {"files": set(), "fmt": False})["files"].update(meta["files"])
     # 程式內部用的正規表示式／字元範圍不是畫面文字，不收
-    found = {k: v for k, v in found.items() if not (".*?" in k or "(?" in k or (len(k) == 1 and ord(k) >= 0x9FA6))}
+    found = {k: v for k, v in found.items() if not (".*?" in k or "(?" in k or (len(k) == 1 and ord(k) >= 0x9FA6)
+                                               or k.startswith("\n\n### "))}     # 「### 」開頭的是給模型看的提示
     return {k: {"fmt": v["fmt"], "files": sorted(v["files"])} for k, v in sorted(found.items())}
 
 

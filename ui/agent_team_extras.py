@@ -531,6 +531,16 @@ class AgentTeamExtrasMixin:
         slot = self.agent_slots.get(getattr(self, "active_agent_id", None))
         return getattr(slot, "model_id", None) if slot else None
 
+    def set_agent_quick_model(self, agent_id: str, model_id: Optional[str]):
+        """這個代理做事中「簡單的先回答」用哪個模型（None＝不另外選：只有智慧模式才會先回答）。"""
+        slot = self.agent_slots.get(agent_id)
+        if slot is None:
+            return
+        slot.quick_model_id = model_id or None
+        self.statusBar().showMessage(
+            f"⚡ {slot.name} 先回答用：{model_id}" if model_id else f"⚡ {slot.name} 不另外選先回答的模型", 4000)
+        self._team_schedule_save()
+
     def set_agent_model(self, agent_id: str, model_id: Optional[str]):
         slot = self.agent_slots.get(agent_id)
         if slot is None:
@@ -545,16 +555,18 @@ class AgentTeamExtrasMixin:
     _SCROLL_MENU_STYLE = "QMenu { menu-scrollable: 1; }"
 
     def _team_fill_model_menu(self, agent_id: str, cur: Optional[str], m_model: QMenu,
-                              handlers: Dict[Any, Callable[[], None]]):
+                              handlers: Dict[Any, Callable[[], None]], setter=None, none_label: str = "跟隨全域設定",
+                              with_search: bool = True):
+        setter = setter or self.set_agent_model
         m_model.setStyleSheet(self._SCROLL_MENU_STYLE)
-        a = m_model.addAction("✓ 跟隨全域設定" if not cur else "跟隨全域設定")
-        handlers[a] = lambda: self.set_agent_model(agent_id, None)
+        a = m_model.addAction(("✓ " if not cur else "") + none_label)
+        handlers[a] = lambda: setter(agent_id, None)
 
         groups: Dict[str, List[tuple]] = {}
         for full, text in self._team_models():
             if full == "auto_router":
                 act = m_model.addAction(("✓ " if full == cur else "") + text)
-                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+                handlers[act] = (lambda f=full: setter(agent_id, f))
                 continue
             prov, sep, name = text.rpartition("·")
             prov = prov.strip() if sep else "其他"
@@ -570,8 +582,10 @@ class AgentTeamExtrasMixin:
             sub.setStyleSheet(self._SCROLL_MENU_STYLE)
             for full, name, _t in items:
                 act = sub.addAction(("✓ " if full == cur else "") + name)
-                handlers[act] = (lambda f=full: self.set_agent_model(agent_id, f))
+                handlers[act] = (lambda f=full: setter(agent_id, f))
 
+        if not with_search:
+            return
         m_model.addSeparator()
         a = m_model.addAction("🔍 搜尋全部模型…")
 
@@ -590,6 +604,11 @@ class AgentTeamExtrasMixin:
         # 不會像以前一樣攤成整個螢幕寬、超出畫面。最下面另有「搜尋全部模型…」。
         m_model = menu.addMenu("🧠 模型")
         self._team_fill_model_menu(agent_id, cur, m_model, handlers)
+        # 同一個代理可以再選一個「先回答用」的快模型：做事中問簡單問題時由它馬上回答（主模型照常做事）
+        qcur = getattr(slot, "quick_model_id", None) if slot else None
+        m_quick = menu.addMenu("⚡ 先回答用的模型" + ("" if not qcur else "（已選）"))
+        self._team_fill_model_menu(agent_id, qcur, m_quick, handlers, setter=self.set_agent_quick_model,
+                                   none_label="不另外選（智慧模式才先回答）", with_search=False)
 
         if team.peer_team(agent_id):   # 畫布團隊：使用者指定組長（優先於 ⭐ 主控）
             lead, how = team.team_leader_info(agent_id)
@@ -645,6 +664,7 @@ class AgentTeamExtrasMixin:
             agents.append({
                 "agent_id": aid, "name": s.name, "parent_id": getattr(s, "parent_id", None),
                 "session_id": s.session_id, "model_id": getattr(s, "model_id", None),
+                "quick_model_id": getattr(s, "quick_model_id", None),
                 "cwd": own.cwd if own else None, "usage": u.as_dict() if u else None,
                 "messages": msgs[-MAX_SAVED_MESSAGES:],
             })
@@ -733,6 +753,7 @@ class AgentTeamExtrasMixin:
 
     def _team_restore_slot(self, slot, a: Dict[str, Any]):
         slot.model_id = a.get("model_id")
+        slot.quick_model_id = a.get("quick_model_id")
         session_id = a.get("session_id") or slot.session_id
         messages = None
         try:

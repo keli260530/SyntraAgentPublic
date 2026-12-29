@@ -426,6 +426,24 @@
 "core/help_dialog.py"
 ]
 },
+"1. 在 Grok Bot 說：「建立一個用 Webhook 觸發的 Routine，照收到的 message 做事，做完用 Syntra 連接器的 syntra_report 回傳，並附上收到的 request」。\n2. 打開那個 Routine，把 Webhook 的網址和 Key 貼到下面。\nMuse 沒有這種接口，Syntra 只能留言，等你叫 Muse 來看。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"1. 在 Grok Bot 電腦版打開 Connect apps，選 Add a custom connector。\n2. 類型選 Remote HTTPS。按「複製連線內容」，貼到 Server URL。\n3. HTTP headers 新增一列：名稱填 Authorization，再按「複製金鑰」貼到值。\n4. 完成後手機上的 Grok Bot 也能用。試試看說：「用 Syntra 查這台電腦的剩餘空間」。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"1. 按「複製連線內容」，貼到 Muse 的新對話。\n2. Muse 會用安全欄位跟你要金鑰。回來按「複製金鑰」，再貼過去。\n3. 請 Muse 列出 Syntra 的工具，看到 syntra_task 就成功了。\n\nMuse 目前只在部分地區開放，實際畫面可能不同。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "1. 第一次使用：畫面在哪裡": {
 "fmt": false,
 "files": [
@@ -918,6 +936,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"<span style='color:#22c55e;'>💬 你插話：「{0}」— 代理已收到，正照這個調整</span>": {
+"fmt": true,
+"files": [
+"desktop_app.py"
+]
+},
 "<span style='color:#38bdf8;font-size:11px;font-weight:700;'>● NT 核心排他防寫防刪鎖 (FILE_SHARE_READ) ● NTFS DACL 拒絕刪改 ● Shadow Vault 原位秒級自癒</span><br><span style='color:#94a3b8;'>在 Windows 核心層阻斷所有進程的 Write/Delete 句柄開啟請求，並連動 Windows CFA 核心受控資料夾防勒索驅動。</span>": {
 "fmt": false,
 "files": [
@@ -1005,6 +1029,12 @@
 },
 "<span style='color:#a855f7;font-size:11px;font-weight:700;'>● MITRE ATT&CK 攻擊鏈狀態機預測 ● 下游脆弱路徑提前封堵 (Preemption) ● 動態微補丁即時生成 ● DoD 5220.22-M 物理粉碎</span><br><span style='color:#94a3b8;'>病毒攻擊某處，AI 即刻動態寫入修補規則；計算病毒下一步並提前封死通道；溯源進程家族與釋放體多輪清零物理粉碎！</span>": {
 "fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"<span style='color:#eab308;'>💬 你插話：「{0}」— 已送出，代理做完目前這一步就會看到</span>": {
+"fmt": true,
 "files": [
 "desktop_app.py"
 ]
@@ -1099,6 +1129,12 @@
 "ui/update_ui.py"
 ]
 },
+"AI 名稱、軟體名稱常被聽錯時，裝你說的那個語言": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "AI 在這個資料夾裡找檔案、存檔": {
 "fmt": false,
 "files": [
@@ -1133,6 +1169,25 @@
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
+]
+},
+"AI 連線": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/settings_dialog.py"
+]
+},
+"AI 連線還沒準備好，請重新開啟 Syntra 再試。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"AI 連線（Grok Bot、Muse）": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "AI 連續修不好幾次就自動停下來，等你決定要不要繼續": {
@@ -1376,6 +1431,12 @@
 "core/permissions.py"
 ]
 },
+"Google、OpenAI、Grok、千問、智譜、階躍、豆包語音的金鑰可以用。通話期間的聲音會即時傳給服務商；取消勾選就改用一般通話。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "Guardian 行為式防毒": {
 "fmt": false,
 "files": [
@@ -1503,6 +1564,12 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
+"Routine 裡顯示的 Key": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "Run Now (立即手動執行此排程)": {
 "fmt": false,
 "files": [
@@ -1603,12 +1670,6 @@
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
-]
-},
-"Sends after agent finishes working · 完成後自動送出（點 → 優先併入）": {
-"fmt": false,
-"files": [
-"core/chat_input_card.py"
 ]
 },
 "Syntra は BYOK（独自キー）とローカル実行の両方に対応。公式サイトに 9 大 API の取得手順とローカル Ollama 導入ガイドを用意しています：": {
@@ -1783,6 +1844,12 @@
 "ui/onboarding_wizard.py"
 ]
 },
+"Webhook 網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "Windows ネイティブ AI エージェント：チャットだけでなく、ローカルファイルの操作、デスクトップアプリ制御、9大クラウド API とローカル LLM の自由な切替に対応。": {
 "fmt": false,
 "files": [
@@ -1799,6 +1866,12 @@
 "fmt": false,
 "files": [
 "core/permissions.py"
+]
+},
+"Windows 預設麥克風": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "Windows 預設（{0}）": {
@@ -1841,6 +1914,12 @@
 "fmt": false,
 "files": [
 "ui/agent_team_extras.py"
+]
+},
+"[設定還沒打開的工具 — 使用者這次的要求真的需要時照常呼叫一次，系統會跳通知說明原因，讓使用者決定要不要打開；不是必要就不要呼叫。使用者沒有打開時不要繞過，改用別的做法或直接說明]：": {
+"fmt": false,
+"files": [
+"core/permissions.py"
 ]
 },
 "[需人工確認工具]：{0}（呼叫時系統會先請求使用者核准）。": {
@@ -2121,6 +2200,12 @@
 "ui/model_selector_popup.py"
 ]
 },
+"{0}{1}：收音正常（最大音量 {2}%）。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "{0}。系統會即時分析提示詞語意、圖片附件與工具需求，自動挑選最適合的模型；若單一節點發生逾時或配額滿載，將無感切換健康備援節點。": {
 "fmt": true,
 "files": [
@@ -2133,10 +2218,28 @@
 "desktop_app.py"
 ]
 },
+"{0}（目前沒接）": {
+"fmt": true,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "{0}：{1} 個代理 · {2}\n只顯示這一組的代理、工具與連線": {
 "fmt": true,
 "files": [
 "ui/agent_canvas.py"
+]
+},
+"{0}：收得到聲音（最大音量 {1}%），但沒聽到講話。請再測一次並對著麥克風說一句話。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"{0}：收音正常（最大音量 {1}%）。正在辨識你剛說的話…": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "• <b>{0}</b> ({1}): {2} | 模型數: {3}": {
@@ -2409,6 +2512,12 @@
 "desktop_app.py"
 ]
 },
+"……其他內容請看畫面。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "…還有 {0} 項": {
 "fmt": true,
 "files": [
@@ -2620,12 +2729,6 @@
 "desktop_app.py"
 ]
 },
-"⏳ 這個代理還在執行上一輪；要中途停止，請按輸入框右下角 ■。": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "⏸ 停止／暫停自動學軟體": {
 "fmt": false,
 "files": [
@@ -2683,6 +2786,12 @@
 },
 "⏹ 停止錄製（錄製中…）": {
 "fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"⏹ 已停止。排隊中的 {0} 則先保留，按佇列右邊的 → 才會送出。": {
+"fmt": true,
 "files": [
 "desktop_app.py"
 ]
@@ -3313,6 +3422,18 @@
 "ui/onboarding_wizard.py"
 ]
 },
+"⚡ {0} 不另外選先回答的模型": {
+"fmt": true,
+"files": [
+"ui/agent_team_extras.py"
+]
+},
+"⚡ {0} 先回答用：{1}": {
+"fmt": true,
+"files": [
+"ui/agent_team_extras.py"
+]
+},
 "⚡ 一鍵同步本機習慣 (Chrome / Edge 免密碼快照)": {
 "fmt": false,
 "files": [
@@ -3347,6 +3468,18 @@
 "fmt": false,
 "files": [
 "core/chat_input_card.py"
+]
+},
+"⚡ 先回答": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"⚡ 先回答用的模型": {
+"fmt": false,
+"files": [
+"ui/agent_team_extras.py"
 ]
 },
 "⚡ 免密碼本機 Chrome 一鍵快速同步": {
@@ -3507,6 +3640,12 @@
 ]
 },
 "⚡ 記憶體掃描並擊殺高危 LOLBins": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"⚡ 這題比較簡單，先幫你回答；原本的工作照常進行。": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -4050,12 +4189,6 @@
 "desktop_app.py"
 ]
 },
-"✓ 跟隨全域設定": {
-"fmt": false,
-"files": [
-"ui/agent_team_extras.py"
-]
-},
 "✕ 關閉 (Esc)": {
 "fmt": false,
 "files": [
@@ -4324,6 +4457,12 @@
 "fmt": true,
 "files": [
 "core/permissions.py"
+]
+},
+"「{0}」收不到任何聲音（可能沒接麥克風、被靜音，或是喇叭／耳機的音效卡）。請到「設定 → 語音」換一支麥克風，或檢查 Windows 音效設定。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "「{0}」沒有在「設定 → 權限 → 應用程式」中開啟，Syntra 不能以任何方式開啟、讀取或操作它（不論輸入框目前選的是哪種執行模式）。請直接告訴使用者：如果要讓我使用它，請到設定的應用程式權限裡開啟「{1}」。不要改用其他工具、指令或其他程式繞過。": {
@@ -4809,10 +4948,22 @@
 "ui/update_ui.py"
 ]
 },
+"下載中…": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "下載區": {
 "fmt": false,
 "files": [
 "ui/agent_team_ui.py"
+]
+},
+"下載辨識語言包（免費）…": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "下面 {0} 個檔案跟備份不一樣，但看不出是病毒還是您自己改的：\n\n{1}\n\n要還原成保險庫的版本嗎？（還原前會先把現在這份另外存起來，事後還拿得回來）": {
@@ -4825,6 +4976,12 @@
 "fmt": false,
 "files": [
 "ui/local_model_dialog.py"
+]
+},
+"不另外選（智慧模式才先回答）": {
+"fmt": false,
+"files": [
+"ui/agent_team_extras.py"
 ]
 },
 "不支援的主題：{0}（可用：{1}）": {
@@ -4851,6 +5008,12 @@
 "desktop_app.py"
 ]
 },
+"不用了謝謝": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "不碰電腦的修復分割區；連修復畫面都進不去時，插上隨身碟開機就能救。\n會清除隨身碟上所有資料。需要系統管理員權限。": {
 "fmt": false,
 "files": [
@@ -4873,6 +5036,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"不要再問": {
+"fmt": false,
+"files": [
+"ui/setting_notice.py"
 ]
 },
 "不限時，會定期回報": {
@@ -4971,6 +5140,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"也允許學習有反作弊的遊戲": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "也幫我": {
 "fmt": false,
 "files": [
@@ -5023,6 +5198,12 @@
 "fmt": false,
 "files": [
 "ui/schedule_detail.py"
+]
+},
+"交給 Grok Bot 或 Muse": {
+"fmt": false,
+"files": [
+"core/tool_labels.py"
 ]
 },
 "交給團隊失敗": {
@@ -5091,6 +5272,12 @@
 "core/permissions.py"
 ]
 },
+"代理做完後自動送出（點 → 優先併入）": {
+"fmt": false,
+"files": [
+"core/chat_input_card.py"
+]
+},
 "代理卡片": {
 "fmt": false,
 "files": [
@@ -5121,6 +5308,12 @@
 "desktop_app.py"
 ]
 },
+"代理每做一個畫面動作，就把最新畫面附給模型（更快、更準）": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "代理畫布：拖線串接代理": {
 "fmt": false,
 "files": [
@@ -5131,6 +5324,12 @@
 "fmt": false,
 "files": [
 "ui/ai_activity_panel.py"
+]
+},
+"代理處理中（可以直接插話，也可以打字）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "以 {0} 的身分繼續使用": {
@@ -5175,6 +5374,12 @@
 "desktop_app.py"
 ]
 },
+"但辨識失敗：": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "低延遲即時互動串流": {
 "fmt": false,
 "files": [
@@ -5212,7 +5417,7 @@
 "desktop_app.py"
 ]
 },
-"你接的服務商裡沒有能辨識語音的（OpenAI、Groq、Gemini 可以），目前會用這台電腦辨識。": {
+"你接的服務商裡沒有能辨識語音的（Groq、Mistral、OpenAI、Gemini 可以），目前會用這台電腦辨識。": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
@@ -5296,6 +5501,12 @@
 "core/permissions.py"
 ]
 },
+"使用你自己的固定網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "使用各家官方金鑰時請直接留空！": {
 "fmt": false,
 "files": [
@@ -5336,6 +5547,12 @@
 "fmt": true,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"使用規範：不能用 Syntra 做傷害別人的事，例如詐騙、偷偷監控別人、兒少性內容、未經同意的私密影像、製造武器，或未經授權攻擊別人的系統。資安研究與紅藍對抗不在此限，由你選用的模型服務商依自己的規定判斷；請只在自己的或取得授權的環境進行。": {
+"fmt": false,
+"files": [
+"ui/about_legal_dialog.py"
 ]
 },
 "例如: 123456789012345678（可留空：直接私訊 Bot 對話，通知也改用私訊）": {
@@ -5414,6 +5631,12 @@
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
+]
+},
+"依計畫連續做好幾步（每步都檢查）": {
+"fmt": false,
+"files": [
+"core/tool_labels.py"
 ]
 },
 "便利貼": {
@@ -5554,6 +5777,19 @@
 "ui/schedule_detail.py"
 ]
 },
+"停": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"停止": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/voice_ui.py"
+]
+},
 "停止中…": {
 "fmt": false,
 "files": [
@@ -5571,6 +5807,12 @@
 "fmt": false,
 "files": [
 "ui/ai_activity_panel.py"
+]
+},
+"停止測試": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "停止目前的學習並暫停之後的自動學軟體（已學到的會保留）": {
@@ -5762,6 +6004,7 @@
 "儲存": {
 "fmt": false,
 "files": [
+"ui/ai_bridge_ui.py",
 "ui/credential_vault_panel.py"
 ]
 },
@@ -5811,6 +6054,24 @@
 "fmt": true,
 "files": [
 "ui/settings_dirty.py"
+]
+},
+"允許學習安裝、移除、修復類程式": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"允許學習聊天和付款程式": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"允許學習遊戲": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "允許的使用者 ID": {
@@ -5865,6 +6126,12 @@
 "fmt": false,
 "files": [
 "ui/model_selector_popup.py"
+]
+},
+"免費下載": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "免費開發者試用額度，提供多款開源旗艦模型": {
@@ -6028,6 +6295,12 @@
 "desktop_app.py"
 ]
 },
+"再見": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "出錯": {
 "fmt": false,
 "files": [
@@ -6074,6 +6347,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"分段進行並逐段檢查": {
+"fmt": false,
+"files": [
+"core/tool_labels.py"
 ]
 },
 "切換到這個代理": {
@@ -6263,6 +6542,12 @@
 "fmt": false,
 "files": [
 "ui/dlc_manager_dialog.py"
+]
+},
+"前往設定": {
+"fmt": false,
+"files": [
+"ui/setting_notice.py"
 ]
 },
 "剛剛更新成官網最新版": {
@@ -6458,6 +6743,24 @@
 "desktop_app.py"
 ]
 },
+"即時語音的服務商：": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"即時語音的聲音：": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"即時語音目前接不上，這次先改用一般通話。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "厂商 / 服务": {
 "fmt": false,
 "files": [
@@ -6467,7 +6770,8 @@
 "原因": {
 "fmt": false,
 "files": [
-"ui/ai_activity_panel.py"
+"ui/ai_activity_panel.py",
+"ui/setting_notice.py"
 ]
 },
 "原地精準修改檔案（多代理鎖定共編）": {
@@ -6507,17 +6811,31 @@
 "desktop_app.py",
 "ui/about_legal_dialog.py",
 "ui/agent_team_extras.py",
+"ui/ai_bridge_ui.py",
 "ui/credential_vault_panel.py",
 "ui/note_dialog.py",
 "ui/settings_dialog.py",
 "ui/syntra_evolution_hub.py",
-"ui/update_ui.py"
+"ui/update_ui.py",
+"ui/voice_ui.py"
+]
+},
+"取消勾選：每按一次只聽一句。通話中可以按「靜音」或「掛斷」，也可以照樣打字；說「掛斷」或很久沒人說話會自動結束。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "取消勾選：辨識好的文字只填進輸入框，你自己按送出": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"取消靜音": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "另中斷 {0} 個進行中的對話／背景指令。": {
@@ -6566,6 +6884,12 @@
 "fmt": false,
 "files": [
 "core/tool_labels.py"
+]
+},
+"只有這台電腦連得到，還沒有公開網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "只用這台電腦": {
@@ -6624,10 +6948,22 @@
 "desktop_app.py"
 ]
 },
+"可以更新": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "可以直接輸入字號（8～72）、按 A▲／A▼ 或 －／＋ 每次加減 1pt、拖動滑桿；在主視窗按住 <b>Ctrl ＋ 滑鼠滾輪</b>也能調整，<b>Ctrl＋0</b> 回到預設。": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"可以自動學習的軟體類別": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
 ]
 },
 "可以讀的檔案 (*.txt *.md *.csv *.json *.log *.docx *.pptx *.xlsx *.pdf *.py *.js *.html *.xml *.yaml *.yml);;所有檔案 (*.*)": {
@@ -6707,6 +7043,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"同意並開啟": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "同時": {
@@ -6925,6 +7267,18 @@
 "ui/settings_dialog.py"
 ]
 },
+"固定網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"固定網址要用 https:// 開頭": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "圖片 (*.png *.jpg *.jpeg *.bmp *.gif *.webp)": {
 "fmt": false,
 "files": [
@@ -7097,6 +7451,24 @@
 "fmt": true,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"在手機的 Grok Bot 或 Muse 交代工作，由這台電腦的 Syntra 完成。電腦和 Syntra 都要開著。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"在手機的 Grok Bot 或 Muse 交代工作，由這台電腦的 Syntra 完成；Syntra 也能把工作交給它們。要先看過說明並同意，才會啟動。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"在支援遠端 MCP（Streamable HTTP）的 AI 新增連接器，貼上網址，再加一個 Authorization 標頭，值貼上金鑰。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "在某個視窗裡從頭往下捲，逐畫面讀完文件內容": {
@@ -7558,6 +7930,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"好，我來處理。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "子": {
 "fmt": false,
 "files": [
@@ -7624,6 +8002,12 @@
 "fmt": false,
 "files": [
 "core/permissions.py"
+]
+},
+"安裝、移除、修復程式：打開就可能改動電腦": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
 ]
 },
 "安裝一個新技能": {
@@ -8021,13 +8405,20 @@
 "已儲存": {
 "fmt": false,
 "files": [
-"desktop_app.py"
+"desktop_app.py",
+"ui/ai_bridge_ui.py"
 ]
 },
 "已儲存 ({0})": {
 "fmt": true,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"已儲存。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "已儲存（要換才重新貼上）": {
@@ -8078,10 +8469,22 @@
 "desktop_app.py"
 ]
 },
+"已取消這次語音輸入。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "已同步": {
 "fmt": false,
 "files": [
 "ui/google_signin_button.py"
+]
+},
+"已啟動。產生第一把金鑰後才會開公開網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "已啟用": {
@@ -8118,6 +8521,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"已安裝": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "已封鎖拒絕加載": {
@@ -8222,6 +8631,12 @@
 "ui/update_ui.py"
 ]
 },
+"已有金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "已清除": {
 "fmt": false,
 "files": [
@@ -8232,6 +8647,12 @@
 "fmt": true,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"已清除。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "已生成 Windows Sandbox 檔案：{0}": {
@@ -8347,6 +8768,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"已設定（要換才需要填）": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "已送出中止給代理終端。": {
@@ -8710,6 +9137,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"快速回答失敗：{0}": {
+"fmt": true,
+"files": [
+"desktop_app.py"
+]
+},
 "快速執行": {
 "fmt": false,
 "files": [
@@ -8802,6 +9235,12 @@
 "desktop_app.py"
 ]
 },
+"應用程式": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
 "應用程式：{0}\n識別碼：{1}": {
 "fmt": true,
 "files": [
@@ -8819,6 +9258,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"我了解，並同意讓我連上的 AI 使用這台電腦的 Syntra": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "我在用電腦時，AI 需要用到畫面：": {
@@ -8929,6 +9374,12 @@
 "desktop_app.py"
 ]
 },
+"打開並儲存後會自動接著做。不打開就跳過這一步。": {
+"fmt": false,
+"files": [
+"ui/setting_notice.py"
+]
+},
 "打開代理總覽": {
 "fmt": false,
 "files": [
@@ -8969,6 +9420,12 @@
 "fmt": true,
 "files": [
 "ui/shell_v2.py"
+]
+},
+"找不到「{0}」，改測 {1}。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "找不到使用者的「下載」資料夾。": {
@@ -9220,6 +9677,12 @@
 "ui/ai_activity_panel.py"
 ]
 },
+"拜拜": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "指令": {
 "fmt": false,
 "files": [
@@ -9244,6 +9707,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"按「測試麥克風」錄 4 秒並說一句話：會顯示音量，並把你說的話辨識出來。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "按下後親自操作一次軟體，再按一次停止；Syntra 會記下步驟，之後可直接重播。只記點擊的元件與輸入框最後的值，不記按鍵，密碼欄位一律略過。": {
@@ -9374,6 +9843,30 @@
 "ui/schedule_detail.py"
 ]
 },
+"排隊中的訊息": {
+"fmt": false,
+"files": [
+"core/chat_input_card.py"
+]
+},
+"掛掉": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"掛斷": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"接通中…": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "控制台": {
 "fmt": false,
 "files": [
@@ -9396,6 +9889,12 @@
 "fmt": false,
 "files": [
 "core/tool_labels.py"
+]
+},
+"掰掰": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "提供的工具": {
@@ -9432,6 +9931,12 @@
 "fmt": false,
 "files": [
 "ui/onboarding_wizard.py"
+]
+},
+"換新金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "換檢視方式": {
@@ -9519,6 +10024,12 @@
 "core/tool_labels.py"
 ]
 },
+"撤銷": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "擅長：": {
 "fmt": false,
 "files": [
@@ -9603,6 +10114,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"收回同意": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "收回隊友的半成品轉派或自己接手": {
@@ -9982,6 +10499,12 @@
 "ui/shell_v2_install.py"
 ]
 },
+"更新": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "更新並重開": {
 "fmt": false,
 "files": [
@@ -10016,6 +10539,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"最後一次辨識失敗，先保留剛才聽到的字，請檢查一下。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "最後更新 {0}": {
@@ -10058,6 +10587,12 @@
 "fmt": true,
 "files": [
 "ui/update_ui.py"
+]
+},
+"有反作弊的遊戲：帳號可能被停權": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
 ]
 },
 "有尚未送出的附件": {
@@ -10167,6 +10702,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"未安裝": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "未建立": {
@@ -10316,6 +10857,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"本機連接埠被其他程式占用，連線開不起來": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "本機離線推理": {
@@ -10878,6 +11425,12 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
+"權限與功能": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
 "次へ →": {
 "fmt": false,
 "files": [
@@ -10963,6 +11516,18 @@
 "desktop_app.py"
 ]
 },
+"正在念回答時再按一次：打斷它，馬上換你說。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"正在念回答（直接開口就能打斷）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "正在找本機模型…": {
 "fmt": false,
 "files": [
@@ -11033,6 +11598,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"正在聽…再按一次就停": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "正在聽…說完會自動停，再按一次也能停": {
@@ -11117,6 +11688,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"正在開 Cloudflare 臨時通道…": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "正在隔離沙箱裡把文件轉成圖片（不會開啟原檔）…": {
@@ -11269,6 +11846,12 @@
 "desktop_app.py"
 ]
 },
+"沒有啟用": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "沒有在執行（按「一鍵檢查並修復」）": {
 "fmt": false,
 "files": [
@@ -11347,7 +11930,13 @@
 "desktop_app.py"
 ]
 },
-"沒聽到聲音，再按一次麥克風重說。": {
+"沒聽到你說話，再按一次重說（離麥克風近一點）。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"沒聽清楚": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
@@ -11484,6 +12073,25 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"測試麥克風": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py",
+"ui/voice_ui.py"
+]
+},
+"準備麥克風…": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"準備麥克風…再按一次取消": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "瀏覽器自動化": {
@@ -11623,10 +12231,22 @@
 "ui/update_ui.py"
 ]
 },
+"產生金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "用 @ 指定要 AI 看的程式視窗": {
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
+]
+},
+"用 Windows 內建的聲音念；念的時候再按一次語音鈕就停": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "用 Windows 定位服務查這台電腦現在的位置（找附近的餐廳、店家）；位置是個資": {
@@ -11647,6 +12267,12 @@
 "ui/shell_v2.py"
 ]
 },
+"用一般通話": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "用你接的服務商辨識（比較準）：{0}。沒網路時改用這台電腦。": {
 "fmt": true,
 "files": [
@@ -11657,6 +12283,12 @@
 "fmt": true,
 "files": [
 "core/permissions.py"
+]
+},
+"用即時語音（建議）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "用完": {
@@ -11689,16 +12321,10 @@
 "core/permissions.py"
 ]
 },
-"用講的下指令（快捷鍵 {0}）：按一下開始聽，說完會自動停。": {
-"fmt": true,
-"files": [
-"ui/voice_ui.py"
-]
-},
-"用講的下指令：按一下開始聽，說完會自動停。": {
+"用講的問，就念出回答": {
 "fmt": false,
 "files": [
-"ui/voice_ui.py"
+"ui/settings_dialog.py"
 ]
 },
 "用途": {
@@ -11711,6 +12337,12 @@
 "fmt": false,
 "files": [
 "core/tool_labels.py"
+]
+},
+"由你接的模型裡反應最快、能力夠的先回答；要動手或查資料的，才交給完整的代理。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "画面は左のアイコン列、上のエージェントカード、中央の会話でできています。よく使う場所：": {
@@ -11903,6 +12535,12 @@
 "fmt": true,
 "files": [
 "ui/dlc_manager_dialog.py"
+]
+},
+"目前在等模型想下一步。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "目前已就緒 {0} / {1} 個模型端點": {
@@ -12278,6 +12916,12 @@
 "ui/ai_activity_panel.py"
 ]
 },
+"移除": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "移除後主程式將回退至純淨無防護模式，確定要刪除 official_security_shield 嗎？": {
 "fmt": false,
 "files": [
@@ -12503,6 +13147,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"系統程式：操作錯誤可能影響電腦": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
 "系統管理": {
 "fmt": false,
 "files": [
@@ -12590,6 +13240,12 @@
 "core/permissions.py"
 ]
 },
+"結束對話": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "結束時間": {
 "fmt": false,
 "files": [
@@ -12606,6 +13262,12 @@
 "fmt": true,
 "files": [
 "ui/ai_activity_panel.py"
+]
+},
+"結束通話": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "結果": {
@@ -12753,6 +13415,12 @@
 "ui/shell_v2_install.py"
 ]
 },
+"繁體中文（台灣用語）": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "習慣": {
 "fmt": false,
 "files": [
@@ -12778,6 +13446,12 @@
 "core/permissions.py"
 ]
 },
+"聊天和付款程式：可能碰到私人訊息或金錢": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
 "聚焦": {
 "fmt": false,
 "files": [
@@ -12801,6 +13475,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"聽到：「{0}」": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "股票": {
@@ -12840,6 +13520,18 @@
 "desktop_app.py"
 ]
 },
+"臨時網址在 Syntra 重開後會變，要到 AI 那邊更新。想固定不變，請用自己的 Cloudflare Tunnel 或 ngrok 網址。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"臨時網址已開好（Syntra 重開後網址會變，要到 AI 那邊更新）": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "自动容灾冷却": {
 "fmt": false,
 "files": [
@@ -12849,6 +13541,7 @@
 "自動": {
 "fmt": false,
 "files": [
+"ui/settings_dialog.py",
 "ui/theme.py"
 ]
 },
@@ -12930,6 +13623,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"自動（沒聲音就換一支）": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "自己下指令": {
 "fmt": false,
 "files": [
@@ -12940,6 +13639,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"自然人聲、一來一回像講電話，代理做事時也能聊天和問進度。\n\n通話期間麥克風的聲音、最近的對話和代理的結果會即時傳給這家服務商；Syntra 不會存下錄音。按「靜音」就不會送出你的聲音。之後可以在「設定 → 語音」改。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "自訂": {
@@ -12982,6 +13687,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"舊金鑰會立刻失效，要到那個 AI 更新。確定嗎？": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "花費": {
@@ -13038,6 +13749,18 @@
 "desktop_app.py"
 ]
 },
+"裝了之後，AI 名稱、軟體名稱比較不會聽錯。每種語言一個，只有文字資料，不是模型。": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
+"裝好了，下一句話就會用到。": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "複製 AI 回覆全文至剪貼簿": {
 "fmt": false,
 "files": [
@@ -13054,6 +13777,18 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"複製連線內容": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"複製金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "複製錯誤訊息／JSON／SQL／cURL／Diff 時提示（重開後生效）": {
@@ -13078,6 +13813,18 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"要先看過說明並同意，才會啟動": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"要用 {0} 的即時語音通話嗎？": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "要用 {0} 的模型辨識你說的話嗎？": {
@@ -13228,6 +13975,12 @@
 "core/tool_labels.py"
 ]
 },
+"設定 AI 連線…": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "設定 › API 金鑰與模型": {
 "fmt": false,
 "files": [
@@ -13306,6 +14059,30 @@
 "core/i18n.py"
 ]
 },
+"語音對話（快捷鍵 {0}）：按一下開始聽，說完會自動停，回答會念給你聽。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音對話：按一下開始聽，說完會自動停，回答會念給你聽。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音輸入沒有回應": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音輸入：講的話會先用灰字出現在輸入框，停下來後可以修改，再按送出。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "語音轉寫／音訊生成專用端點": {
 "fmt": false,
 "files": [
@@ -13313,6 +14090,36 @@
 ]
 },
 "語音辨識": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音辨識出錯：{0}": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音辨識太久沒回應": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音通話": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音通話（快捷鍵 {0}）：像講電話一樣一來一回，不用按送出；再按一次掛斷。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"語音通話：像講電話一樣一來一回，不用按送出；再按一次掛斷。": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
@@ -13521,6 +14328,12 @@
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"請說（也可以打字）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "請貼上官方發布之 Ed25519 授權 Token：\n（例如：eyJhbGciOi...）": {
@@ -13812,10 +14625,22 @@
 "core/permissions.py"
 ]
 },
+"讓 Syntra 把工作交給 Grok Bot（選填）": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "讓「{0}」和「{1}」討論什麼？": {
 "fmt": true,
 "files": [
 "ui/agent_team_extras.py"
+]
+},
+"讓它們使用 Syntra": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "讚：回答有幫助，記住這次做法": {
@@ -13972,6 +14797,12 @@
 "ui/busy.py"
 ]
 },
+"輸入來源（麥克風）：": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
 "輸入可疑 IP 直寫 Windows 防火牆黑名單...": {
 "fmt": false,
 "files": [
@@ -14014,6 +14845,18 @@
 "ui/model_selector_popup.py"
 ]
 },
+"辨識中…": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"辨識中…再按一次取消": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "辨識方式：": {
 "fmt": false,
 "files": [
@@ -14024,6 +14867,12 @@
 "fmt": false,
 "files": [
 "core/tool_labels.py"
+]
+},
+"辨識語言包（免費）": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "退款政策": {
@@ -14069,6 +14918,18 @@
 "core/tool_labels.py"
 ]
 },
+"這一步要「{0}」，但「{1}」還沒開放給 AI 使用。": {
+"fmt": true,
+"files": [
+"core/setting_gate.py"
+]
+},
+"這一步要「{0}」，但這個設定目前是關閉的。": {
+"fmt": true,
+"files": [
+"core/setting_gate.py"
+]
+},
 "這不是 Google OAuth 用戶端憑證檔（找不到 installed 欄位）。": {
 "fmt": false,
 "files": [
@@ -14111,6 +14972,12 @@
 "desktop_app.py"
 ]
 },
+"這個要求可能傷害別人，不符合 Syntra 的使用規範，所以我不能幫忙。如果你是想防範、辨識或檢舉這類事情，跟我說，我可以協助。": {
+"fmt": false,
+"files": [
+"core/use_policy.py"
+]
+},
 "這個視窗已經關閉了。": {
 "fmt": false,
 "files": [
@@ -14135,6 +15002,18 @@
 "desktop_app.py"
 ]
 },
+"這批軟體裡有預設不會學的，要你同意才學：": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
+"這支麥克風": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "這是「網頁應用程式」類型的憑證，桌面程式無法使用。\n請在 Google Cloud Console 重新建立 OAuth 用戶端 ID，類型選「電腦版應用程式」。": {
 "fmt": false,
 "files": [
@@ -14145,6 +15024,12 @@
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"這次不要": {
+"fmt": false,
+"files": [
+"ui/setting_notice.py"
 ]
 },
 "這次沒有錄到任何點擊或輸入。": {
@@ -14213,6 +15098,30 @@
 "core/permissions.py"
 ]
 },
+"通話中簡單的話馬上接": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"通話模式（一直聽，開口就能打斷）": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"通話用即時語音（自然人聲）": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"通道中斷，會自動重新連線": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "連接": {
 "fmt": false,
 "files": [
@@ -14235,6 +15144,18 @@
 "fmt": false,
 "files": [
 "ui/agent_team_extras.py"
+]
+},
+"連線教學": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"連線會立刻中斷，所有金鑰都會失效。確定嗎？": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "連線測試成功": {
@@ -14261,6 +15182,12 @@
 "core/permissions.py"
 ]
 },
+"遊戲：AI 操作可能違反遊戲規定": {
+"fmt": false,
+"files": [
+"core/setting_gate.py"
+]
+},
 "過去 7 天": {
 "fmt": false,
 "files": [
@@ -14283,6 +15210,12 @@
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"適合{0}的工作（{1}）": {
+"fmt": true,
+"files": [
+"ui/model_selector_popup.py"
 ]
 },
 "適用網站或程式": {
@@ -14319,6 +15252,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"選填，例如 https://syntra.example.com；不填就用臨時網址": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "選填：怎樣算完成／達到什麼就停止（AI 每次會自己判斷）": {
@@ -14483,6 +15422,12 @@
 "ui/agent_team_ui.py"
 ]
 },
+"還在做，已經 {0}，完成 {1} 個動作。": {
+"fmt": true,
+"files": [
+"desktop_app.py"
+]
+},
 "還有": {
 "fmt": false,
 "files": [
@@ -14559,6 +15504,12 @@
 "fmt": false,
 "files": [
 "ui/ai_activity_panel.py"
+]
+},
+"還沒連線": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "郵件": {
@@ -14652,6 +15603,18 @@
 "core/permissions.py"
 ]
 },
+"金鑰只在產生時出現。忘了的話，請回上一頁按「換新金鑰」。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"金鑰只會出現這一次。只能貼在連接器的金鑰欄位，不要貼進聊天內容。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "金鑰狀態": {
 "fmt": false,
 "files": [
@@ -14688,7 +15651,19 @@
 "desktop_app.py"
 ]
 },
-"錄音失敗": {
+"錄音一直沒結束": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"錄音出錯：": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"錄音失敗，再試一次。": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
@@ -14748,6 +15723,12 @@
 "desktop_app.py"
 ]
 },
+"開啟 AI 連線前，請先確認": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "開啟 Google Cloud Console": {
 "fmt": false,
 "files": [
@@ -14770,6 +15751,12 @@
 "fmt": true,
 "files": [
 "core/permissions.py"
+]
+},
+"開啟後，你連上的 AI（例如 Grok Bot、Muse）可以交代這台電腦的 Syntra 做事。\n\n會發生什麼事：\n• Syntra 會在這台電腦開一個只收金鑰的連線，並透過 Cloudflare 或你自己的網址連到網路。\n• 你交代的內容、進度和結果會傳給那個 AI 的公司，也會經過 Cloudflare。\n• 結果裡認得出來的密碼和金鑰會先遮掉，但檔案內容、姓名等資料不一定認得出來。\n\nSyntra 會怎麼保護你：\n• 每個 AI 一把自己的金鑰，隨時可以撤銷。\n• 刪除、付款等需要批准的動作，只有你本人能批准，那個 AI 不行。\n• 設定裡沒開放的程式，它們一樣不能用。\n• 隨時可以收回同意，連線會立刻中斷，金鑰全部失效。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "開啟我的資料夾": {
@@ -14842,6 +15829,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"開啟連線": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "開始使用": {
@@ -14952,9 +15945,11 @@
 "desktop_app.py",
 "ui/a11y.py",
 "ui/about_legal_dialog.py",
+"ui/ai_bridge_ui.py",
 "ui/dlc_manager_dialog.py",
 "ui/schedule_detail.py",
 "ui/settings_dialog.py",
+"ui/speech_packs_ui.py",
 "ui/update_ui.py"
 ]
 },
@@ -15031,6 +16026,12 @@
 "fmt": false,
 "files": [
 "ui/about_legal_dialog.py"
+]
+},
+"關閉連線": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
 ]
 },
 "關閉隱藏幽靈桌面中的視窗或程式": {
@@ -15220,6 +16221,18 @@
 "ui/shell_v2.py"
 ]
 },
+"需要你打開設定": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"需要你打開設定：{0}": {
+"fmt": true,
+"files": [
+"ui/setting_notice.py"
+]
+},
 "需要你處理": {
 "fmt": false,
 "files": [
@@ -15236,6 +16249,18 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"需要免費的 Cloudflare Tunnel 才能從外面連進來。安裝指令：winget install --id Cloudflare.cloudflared": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"靜音": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "面板（在左側欄打開）": {
@@ -15286,7 +16311,31 @@
 "ui/settings_dialog.py"
 ]
 },
-"預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類程式永遠不會自動打開。\n不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。": {
+"預設關閉。學習時可能看到私人訊息或付款資料。\n打開後仍會在每一步之前先問你。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"預設關閉。打開後，遊戲會像一般軟體一樣在你離開電腦時學習。\n有反作弊的遊戲要另外同意；你正在玩的遊戲不會碰。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"預設關閉。要同時打開「允許學習遊戲」才有效。\nAI 的操作可能被當成外掛，帳號有被停權的風險。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"預設關閉。這類程式打開就可能改動電腦。\n打開後仍會在每一步之前先問你。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類要另外同意。\n不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
@@ -15422,7 +16471,19 @@
 "ui/settings_dialog.py"
 ]
 },
+"麥克風一直沒準備好": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "麥克風打不開：請到 Windows「設定 → 隱私權與安全性 → 麥克風」，開啟「讓桌面應用程式存取您的麥克風」，或確認沒有別的程式正在獨佔麥克風。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"麥克風突然沒有聲音了（被拔掉或被別的程式搶走？），再按一次試試。": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
@@ -15492,6 +16553,12 @@
 "fmt": false,
 "files": [
 "ui/onboarding_wizard.py"
+]
+},
+"點擊、打字、捲動之後，等畫面穩定就截一張圖給正在做事的模型看，不用另外叫截圖工具。截圖會照上面的設定遮住敏感視窗；前景是敏感視窗時整張不送。關掉就改成模型需要時才截圖。": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
 ]
 },
 "點擊、輸入文字、操作視窗元件、開啟軟體（含隔離幽靈桌面）": {
@@ -15686,6 +16753,12 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
+"（已選）": {
+"fmt": false,
+"files": [
+"ui/agent_team_extras.py"
+]
+},
 "（找「{0}」）": {
 "fmt": true,
 "files": [
@@ -15771,10 +16844,22 @@
 "desktop_app.py"
 ]
 },
+"（程式碼略過）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "（約剩 {0} 次）": {
 "fmt": true,
 "files": [
 "desktop_app.py"
+]
+},
+"（網址）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "（這一步 {0}）": {
@@ -15787,6 +16872,12 @@
 "fmt": false,
 "files": [
 "ui/update_ui.py"
+]
+},
+"（這件事要操作電腦或修改東西，已排在目前工作之後，做完會自動接著做。）": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "（這個模型沒有回報用量，數字為估算值）": {
@@ -16398,8 +17489,26 @@
 "modules/academic_research/module.json"
 ]
 },
+"🎙 {0} 收不到聲音，這次改用「{1}」。（可以到「設定 → 語音」固定用哪一支）": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🎙 {0}，已取消，請再按一次重說。": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "🎙 「{0}」→ 已停下 {1} 這一輪": {
 "fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🎙 你開始修改了，已停止聽。改好再按送出。": {
+"fmt": false,
 "files": [
 "ui/voice_ui.py"
 ]
@@ -16410,13 +17519,37 @@
 "ui/voice_ui.py"
 ]
 },
+"🎙 可以直接修改，好了再按送出。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "🎙 插話給 {0}：「{1}」": {
 "fmt": true,
 "files": [
 "ui/voice_ui.py"
 ]
 },
-"🎙 正在聽…說完會自動停（再按一次麥克風也能停）": {
+"🎙 正在用「{0}」錄 4 秒，請說一句話…": {
+"fmt": true,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🎙 正在聽…說完會自動停": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🎙 正在聽…說完會自動停（再按一次也能停）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🎙 準備麥克風…": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
@@ -16428,10 +17561,16 @@
 "ui/voice_ui.py"
 ]
 },
-"🎙 語音輸入": {
+"🎙 語音對話": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"🎙 語音輸入中…停下來就可以修改": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "🎙 辨識中…": {
@@ -16614,6 +17753,12 @@
 "ui/model_selector_popup.py"
 ]
 },
+"👌 收到，工作照常進行。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "👎 回報回覆問題原因": {
 "fmt": false,
 "files": [
@@ -16716,6 +17861,12 @@
 "ui/agent_team_extras.py"
 ]
 },
+"💬 已插話：代理做完目前這一步就會看到，並照你說的調整。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "💬 有新回覆": {
 "fmt": false,
 "files": [
@@ -16726,6 +17877,18 @@
 "fmt": false,
 "files": [
 "ui/agent_team_extras.py"
+]
+},
+"💬 途中插話": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"💭 判斷這句話要怎麼處理…": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "💰 個人財務、記帳與發票報稅管家": {
@@ -17295,20 +18458,32 @@
 "desktop_app.py"
 ]
 },
+"📞 已結束語音通話": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"📞 很久沒有人說話，已自動結束語音通話。": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"📞 通話中 · ": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "📥 下載 (Downloads)": {
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
 ]
 },
-"📥 佇列階段併入": {
+"📥 你指定了模型：這題排在目前工作之後，由它回答（智慧模式才會另外用快模型先回答）。": {
 "fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"📥 已加入上方待辦佇列（目前排隊 {0} 則）：完成後自動送出；點佇列右側 → 可優先併入本輪。": {
-"fmt": true,
 "files": [
 "desktop_app.py"
 ]
@@ -17323,6 +18498,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"📥 這是另一件要動手的工作，已排在目前工作之後（做完會自動接著做）。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "📥 連回並完整覆蓋本機": {
@@ -17579,10 +18760,28 @@
 "ui/font_scaler.py"
 ]
 },
+"🔇 已靜音（還在通話中，回答照樣會念）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
 "🔊  朗讀": {
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"🔊 正在念回答…": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
+]
+},
+"🔊 正在念回答…（按語音鈕可以停）": {
+"fmt": false,
+"files": [
+"ui/voice_ui.py"
 ]
 },
 "🔊 正在為您朗讀回覆內容...": {
@@ -19354,6 +20553,12 @@
 "fmt": false,
 "files": [
 "core/i18n.py",
+"ui/settings_dialog.py"
+]
+},
+"🤝 AI 連線（Grok Bot、Muse）": {
+"fmt": false,
+"files": [
 "ui/settings_dialog.py"
 ]
 },

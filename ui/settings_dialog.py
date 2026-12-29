@@ -546,9 +546,21 @@ class SettingsDialog(QDialog):
         except Exception as e:  # noqa: BLE001
             print(f"[Theme] 切換失敗：{e}")
 
+    def _open_ai_bridge(self) -> None:
+        from core import ai_bridge
+        if ai_bridge.BRIDGE is None:
+            QMessageBox.information(self, "AI 連線", "AI 連線還沒準備好，請重新開啟 Syntra 再試。")
+            return
+        from ui.ai_bridge_ui import AiBridgeDialog
+        AiBridgeDialog(ai_bridge.BRIDGE, self).exec()
+
+    def _open_speech_packs(self) -> None:
+        from ui.speech_packs_ui import open_dialog
+        open_dialog(self)
+
     def _build_voice_group(self, layout) -> None:
         from ui.voice_ui import voice_settings
-        grp = QGroupBox("🎙 語音輸入")
+        grp = QGroupBox("🎙 語音對話")
         grp.setObjectName("grpVoice")
         form = QFormLayout(grp)
         cfg = voice_settings(self.parent()) if self.parent() is not None else {}
@@ -581,17 +593,102 @@ class SettingsDialog(QDialog):
             elif names:
                 txt = f"用你接的服務商辨識（比較準）：{names}。沒網路時改用這台電腦。"
             else:
-                txt = "你接的服務商裡沒有能辨識語音的（OpenAI、Groq、Gemini 可以），目前會用這台電腦辨識。"
+                txt = "你接的服務商裡沒有能辨識語音的（Groq、Mistral、OpenAI、Gemini 可以），目前會用這台電腦辨識。"
             self.lbl_voice_providers.setText(txt)
         _voice_desc()
         self.combo_voice_engine.currentIndexChanged.connect(_voice_desc)
         self.lbl_voice_providers.setStyleSheet("color: #94a3b8; font-size: 12px;")
         form.addRow("", self.lbl_voice_providers)
+        self.btn_speech_packs = QPushButton("下載辨識語言包（免費）…")
+        self.btn_speech_packs.setToolTip("AI 名稱、軟體名稱常被聽錯時，裝你說的那個語言")
+        self.btn_speech_packs.clicked.connect(self._open_speech_packs)
+        form.addRow("", self.btn_speech_packs)
         self.chk_voice_auto_send = QCheckBox("說完直接送出")
         self.chk_voice_auto_send.setToolTip("取消勾選：辨識好的文字只填進輸入框，你自己按送出")
         self.chk_voice_auto_send.setChecked(bool(cfg.get("auto_send", True)))
         self.chk_voice_auto_send.setProperty("_no_dirty", True)
         form.addRow("", self.chk_voice_auto_send)
+        self.chk_voice_speak = QCheckBox("用講的問，就念出回答")
+        self.chk_voice_speak.setToolTip("用 Windows 內建的聲音念；念的時候再按一次語音鈕就停")
+        self.chk_voice_speak.setChecked(bool(cfg.get("speak_reply", True)))
+        self.chk_voice_speak.setProperty("_no_dirty", True)
+        form.addRow("", self.chk_voice_speak)
+        self.chk_voice_call = QCheckBox("通話模式（一直聽，開口就能打斷）")
+        self.chk_voice_call.setToolTip("取消勾選：每按一次只聽一句。通話中可以按「靜音」或「掛斷」，"
+                                       "也可以照樣打字；說「掛斷」或很久沒人說話會自動結束。")
+        self.chk_voice_call.setChecked(bool(cfg.get("call_mode", True)))
+        self.chk_voice_call.setProperty("_no_dirty", True)
+        form.addRow("", self.chk_voice_call)
+        self.chk_voice_live = QCheckBox("通話用即時語音（自然人聲）")
+        self.chk_voice_live.setToolTip("Google、OpenAI、Grok、千問、智譜、階躍、豆包語音的金鑰可以用。通話期間的聲音會即時傳給服務商；取消勾選就改用一般通話。")
+        self.chk_voice_live.setChecked(bool(cfg.get("live", True)) and cfg.get("live_consent") is not False)
+        self.chk_voice_live.setProperty("_no_dirty", True)
+        form.addRow("", self.chk_voice_live)
+        from core import live_vendors as _lv
+        try:
+            _live = {c["vid"]: c["name"] for c in _lv.candidates(getattr(self.parent(), "api_manager", None))}
+        except Exception:
+            _live = {}
+        self.combo_live_vendor = QComboBox()
+        self.combo_live_vendor.addItem("自動", "")
+        for _vid, _nm in _live.items():
+            self.combo_live_vendor.addItem(_nm, _vid)
+        self.combo_live_vendor.setCurrentIndex(max(0, self.combo_live_vendor.findData(str(cfg.get("live_vendor") or ""))))
+        self.combo_live_vendor.setProperty("_no_dirty", True)
+        form.addRow("即時語音的服務商：", self.combo_live_vendor)
+        self.combo_live_voice = QComboBox()
+
+        def _fill_voices(*_):
+            vid = self.combo_live_vendor.currentData() or next(iter(_live), "google")
+            self.combo_live_voice.clear()
+            for x in _lv.BY_ID[vid].voices:
+                self.combo_live_voice.addItem(x or "自動", x)
+        _fill_voices()
+        self.combo_live_voice.setCurrentIndex(max(0, self.combo_live_voice.findData(str(cfg.get("live_voice") or ""))))
+        self.combo_live_vendor.activated.connect(_fill_voices)
+        self.combo_live_voice.setProperty("_no_dirty", True)
+        form.addRow("即時語音的聲音：", self.combo_live_voice)
+        self.chk_voice_fast = QCheckBox("通話中簡單的話馬上接")
+        self.chk_voice_fast.setToolTip("由你接的模型裡反應最快、能力夠的先回答；要動手或查資料的，才交給完整的代理。")
+        self.chk_voice_fast.setChecked(bool(cfg.get("fast_talk", True)))
+        self.chk_voice_fast.setProperty("_no_dirty", True)
+        form.addRow("", self.chk_voice_fast)
+        self.combo_voice_mic = QComboBox()
+        self.combo_voice_mic.addItem("自動（沒聲音就換一支）", "")
+        try:
+            from core import voice_input as _vi
+            for _i, _n in _vi.list_microphones():
+                self.combo_voice_mic.addItem(_n, _n)
+        except Exception:
+            pass
+        _cur_mic = str(cfg.get("mic") or "")
+        if _cur_mic and self.combo_voice_mic.findData(_cur_mic) < 0:
+            self.combo_voice_mic.addItem(f"{_cur_mic}（目前沒接）", _cur_mic)
+        self.combo_voice_mic.setCurrentIndex(max(0, self.combo_voice_mic.findData(_cur_mic)))
+        self.combo_voice_mic.setMinimumContentsLength(10)
+        self.combo_voice_mic.setProperty("_no_dirty", True)
+        form.addRow("輸入來源（麥克風）：", self.combo_voice_mic)
+        try:
+            from ui.voice_ui import LevelMeter, MicTester
+            _row = QWidget()
+            _rl = QHBoxLayout(_row)
+            _rl.setContentsMargins(0, 0, 0, 0)
+            self.btn_voice_test = QPushButton("測試麥克風")
+            self.btn_voice_test.setCursor(Qt.PointingHandCursor)
+            self.meter_voice_test = LevelMeter(_row)
+            _rl.addWidget(self.btn_voice_test)
+            _rl.addWidget(self.meter_voice_test, 1)
+            form.addRow("", _row)
+            self.lbl_voice_test = QLabel("按「測試麥克風」錄 4 秒並說一句話：會顯示音量，並把你說的話辨識出來。")
+            self.lbl_voice_test.setWordWrap(True)
+            self.lbl_voice_test.setStyleSheet("color: #94a3b8; font-size: 12px;")
+            form.addRow("", self.lbl_voice_test)
+            self._voice_tester = MicTester(self.btn_voice_test, self.meter_voice_test, self.lbl_voice_test,
+                                           get_mic=lambda: self.combo_voice_mic.currentData() or "",
+                                           get_engine=lambda: self.combo_voice_engine.currentData() or "auto",
+                                           api_manager=getattr(self.parent(), "api_manager", None))
+        except Exception as e:  # noqa: BLE001
+            print(f"[settings] 麥克風測試無法載入：{e}")
         hk = str(cfg.get("hotkey") or "ctrl+alt+v")
         hint = QLabel(f"快捷鍵：{hk.upper().replace('+', ' + ')}（在任何程式裡都能按）。代理正在做事時，"
                       "說「停」會停下那一輪，說別的會直接插話改方向。錄音辨識完就刪，不會留在電腦。")
@@ -606,11 +703,27 @@ class SettingsDialog(QDialog):
                 raw["engine"] = eng
                 raw["cloud_consent"] = eng == "auto"   # 在這裡選「自動」就是同意送到服務商
                 raw["auto_send"] = self.chk_voice_auto_send.isChecked()
+                raw["speak_reply"] = self.chk_voice_speak.isChecked()
+                raw["call_mode"] = self.chk_voice_call.isChecked()
+                raw["fast_talk"] = self.chk_voice_fast.isChecked()
+                raw["live"] = self.chk_voice_live.isChecked()
+                if raw["live"] and raw.get("live_consent") is False:
+                    raw["live_consent"] = None          # 之前按過「用一般通話」：重新打開時再問一次
+                raw["live_voice"] = self.combo_live_voice.currentData() or ""
+                raw["live_vendor"] = self.combo_live_vendor.currentData() or ""
+                raw["mic"] = self.combo_voice_mic.currentData() or ""
                 self.settings_manager.update_settings({"voice": raw})
             except Exception as e:  # noqa: BLE001
                 print(f"[settings] 儲存語音設定失敗：{e}")
         self.combo_voice_engine.activated.connect(_save_voice)
         self.chk_voice_auto_send.toggled.connect(_save_voice)
+        self.chk_voice_speak.toggled.connect(_save_voice)
+        self.chk_voice_call.toggled.connect(_save_voice)
+        self.chk_voice_fast.toggled.connect(_save_voice)
+        self.chk_voice_live.toggled.connect(_save_voice)
+        self.combo_live_vendor.activated.connect(_save_voice)
+        self.combo_live_voice.activated.connect(_save_voice)
+        self.combo_voice_mic.activated.connect(_save_voice)
         layout.addWidget(grp)
 
     def _create_general_tab(self) -> QWidget:
@@ -1010,6 +1123,18 @@ class SettingsDialog(QDialog):
         ln_form.addRow(QLabel("狀態"), self.lbl_line_status)
         layout.addWidget(grp_line)
 
+        # AI 連線（Grok Bot、Muse）
+        grp_ai = QGroupBox("🤝 AI 連線（Grok Bot、Muse）")
+        ai_lay = QVBoxLayout(grp_ai)
+        ai_tip = QLabel("在手機的 Grok Bot 或 Muse 交代工作，由這台電腦的 Syntra 完成；Syntra 也能把工作交給它們。"
+                        "要先看過說明並同意，才會啟動。")
+        ai_tip.setWordWrap(True)
+        ai_lay.addWidget(ai_tip)
+        self.btn_ai_bridge = QPushButton("設定 AI 連線…")
+        self.btn_ai_bridge.clicked.connect(self._open_ai_bridge)
+        ai_lay.addWidget(self.btn_ai_bridge)
+        layout.addWidget(grp_ai)
+
         # 通用 Webhook（HMAC 簽章）
         grp_wh = QGroupBox("🔗 通用 Webhook（讓其他系統觸發任務）")
         wh_form = QFormLayout(grp_wh)
@@ -1082,6 +1207,12 @@ class SettingsDialog(QDialog):
 
         self.chk_strict_transactions = QCheckBox(t("strict_transaction_check"))
         pin_layout.addWidget(self.chk_strict_transactions)
+
+        self.chk_live_vision = QCheckBox("代理每做一個畫面動作，就把最新畫面附給模型（更快、更準）")
+        self.chk_live_vision.setToolTip("點擊、打字、捲動之後，等畫面穩定就截一張圖給正在做事的模型看，"
+                                        "不用另外叫截圖工具。截圖會照上面的設定遮住敏感視窗；"
+                                        "前景是敏感視窗時整張不送。關掉就改成模型需要時才截圖。")
+        pin_layout.addWidget(self.chk_live_vision)
 
         layout.addWidget(self.grp_pin)
         layout.addStretch()
@@ -1461,11 +1592,29 @@ class SettingsDialog(QDialog):
         self.chk_system_tools_auto_learn = QCheckBox("允許主動學習系統程式（驅動控制台、工作排程器、工作管理員等）")
         self.chk_system_tools_auto_learn.setToolTip(
             "預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n"
-            "打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類程式永遠不會自動打開。\n"
+            "打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類要另外同意。\n"
             "不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。")
         _apps_raw = ((self.settings_manager.get_raw() or {}).get("permissions") or {}).get("apps") or {}
         self.chk_system_tools_auto_learn.setChecked(bool(_apps_raw.get("system_tools_auto_learn")))
         layout.addWidget(self.chk_system_tools_auto_learn)
+        self.chk_games_learn = QCheckBox("允許學習遊戲")
+        self.chk_games_learn.setToolTip("預設關閉。打開後，遊戲會像一般軟體一樣在你離開電腦時學習。\n"
+                                        "有反作弊的遊戲要另外同意；你正在玩的遊戲不會碰。")
+        self.chk_games_learn.setChecked(bool(_apps_raw.get("games_learn")))
+        layout.addWidget(self.chk_games_learn)
+        self.learn_extra_checks = {}
+        for _key, _label, _tip in (
+                ("games_anticheat_learn", "也允許學習有反作弊的遊戲",
+                 "預設關閉。要同時打開「允許學習遊戲」才有效。\nAI 的操作可能被當成外掛，帳號有被停權的風險。"),
+                ("installers_learn", "允許學習安裝、移除、修復類程式",
+                 "預設關閉。這類程式打開就可能改動電腦。\n打開後仍會在每一步之前先問你。"),
+                ("chat_pay_learn", "允許學習聊天和付款程式",
+                 "預設關閉。學習時可能看到私人訊息或付款資料。\n打開後仍會在每一步之前先問你。")):
+            _c = QCheckBox(_label)
+            _c.setToolTip(_tip)
+            _c.setChecked(bool(_apps_raw.get(_key)))
+            self.learn_extra_checks[_key] = _c
+            layout.addWidget(_c)
         _sys_hint = QLabel("系統程式不論開關，AI 做事要用到時都會先請你批准，只做任務需要的步驟，做完會告訴你怎麼做。")
         _sys_hint.setWordWrap(True)
         _sys_hint.setStyleSheet(hint_style)
@@ -1594,6 +1743,19 @@ class SettingsDialog(QDialog):
         row_dlc_btns.addWidget(btn_refresh_dlc)
         row_dlc_btns.addStretch()
         d_layout.addLayout(row_dlc_btns)
+        try:
+            from ui.voice_ui import feature_enabled as _voice_on
+        except ImportError:                                 # 沒附語音功能的版本
+            def _voice_on():
+                return False
+        if _voice_on():
+            row_free = QHBoxLayout()
+            btn_packs = QPushButton("下載辨識語言包（免費）…")
+            btn_packs.setObjectName("secondaryBtn")
+            btn_packs.clicked.connect(self._open_speech_packs)
+            row_free.addWidget(btn_packs)
+            row_free.addStretch()
+            d_layout.addLayout(row_free)
 
         layout.addWidget(grp_dlc)
         layout.addStretch()
@@ -2563,7 +2725,9 @@ class SettingsDialog(QDialog):
             "features": {k: c.isChecked() for k, c in self.perm_feature_checks.items()},
             "apps": {"allowed": allowed_list, "denied": denied_list,
                      "system_tools_auto_learn": bool(getattr(self, "chk_system_tools_auto_learn", None)
-                                                     and self.chk_system_tools_auto_learn.isChecked())},
+                                                     and self.chk_system_tools_auto_learn.isChecked()),
+                     "games_learn": bool(getattr(self, "chk_games_learn", None) and self.chk_games_learn.isChecked()),
+                     **{k: c.isChecked() for k, c in getattr(self, "learn_extra_checks", {}).items()}},
             "precedent_auto_approve": self.chk_precedent_auto.isChecked(),
         }
 
@@ -2824,6 +2988,30 @@ class SettingsDialog(QDialog):
                           if any(w.lower() in self.tabs.tabText(i).lower() for w in words)), 0)
         self.tabs.setCurrentIndex(int(which or 0))
 
+    def reveal(self, item: Dict[str, Any]) -> None:
+        """切到某個設定、捲到看得見的位置並框起來（從「需要你打開設定」的通知過來）。"""
+        self.ensure_built()
+        self.select_tab(item["tab"])
+        kind, _, key = item["id"].partition(":")
+        if kind == "app":
+            self.input_search_apps.setText(item["name"])
+            target = self.list_allowed_apps
+        else:
+            target = {"agent": self.perm_agent_combos, "google": self.perm_google_checks,
+                      "feature": self.perm_feature_checks, "learn": {"scope": self.chk_games_learn}}[kind].get(key)
+        if target is None:
+            return
+        area = target.parentWidget()
+        while area is not None and not isinstance(area, QScrollArea):
+            area = area.parentWidget()
+        if area is not None:
+            QTimer.singleShot(50, lambda: area.ensureWidgetVisible(target, 0, 120))
+        old = target.styleSheet()
+        cls = type(target).__name__
+        target.setStyleSheet(old + f"\n{cls} {{ border: 2px solid #F59E0B; border-radius: 6px; padding: 4px; }}")
+        QTimer.singleShot(6000, target, lambda: target.setStyleSheet(old))
+        target.setFocus()
+
     def reopen(self, which=0) -> None:
         """重複使用同一個設定視窗：重新讀一次已存的設定（上次沒按儲存的修改不會留著）"""
         if not self._built:            # 開機預建還沒做完：剩下的一次建完就好（已經會載入設定）
@@ -2915,6 +3103,7 @@ class SettingsDialog(QDialog):
         sec = data.get("security", {})
         self.chk_redact_windows.setChecked(bool(sec.get("redact_sensitive_windows", True)))
         self.chk_strict_transactions.setChecked(bool(sec.get("strict_transaction_block", True)))
+        self.chk_live_vision.setChecked(bool(data.get("live_vision", True)))
 
         # 勿擾
         dnd = data.get("dnd", {})
@@ -3051,6 +3240,7 @@ class SettingsDialog(QDialog):
                 "webhook_url": self.input_dc_webhook.text().strip(),
                 "allowed_user_ids": self.input_dc_users.text().strip(),
             },
+            "live_vision": self.chk_live_vision.isChecked(),
             "security": {
                 "redact_sensitive_windows": self.chk_redact_windows.isChecked(),
                 "strict_transaction_block": self.chk_strict_transactions.isChecked(),

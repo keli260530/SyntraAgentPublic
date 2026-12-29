@@ -76,7 +76,9 @@ TOOL_SPECS: List[Dict[str, Any]] = [
                     "路徑是 .docx 時 content 寫 Markdown，會直接產生專業排版的 Word 文件：只有一個「# 標題」＋下一行副標＝封面大標題、"
                     "## ### 章節、一行「[目錄]」＝自動目錄（含頁碼）、表格（自動表頭底色、數字靠右、合計列加粗）、"
                     "```chart 區塊＝Word 原生圖表（寫法同簡報）、![說明](本機圖片)＝圖片加圖說、「> **注意**：…」＝提示框、"
-                    "- [ ] 核取清單、[連結](https://…)、一行「[分頁]」＝換頁；頁尾自動頁碼。報告／企劃書／講義用這個（page=A4-landscape 橫式）；"
+                    "- [ ] 核取清單、[連結](https://…)、一行「[分頁]」＝換頁；頁尾自動頁碼。"
+                    "數學式一律寫 LaTeX：行內 $…$、獨立一行 $$…$$，會變成可編輯的 Word 公式；回傳有 warnings 就修正那幾條再覆寫。"
+                    "報告／企劃書／講義用這個（page=A4-landscape 橫式）；"
                     "是 .xlsx 時 content 寫 Markdown 表格或 CSV，會產生有格式的 Excel 活頁簿（不需要開 Office）："
                     "「## 名稱」開新工作表、「# 標題」是工作表大標題；「=」開頭是公式（例如 =SUM(B2:B5)、=C2/B2-1）。"
                     "公式的儲存格位置一律以「表格本身」計算：表頭是第 1 列、第一個資料列是第 2 列、第一欄是 A（標題、說明佔的列程式會自動換算）；"
@@ -199,7 +201,7 @@ TOOL_SPECS: List[Dict[str, Any]] = [
                     "不用先開 Word，一步完成。）"
                     "在 Word／Excel 文件裡只寫「某一節／某張工作表」：Word 依標題找到那一節（沒有就在最後新增），"
                     "Excel 依工作表名稱（沒有就新增）從指定儲存格填一整塊。不動游標、不用切換視窗，"
-                    "多個代理可以同時各寫各的段落。Markdown 會轉成真的標題、表格、清單。"
+                    "多個代理可以同時各寫各的段落。Markdown 會轉成真的標題、表格、清單；Word 的數學式寫 $LaTeX$，會變成可編輯的公式。"
                     "要改某個檔案時一定要給 path（沒開會自動開那個檔案，不會寫到別的文件）；要存回檔案加 save=true。"
                     "回傳的 document_path 是實際寫入的文件、saved 是否真的存檔——回報給使用者前要看這兩個值。",
      "parameters": {"type": "object", "properties": {
@@ -2388,13 +2390,13 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             # 不需要安裝 Office：Markdown → 專業排版的 Word（目錄、頁碼、原生圖表、圖片）；出錯才退回基本版
             try:
                 from . import docx_writer
-                from .math_text import render as _math    # Word 講義：LaTeX 數學式換成看得懂的符號
-                book = await asyncio.to_thread(
-                    docx_writer.write_docx, path, _math(content), str(Path(path).parent),
+                book = await asyncio.to_thread(             # LaTeX 數學式會變成 Word 原生公式
+                    docx_writer.write_docx, path, content, str(Path(path).parent),
                     str(args.get("page") or "").lower() == "a4-landscape")
             except Exception as e:     # noqa: BLE001
                 from . import oxml_writer
-                oxml_writer.write_docx(path, content)
+                from .math_text import render as _math
+                oxml_writer.write_docx(path, _math(content))
                 book = {"warnings": [f"進階排版失敗，已改用基本格式：{e}"]}
         else:
             if exists:
@@ -2403,7 +2405,7 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             else:
                 Path(path).write_text(content, encoding="utf-8")
         res: Dict[str, Any] = {"ok": True, "path": path, "chars": len(content), "action": "覆寫" if exists else "建立"}
-        for k in ("sheets", "charts", "formulas", "warnings", "note", "headings", "tables", "figures", "images", "toc"):
+        for k in ("sheets", "charts", "formulas", "warnings", "note", "headings", "tables", "figures", "images", "toc", "equations"):
             if k in book:
                 res[k] = book[k]
         open_in = str(args.get("open_in", "") or "").strip()

@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import datetime
 import json
 from urllib.parse import urlparse
@@ -21,6 +22,8 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from . import turn_cancel as _turn_cancel
+from . import content_guard as _cguard
 from . import tool_router
 from .permissions import APP_TOOLS as _APP_TOOLS, COMMAND_TOOLS as _COMMAND_TOOLS
 from .tool_ecc import ToolCallECC
@@ -44,7 +47,7 @@ _NATIVE_FORMAT = (
     "### 工具呼叫方式：\n"
     "請直接使用 function calling（原生工具呼叫）執行工具，不要在文字中輸出 ```tool_call 區塊。\n"
     "互不相依的查詢類工具（例如同時搜尋多個關鍵字、同時讀取多個視窗）請在同一回合一次呼叫，系統會並行執行。\n"
-    "會操作畫面或改變狀態的工具請一次一個，看到結果再決定下一步。\n"
+    "會操作畫面或改變狀態的工具請一次一個，看到結果再決定下一步；接下來幾步都很確定時，用 run_steps 一次送出（有這個工具的話）。\n"
 )
 
 _spec_cache: Dict[int, List[Dict[str, Any]]] = {}
@@ -164,6 +167,9 @@ def _planner_tool_catalog(brain, perm_summary: Dict[str, Any]) -> str:
     from . import ai_collaboration as _collab, long_task as _long
     from .schedule_tools import TOOL_SPECS as _sched_specs
     specs = list(tool_specs_for(brain.SYSTEM_PROMPT)) + [_long.TOOL_SPEC, _collab.TOOL_SPEC] + list(_sched_specs)
+    from . import ai_bridge as _bridge
+    if _bridge.available():
+        specs.append(_bridge.TOOL_SPEC)
     from . import self_features as _self_feat
     if _self_feat.available():
         specs += list(_self_feat.TOOL_SPECS)
@@ -213,6 +219,16 @@ def _record_outcome(brain, user_message: str, task_plan, tool_steps: List[Dict[s
         pass
 
 
+def _handoff_done(session_id: str, user_message: str, tool_steps: List[Dict[str, Any]]) -> None:
+    """做完了就刪掉交接紀錄；中間只是閒聊一句（沒動工具、也不是說「繼續」）就先留著。"""
+    try:
+        from . import handoff
+        if tool_steps or handoff.is_continue(user_message):
+            handoff.clear(session_id)
+    except Exception:
+        pass
+
+
 def _remember_usage(brain, user_message: str, tool_steps: List[Dict[str, Any]], final_text: str = "",
                     tainted: bool = False, task_plan=None, model: str = "", started: Optional[float] = None) -> None:
     """回合順利結束：記下「這句話 → 實際用了哪些工具」，供工具選擇器之後重新訓練；
@@ -231,6 +247,8 @@ def _remember_usage(brain, user_message: str, tool_steps: List[Dict[str, Any]], 
         )
         # 只開了軟體就反問使用者 → 不算做成功（不記成成功做法，改記成教訓）
         done = final_ok and not app_learning.looks_unfinished(final_text, tool_steps)
+        if not tainted:
+            app_experience.note_flow_results(user_message, tool_steps)
         app_experience.record_turn(user_message, tool_steps, done, brain.security_guard.sanitize_secrets, tainted=tainted)
         app_learning.record(user_message, tool_steps, done, brain.security_guard.sanitize_secrets, tainted=tainted)
     except Exception:
@@ -1080,6 +1098,10 @@ def _invisible_browser_nudge(turn_state: Optional[Dict[str, Any]], text: str,
 
 def _verify_nudge(turn_state: Dict[str, Any]) -> Optional[str]:
     """要回報了，但最後一個動作之後沒讀回確認 → 回傳要補給模型的提醒（每輪最多 MAX_VERIFY_NUDGES 次）。"""
+    from . import task_segments as _seg
+    seg = _seg.nudge(turn_state)          # 分段工作還有段落沒過：先回去做完
+    if seg:
+        return seg
     tool = turn_state.get("unverified")
     if not tool or int(turn_state.get("verify_nudges", 0)) >= MAX_VERIFY_NUDGES:
         return None
@@ -1264,6 +1286,9 @@ def _finalize_reply_notes(text: str, turn_state: Optional[Dict[str, Any]], tool_
                    (describe_tool_call(s.get("tool", ""), s.get("args") or {}) for s in denied)]
         text = (text.rstrip() + "\n\n---\n⚠️ 這一輪有 " + str(len(ops)) + " 個操作沒有獲得批准、沒有執行："
                 + "；".join(ops[:5]) + "。上面若有依賴這些操作的資料或結果，都不是實際執行得到的。")
+    guard_note = _cguard.user_note(turn_state)
+    if guard_note:
+        text = text.rstrip() + "\n\n" + guard_note
     note = (turn_state or {}).get("updated_apps_note")
     if note:
         in_team = False
@@ -1723,6 +1748,17 @@ def _compose_llm_messages(
     return msgs
 
 
+# 快速通道：主任務還在做時，簡單的問題交給快的模型馬上回答（同一個對話）。
+# 只能用下面這些查資料的工具：不操作畫面、不改檔案、不開程式，跟主任務不會互相干擾。
+QUICK_LANE: contextvars.ContextVar[bool] = contextvars.ContextVar("syntra_quick_lane", default=False)
+QUICK_LANE_TOOLS = frozenset({
+    "web_search", "web_fetch", "calculate", "news_search", "market_quote", "agenda_list", "agenda_find_free",
+    "get_current_location", "read_local_file", "list_folder", "search_local_files", "grep_files", "query_table",
+    "recall_activity", "memory_search", "memory_list",
+})
+QUICK_LANE_STEPS = 6
+
+
 async def run_turn(
     brain,
     session_id: str,
@@ -1785,8 +1821,11 @@ async def run_turn(
     prompt_check = {"blocked": False, "sanitized_text": user_message, "reason": "", "injection_detected": False}
     if hasattr(brain.security_guard, "inspect_user_prompt"):
         prompt_check = brain.security_guard.inspect_user_prompt(user_message)
+        from . import use_policy as _policy
+        if not prompt_check.get("blocked") and await _policy.review(brain, user_message, model_full_id):
+            prompt_check = dict(prompt_check, blocked=True, reason=_policy.REFUSAL)
     if prompt_check.get("blocked"):
-        refusal = f"🛡️ **[前置安全與 AI 倫理攔截]** {prompt_check.get('reason', '請求違反安全規範')}"
+        refusal = f"🛡️ {prompt_check.get('reason', '請求違反安全規範')}"
         history.append({"role": "assistant", "content": refusal})
         return {"ok": True, "reply": refusal, "tool_steps": [], "model_used": model_full_id or "security_guard",
                 "routing_info": {"model_used": "security_guard", "routing_reason": "前置注入或倫理攔截"},
@@ -1830,7 +1869,9 @@ async def run_turn(
     #   沒有可用模型或模型失敗時，decompose 內部才退回備援。SYNTRA_LLM_PLANNER=0 可關閉（測試用）。
     turn_started = time.monotonic()
     recent_dialogue = _build_recent_dialogue_excerpt(history, max_turns=4, max_chars=1200)
-    call_llm_fn = getattr(brain, "call_llm", None) if os.environ.get("SYNTRA_LLM_PLANNER", "1") != "0" else None
+    # 快速通道是「馬上回答簡單問題」：不另外請模型規劃（光規劃就要好幾秒）
+    call_llm_fn = (getattr(brain, "call_llm", None)
+                   if os.environ.get("SYNTRA_LLM_PLANNER", "1") != "0" and not QUICK_LANE.get() else None)
     _decompose_kwargs = {
         "user_prompt": routing_message,
         "context_state": ctx_state,
@@ -1857,6 +1898,7 @@ async def run_turn(
                                   "reason": str(getattr(task_plan, "long_reason", "") or "產生或處理圖片／影片等長時間工作")}
     # 這一輪開始前使用者就開著的檔案視窗（例如「poem.txt - 記事本」）：之後打字不可以打進去（見 _user_doc_block）
     turn_state["user_message"] = user_message
+    turn_state["drain_input"] = drain_queued_input
     if getattr(brain, "enable_local_tools", True) and getattr(brain, "desktop", None) is not None:
         try:
             turn_state["open_files"] = await asyncio.to_thread(_open_file_windows)
@@ -1909,8 +1951,9 @@ async def run_turn(
                 calls = _howto.plan_calls(howto_info)
                 outs = await _run_tool_batch(brain, calls, step_callback, prefetch_steps, 0, task_plan,
                                              model_full_id, session_id=session_id)
+                _texts = _cguard.clean_prefetch([o for o, _img in outs], turn_state)
                 howto_ctx, _found = _howto.build_context(
-                    howto_info, [(c["name"], o) for c, (o, _img) in zip(calls, outs)])
+                    howto_info, [(c["name"], o) for c, o in zip(calls, _texts)])
         except Exception:
             howto_ctx = ""
 
@@ -2015,6 +2058,20 @@ async def run_turn(
             mem_text = (mem_text + "\n\n" if mem_text else "") + wf_text
     except Exception:
         pass
+    try:  # 上次分段工作沒做完：先重新檢查，再告訴模型從哪一段接
+        from . import task_segments as _seg_ctx
+        seg_text = _seg_ctx.resume_note(session_id) if getattr(brain, "desktop", None) is not None else ""
+        if seg_text:
+            mem_text = (mem_text + "\n\n" if mem_text else "") + seg_text
+    except Exception:
+        pass
+    try:  # 上一輪因額度用完或模型失敗沒做完：告訴接手的模型做到哪
+        from . import handoff as _handoff
+        ho_text = _handoff.note(session_id)
+        if ho_text:
+            mem_text = (mem_text + "\n\n" if mem_text else "") + ho_text
+    except Exception:
+        pass
     if mem_text:
         context_prefix = mem_text + "\n\n" + context_prefix
     if perm_summary.get("prompt_notice"):
@@ -2031,6 +2088,12 @@ async def run_turn(
 
     from . import ai_collaboration as _collab
     specs = tool_specs_for(brain.SYSTEM_PROMPT) + [_long.TOOL_SPEC, _collab.TOOL_SPEC]
+    from . import ai_bridge as _bridge
+    if _bridge.available():            # 使用者有連 Grok Bot／Muse 才出現
+        specs = specs + [_bridge.TOOL_SPEC]
+    if getattr(brain, "desktop", None) is not None and getattr(brain, "enable_local_tools", True):
+        from . import action_plan as _ap, task_segments as _seg   # 一次規劃好幾步／長任務分段驗收
+        specs = specs + [_ap.TOOL_SPEC, _seg.TOOL_SPEC]
     mcp = _mcp_manager(brain)
     if mcp is not None:
         mcp.ensure_warming()           # 沒暖機過就在背景啟動（不等待）
@@ -2062,6 +2125,8 @@ async def run_turn(
     from . import self_features as _SELF_FEAT  # Syntra 自己的介面功能（有開介面時才有）
     if _SELF_FEAT.available():
         specs = specs + list(_SELF_FEAT.TOOL_SPECS)
+    if QUICK_LANE.get():   # 快速通道：只留查資料的工具，不碰畫面、不改檔案（主任務正在用畫面）
+        specs = [s for s in specs if ((s.get("function") or {}).get("name") or s.get("name")) in QUICK_LANE_TOOLS]
     denied_tool_names = set(perm_summary.get("denied_tools") or {})
     if denied_tool_names:
         specs = [
@@ -2255,12 +2320,50 @@ async def run_turn(
             return True
         return cb
 
+    async def _absorb_interjections(at_step: int) -> int:
+        """把使用者在這一輪途中打的字／講的話併進對話，回傳併入幾則。"""
+        if not callable(drain_queued_input):
+            return 0
+        try:
+            items = [str(x).strip() for x in (drain_queued_input() or []) if str(x).strip()]
+        except Exception:
+            items = []
+        items = list(turn_state.pop("stashed_interjections", None) or []) + items   # run_steps 途中收到的
+        if not items:
+            return 0
+        merged = "\n".join(f"- {q}" for q in items)
+        history.append({
+            "role": "user",
+            "content": (
+                "【使用者在你工作途中插話（剛剛才說的，比原本的指示新）】\n"
+                f"{merged}\n"
+                "像跟人對話一樣處理：\n"
+                "1. 是在修正或補充目前的工作 → 從下一步開始照新說法做，已經做錯的部分要改回來；\n"
+                "2. 是叫你停下、先不要做 → 立刻停止動作，簡短回報做到哪裡；\n"
+                "3. 是問你問題 → 簡短回答，然後繼續原本的工作；\n"
+                "4. 是另一件獨立的新工作 → 先把目前的做完，接著做這件。\n"
+                "最後回覆時，要明確交代你怎麼處理這些插話。"
+            ),
+        })
+        await _tracked_step_cb({
+            "step": at_step,
+            "tool": "queue_inject",
+            "args": {"count": len(items)},
+            "status": "DONE",
+            "result_preview": f"已收到你途中的 {len(items)} 則插話，下一步照新指示調整",
+            "timestamp": _now(),
+        })
+        return len(items)
+
     while max_steps is None or _round < max_steps:
         if brain.security_guard.emergency_stop_triggered:
             msg = "🛑 已觸發緊急停止開關 (Kill Switch)，所有操作已立即中止。"
             history.append({"role": "assistant", "content": msg})
             return {"ok": False, "reply": msg, "tool_steps": tool_steps, "model_used": model_used,
                     "routing_info": routing_info, "screenshot_b64": latest_shot}
+
+        if _round > 0:      # 每次要問模型之前都看一下有沒有插話（各種路徑都不漏：文字協議、提醒重試…）
+            await _absorb_interjections(step_no)
 
         # 長任務執行中每 6 輪自動壓縮一次上下文，確保超過十幾步也能流暢跑完不爆窗
         if _round > 0 and _round % 6 == 0:
@@ -2287,6 +2390,12 @@ async def run_turn(
             _INFLIGHT.set(_inflight_holder)
         except Exception:
             pass
+        if current_img and (turn_state or {}).get("live_keep_model"):
+            try:
+                from . import live_vision as _lv
+                _lv.keep_model(turn_state["live_keep_model"])
+            except Exception:
+                pass
         try:
             res = await _await_with_inactivity_timeout(
                 brain.call_llm(
@@ -2366,6 +2475,13 @@ async def run_turn(
         if not res.get("ok"):
             err = brain.security_guard.sanitize_secrets(res.get("error", "未知錯誤"))
             err += _team_turn_end(session_id, "model_failed", err, user_message, brain)   # 429／額度用完：組長收回轉派；組長自己卡住就換人帶隊
+            try:
+                from . import handoff as _handoff
+                if _handoff.save(session_id, user_message, tool_steps, str(model_used or ""), str(res.get("error") or ""),
+                                 brain.security_guard.sanitize_secrets, partial=str(res.get("partial_text") or "")):
+                    err += "\n\n📌 做到哪裡已經記下來了。換一個模型或等額度恢復後說「繼續」，會從這裡接著做，不會重頭來。"
+            except Exception:
+                pass
             history.append({"role": "assistant", "content": err})
             return {"ok": False, "reply": err, "tool_steps": tool_steps, "model_used": model_used,
                     "routing_info": routing_info, "screenshot_b64": latest_shot}
@@ -2440,6 +2556,10 @@ async def run_turn(
                     continue
                 accumulated_reply = ""
                 history.append({"role": "assistant", "content": text})
+                if await _absorb_interjections(step_no):
+                    # 使用者在模型寫回答時插話：這份回答先不交，照插話再想一次（不然插話要等下一輪才被看到）
+                    _round += 1
+                    continue
                 _oc_report = await _outcome_report(brain, turn_state)
                 if _oc_report:
                     history.append({"role": "user", "content": _oc_report})
@@ -2476,6 +2596,7 @@ async def run_turn(
                 _team_turn_end(session_id, "ok")
                 _remember_usage(brain, user_message, tool_steps, text, tainted=bool(prompt_check.get("injection_detected")),
                                 task_plan=task_plan, model=model_used, started=turn_started)
+                _handoff_done(session_id, user_message, tool_steps)
                 return {"ok": True, "reply": text, "tool_steps": tool_steps, "model_used": model_used,
                         "routing_info": routing_info,
                         "screenshot_b64": await _reply_shot(brain, turn_state, latest_shot)}
@@ -2492,6 +2613,7 @@ async def run_turn(
             _tool_limit = _timing.limit_for("tool", _names, effective_stall_timeout)
             await _timer(_tool_limit, bool(turn_state["long"]), "、".join(_names))
             _tool_t0 = time.monotonic()
+            _cguard.seed(turn_state, history[:-1], user_message)
             try:
                 results = await _await_with_inactivity_timeout(
                     _run_tool_batch(brain, calls, _tracked_step_cb, tool_steps, step_no, task_plan, model_full_id,
@@ -2534,7 +2656,11 @@ async def run_turn(
 
             step_no += len(calls)
             new_shot = None
-            for c, (output, img) in zip(calls, results):
+            _infos = tool_steps[-len(calls):]
+            for _i, (c, (output, img)) in enumerate(zip(calls, results)):
+                output = _cguard.for_model(c["name"], c.get("args") or {}, output, turn_state)
+                if _cguard.FLAG in output and _i < len(_infos):
+                    _infos[_i]["injection"] = True
                 history.append({"role": "tool", "tool_call_id": c["id"], "name": c["name"], "content": output})
                 if img:
                     new_shot = img
@@ -2542,30 +2668,8 @@ async def run_turn(
                 latest_shot = current_img = new_shot
                 history.append({"role": "user", "content": "（上方工具回傳的畫面截圖如附圖，請據此決定下一步。）"})
 
-            # 佇列中途吸收 (Claude Code 風格)：每完成一階段工具後，檢查使用者是否於執行中補充了新輸入
-            if callable(drain_queued_input):
-                try:
-                    queued_items = [str(x).strip() for x in (drain_queued_input() or []) if str(x).strip()]
-                except Exception:
-                    queued_items = []
-                if queued_items:
-                    merged_q = "\n".join(f"- {q}" for q in queued_items)
-                    history.append({
-                        "role": "user",
-                        "content": (
-                            "【使用者於執行期間透過佇列補充的新指示】\n"
-                            f"{merged_q}\n"
-                            "請評估以上補充是否可與目前進度一併處理，並在最終回覆一併交代結果。"
-                        ),
-                    })
-                    await _tracked_step_cb({
-                        "step": step_no,
-                        "tool": "queue_inject",
-                        "args": {"count": len(queued_items)},
-                        "status": "DONE",
-                        "result_preview": f"已於階段間吸收 {len(queued_items)} 則佇列補充指示",
-                        "timestamp": _now(),
-                    })
+            # 使用者途中插話：每完成一階段工具後立刻看（像跟真人對話一樣，下一步就照新指示調整）
+            await _absorb_interjections(step_no)
 
             if _batch_made_progress(calls, results, seen_fingerprints):
                 no_progress_streak = 0
@@ -2591,6 +2695,9 @@ async def run_turn(
         history.append({"role": "assistant", "content": text})
         ecc = ToolCallECC.inspect_and_correct(text)
         if not ecc["is_tool_call"]:
+            if await _absorb_interjections(step_no):
+                _round += 1
+                continue
             _oc_report = await _outcome_report(brain, turn_state)
             if _oc_report:
                 history.append({"role": "user", "content": _oc_report})
@@ -2616,8 +2723,10 @@ async def run_turn(
                 continue
             text = await _verify_final(brain, user_message, text, turn_state, tool_steps, history,
                                        _tracked_step_cb, step_no, task_plan, model_used)
+            text = _finalize_reply_notes(text, turn_state, tool_steps, session_id)
             _remember_usage(brain, user_message, tool_steps, text, tainted=bool(prompt_check.get("injection_detected")),
                                 task_plan=task_plan, model=model_used, started=turn_started)
+            _handoff_done(session_id, user_message, tool_steps)
             return {"ok": True, "reply": text, "tool_steps": tool_steps, "model_used": model_used,
                     "routing_info": routing_info,
                     "screenshot_b64": await _reply_shot(brain, turn_state, latest_shot)}
@@ -2648,6 +2757,7 @@ async def run_turn(
         _tool_limit = _timing.limit_for("tool", [call["name"]], effective_stall_timeout)
         await _timer(_tool_limit, bool(turn_state["long"]), call["name"])
         _tool_t0 = time.monotonic()
+        _cguard.seed(turn_state, history, user_message)
         try:
             (output, img), = await _await_with_inactivity_timeout(
                 _run_tool_batch(brain, [call], _tracked_step_cb, tool_steps, step_no - 1, task_plan,
@@ -2687,6 +2797,9 @@ async def run_turn(
 
         if img:
             latest_shot = current_img = img
+        output = _cguard.for_model(call["name"], call.get("args") or {}, output, turn_state)
+        if _cguard.FLAG in output and tool_steps:
+            tool_steps[-1]["injection"] = True
         history.append({"role": "user", "content": f"[工具 `{call['name']}` 執行結果]:\n{output}\n\n請根據此結果決定下一步工具呼叫，或直接給出最終回覆。"})
         if _batch_made_progress([call], [(output, img)], seen_fingerprints):
             no_progress_streak = 0
@@ -2708,6 +2821,12 @@ async def run_turn(
         _round += 1
 
     final = summarize_unfinished(tool_steps, max_steps, reason=unfinished_reason)
+    try:
+        from . import handoff as _handoff
+        _handoff.save(session_id, user_message, tool_steps, str(model_used or ""), unfinished_reason or "",
+                      brain.security_guard.sanitize_secrets)
+    except Exception:
+        pass
     final += _team_turn_end(session_id, "stuck", unfinished_reason or "沒做完就停了", user_message, brain)
     _record_outcome(brain, user_message, task_plan, tool_steps, False, model_used, turn_started,
                     unfinished_reason or "沒做完就停了", tainted=bool(prompt_check.get("injection_detected")))
@@ -2717,6 +2836,9 @@ async def run_turn(
     except Exception:
         pass
     history.append({"role": "assistant", "content": final})
+    _gn = _cguard.user_note(turn_state)
+    if _gn and _gn not in final:
+        final = final.rstrip() + "\n\n" + _gn
     return {"ok": True, "reply": final, "tool_steps": tool_steps, "model_used": model_used,
             "routing_info": routing_info, "screenshot_b64": await _reply_shot(brain, turn_state, latest_shot)}
 
@@ -2799,6 +2921,9 @@ def _gate_changed(before, after) -> bool:
     return bool(post_verifier.verify(before, after).get("ui_changed"))
 
 
+_NO_CHANGE = 0.0015     # 跟 live_vision.NO_CHANGE 相同：動作前後變不到這麼多＝沒反應
+
+
 async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, task_plan, model_full_id,
                           session_id: str = "", guard: Optional[ToolGuard] = None,
                           turn_state: Optional[Dict[str, Any]] = None):
@@ -2849,7 +2974,8 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
     from . import app_live_watch as _watch
     from . import step_gate as _step_gate
     # 只在真的有桌面控制器時觀察（測試用的假 brain 不會去讀真的視窗）
-    watching = getattr(brain, "enable_local_tools", True) and getattr(brain, "desktop", None) is not None
+    watching = (getattr(brain, "enable_local_tools", True) and getattr(brain, "desktop", None) is not None
+                and not QUICK_LANE.get())
 
     def read_only(name: str) -> bool:
         if in_team and name in _teamtools.TOOL_NAMES:
@@ -2890,7 +3016,89 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
         tool_steps.append(info)
         infos.append(info)
 
+    async def show_screen(tool, before):
+        """等畫面穩定、截圖給主模型看；主模型看不懂圖就附描述。回傳 (說明, 圖片 或 None)。"""
+        from . import live_vision as _lv
+        _sg = brain.security_guard
+        live_note, live_img = await _lv.after_action(
+            brain, tool, before, stop=lambda: bool(getattr(_sg, "emergency_stop_triggered", False)) or _turn_cancel.cancelled())
+        if not live_img:
+            return live_note, None
+        _main = str((turn_state or {}).get("model_used") or model_full_id or "")
+        if _lv.model_sees_images(brain, _main):        # 最強的主模型自己看原始畫面
+            if turn_state is not None:                 # 不因為附圖就中途換成比較弱的看圖模型（主流程下次問模型前套用）
+                turn_state["live_keep_model"] = _main
+            return live_note, live_img
+        _desc = await _lv.describe_for_text_model(     # 主模型看不懂圖：請看圖模型描述，判斷權留給主模型
+            brain, live_img, "", str((turn_state or {}).get("user_message") or ""))
+        return (live_note.replace("最新截圖已附上，請直接看它決定下一步，不必再另外截圖。", "")
+                + "\n以下是看圖模型對最新畫面的描述：\n"
+                + (_desc or "（這次沒拿到畫面描述，需要的話請自己截圖確認）")), None
+
+    async def run_plan(c, info):
+        """run_steps：每一步都走 one()（同一套權限與安全檢查），不如預期就停。"""
+        from . import action_plan as _ap
+        await _emit_step(step_callback, info)
+        steps, err = _ap.validate(c["args"]) if not c.get("guard_error") else ([], c["guard_error"])
+        if err:
+            info.update(status="DONE", failed=True, result_preview=str(err)[:300])
+            await _emit_step(step_callback, info)
+            return json.dumps({"ok": False, "error": err}, ensure_ascii=False), None
+        halted = lambda: bool(getattr(brain.security_guard, "emergency_stop_triggered", False)) or _turn_cancel.cancelled()  # noqa: E731
+        why, out, img, done = "", "", None, 0
+        for k, st in enumerate(steps):
+            if halted():
+                why = "已按下緊急停止"
+                break
+            sub = {"name": st["tool"], "args": st["args"], "_mid": k < len(steps) - 1}
+            if guard is not None:
+                sub = guard.prepare([sub])[0]
+            sinfo = {"step": info["step"], "tool": sub["name"], "args": sub["args"], "status": "RUNNING",
+                     "ecc_corrections": sub.get("ecc_corrections", []), "timestamp": _now(), "parallel": False,
+                     "expect": st["expect"]}
+            tool_steps.append(sinfo)
+            out, img = await one(sub, sinfo)
+            if sinfo.get("denied"):
+                why = "這一步沒有得到允許"
+            elif sinfo.get("failed"):
+                why = "這一步執行失敗"
+            else:
+                why = _step_gate.unachieved_reason(out.split("\n\n", 1)[0])
+            if not why and st["expect"]:
+                why = await asyncio.to_thread(_ap.wait_expect, st["expect"], halted)
+            elif not why and st["tool"] != "computer_wait" and 0 <= sub.get("_change", -1.0) < _NO_CHANGE:
+                why = "做完畫面沒有任何變化，可能沒有生效"
+            if why:
+                break
+            done = k + 1
+            drain = (turn_state or {}).get("drain_input")
+            if callable(drain) and done < len(steps):
+                try:
+                    said = [str(x).strip() for x in (drain() or []) if str(x).strip()]
+                except Exception:
+                    said = []
+                if said:
+                    turn_state.setdefault("stashed_interjections", []).extend(said)
+                    why = "使用者剛剛插話，先看他說什麼"
+                    break
+        note = ""
+        if img is None and watching and not halted():
+            try:
+                from . import live_vision as _lv
+                if _lv.enabled(brain):
+                    note, img = await show_screen("run_steps", None)
+            except Exception:
+                note = ""
+        rep = _ap.report(str(c["args"].get("goal") or ""), steps, done, why, out)
+        if guard is not None:
+            guard.record(c, rep)
+        info.update(status="DONE", failed=bool(why), result_preview=rep[:300])
+        await _emit_step(step_callback, info)
+        return rep + (("\n\n" + note) if note else ""), img
+
     async def one(c, info):
+        if c["name"] == "run_steps":
+            return await run_plan(c, info)
         await _emit_step(step_callback, info)
         blocked = c.get("guard_error")
         # 應用程式授權（最高原則）：不管走哪條路（桌面、按鍵、團隊終端、技能工具）都先檢查
@@ -2927,6 +3135,9 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
             key = "message"
             if isinstance(c.get("args"), dict) and str(c["args"].get(key) or "").strip():
                 c["args"][key] = str(c["args"][key]).rstrip() + _handoff_denied_note(turn_state)
+        # 讀過網頁、信件等外部內容後：寄信、安裝、付款、破壞性指令…一定要使用者本人確認（任何模式）
+        if not blocked:
+            blocked = await _cguard.gate(brain, c["name"], c.get("args") or {}, turn_state)
         # 「設定 → 權限與功能」的每次詢問／停用：這幾組工具直接分派給各自的模組，不經過 brain.execute_tool，
         # 所以要在這裡補上同一道把關（否則位置、git、自造工具等設成「每次詢問」也不會問）
         if not blocked and c["name"] in _PERMISSION_CHECKED_HERE:
@@ -2972,6 +3183,17 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
                 outcome_pre = await asyncio.to_thread(_outcome_remember, turn_state)
             except Exception:
                 pass
+        # 動作後即時畫面：動作前先抓一張縮圖當基準，做完等畫面穩定就截圖直接給模型（不用再另外叫截圖工具）
+        live_before = None
+        live_on = False
+        if watching and not blocked:
+            try:
+                from . import live_vision as _lv
+                live_on = c["name"] in _lv.ACTION_TOOLS and _lv.enabled(brain)
+                if live_on:
+                    live_before = await asyncio.to_thread(_lv.probe_baseline)
+            except Exception:
+                live_on = False
         needs_desk = bool(watching and not blocked and c["name"] in _DESKTOP_MUTATING_TOOLS)
         bg_first = bool(watching and not blocked and c["name"] in _BACKGROUND_FIRST_TOOLS)
         _trace_event({"start": c["name"], "args": str(c.get("args"))[:300]})
@@ -2982,6 +3204,12 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
                 from . import ai_collaboration as _collab
                 out, img = await _collab.run(brain, c["args"], turn_state if turn_state is not None else {},
                                              model_full_id), None
+            elif c["name"] == "ask_phone_ai":     # 交給使用者的 Grok Bot／Muse
+                from . import ai_bridge as _bridge
+                out, img = json.dumps(await _bridge.run_tool(c["args"]), ensure_ascii=False), None
+            elif c["name"] == "task_segments":
+                from . import task_segments as _seg
+                out, img = await asyncio.to_thread(_seg.run, c["args"], session_id, turn_state), None
             elif c["name"] == _long.TOOL_NAME:  # AI 先告訴系統：接下來是長時間任務
                 if turn_state is not None and str(c["args"].get("kind") or "") in ("image", "video"):
                     turn_state["long_kind"] = str(c["args"]["kind"])
@@ -3044,6 +3272,21 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
                 except Exception as e:
                     out, img = f"❌ 工具執行例外：{type(e).__name__}: {e}", None
         out = brain.security_guard.sanitize_secrets(out or "")
+        live_note = ""
+        if live_on and not img and not _tool_failed(out):
+            try:
+                if c.get("_mid"):       # 一次規劃好幾步的中間步驟：只等畫面穩定、看有沒有變，不截圖問模型
+                    from . import live_vision as _lv
+                    _sg = brain.security_guard
+                    st = await asyncio.to_thread(
+                        _lv.wait_settle, live_before, lambda: bool(getattr(_sg, "emergency_stop_triggered", False)) or _turn_cancel.cancelled(),
+                        0.12, 4.0 if c["name"] in _lv.SLOW_TOOLS else 2.0)
+                    c["_change"] = st.get("changed", -1.0)
+                    live_note = "（畫面已穩定）"
+                else:
+                    live_note, img = await show_screen(c["name"], live_before)
+            except Exception:
+                live_note = ""
         if watching and not blocked and turn_state is not None:
             try:
                 await asyncio.to_thread(_step_gate.note_after, turn_state, c["name"], c["args"], out,
@@ -3063,7 +3306,8 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
         if watching and not blocked and not _tool_failed(out):
             if pending_app and c["name"] == "launch_application":
                 learn_note = await _learn_new_app(brain, *pending_app, wait_for_window=True)
-            out = await _after_action_watch(brain, c, out, watch_target, watch_before, task_plan)
+            out = await _after_action_watch(brain, c, out, watch_target, watch_before, task_plan,
+                                            settled=bool(live_note))
         if learn_note:
             out = learn_note + "\n\n" + out
         alt = _alternative_hint(c["name"], out)
@@ -3089,6 +3333,8 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
         limit = tool_output_limit(model_full_id)
         if len(out) > limit:
             out = out[:limit] + f"\n…（輸出太長，已截斷，只保留前 {limit} 字；需要更多請縮小查詢範圍）"
+        if live_note:                         # 放在截斷之後：模型一定看得到「畫面有沒有變」
+            out = out + "\n\n" + live_note
         out = _search_streak_hint(turn_state, c["name"], out)
         out = _price_page_hint(turn_state, c["name"], c.get("args") or {}, out,
                                str((turn_state or {}).get("user_message") or ""))
@@ -3242,12 +3488,13 @@ async def _side_call(fn, *args, timeout: Optional[float] = None):
         return None
 
 
-async def _after_action_watch(brain, c, out: str, target, before, task_plan) -> str:
+async def _after_action_watch(brain, c, out: str, target, before, task_plan, settled: bool = False) -> str:
     """動作成功後：①按過的按鈕記下效果與用途 ②檢查有沒有跳出更新彈窗，有就附在工具結果後面告訴模型。"""
     from . import app_live_watch as _watch
     try:
         if target and before is not None:
-            await asyncio.sleep(0.6)  # 等視窗反應
+            if not settled:                # 已經等過畫面穩定（動作後即時畫面）就不用再固定等
+                await asyncio.sleep(0.6)  # 等視窗反應
             after = await _side_call(_watch.capture_state, target["pid"])
             if after is not None:
                 await _side_call(_watch.learn_from_action, target, before, after,

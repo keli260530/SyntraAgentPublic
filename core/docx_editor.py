@@ -103,7 +103,10 @@ def _markdown_paras(markdown: str) -> List[Any]:
     """Markdown → 段落／表格元素（沿用產生 Word 檔的轉換：標題、表格是真格式）。
     清單改成「• 」「1. 」開頭的一般段落：原檔的編號定義不一定有，硬套 numId 會變成怪編號。"""
     from .oxml_writer import markdown_to_document_xml
+    from . import omml
+    markdown, maths = omml.mask(markdown)
     doc_xml, _nums = markdown_to_document_xml(markdown)
+    doc_xml = omml.inject(doc_xml.replace("<w:document ", f'<w:document xmlns:m="{omml.M_NS}" ', 1), maths)
     root = etree.fromstring(doc_xml.encode("utf-8"))
     body = root.find(_q("body"))
     out = []

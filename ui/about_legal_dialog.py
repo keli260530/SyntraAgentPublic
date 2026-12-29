@@ -75,6 +75,12 @@ class AboutLegalDialog(QDialog):
         info.setTextInteractionFlags(Qt.TextSelectableByMouse | Qt.TextSelectableByKeyboard)
         lay.addWidget(info)
 
+        rules = QLabel("使用規範：不能用 Syntra 做傷害別人的事，例如詐騙、偷偷監控別人、兒少性內容、未經同意的私密影像、製造武器，"
+                       "或未經授權攻擊別人的系統。資安研究與紅藍對抗不在此限，由你選用的模型服務商依自己的規定判斷；"
+                       "請只在自己的或取得授權的環境進行。")
+        rules.setWordWrap(True)
+        lay.addWidget(rules)
+
         row = QHBoxLayout()
         # 直接在程式裡看（內建一份，背景自動抓官網最新版）；沒網路也看得到
         row.addWidget(_btn("隱私權政策", "在 Syntra 裡閱讀隱私權政策（會自動更新成官網最新版）",

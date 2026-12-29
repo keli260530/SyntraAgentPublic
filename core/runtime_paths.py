@@ -18,6 +18,7 @@ import os
 import re
 import shutil
 import sys
+import time
 import uuid
 from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
@@ -169,18 +170,26 @@ def program_data_dir() -> Path:
     return _sh_known_folder(_FOLDERID_PROGRAM_DATA) or Path(f"{system_drive()}\\ProgramData")
 
 
+class _GUID(ctypes.Structure):
+    _fields_ = [
+        ("Data1", ctypes.c_ulong),
+        ("Data2", ctypes.c_ushort),
+        ("Data3", ctypes.c_ushort),
+        ("Data4", ctypes.c_ubyte * 8),
+    ]
+
+
+_KNOWN_FOLDER_CACHE: Dict[str, Tuple[float, Path]] = {}
+_KNOWN_FOLDER_TTL = 30.0     # 秒：使用者搬移「文件」資料夾時最慢半分鐘跟上，平常不用每次都問 Windows
+
+
 def _sh_known_folder(guid_str: str) -> Optional[Path]:
     if os.name != "nt":
         return None
+    hit = _KNOWN_FOLDER_CACHE.get(guid_str)
+    if hit is not None and time.monotonic() - hit[0] < _KNOWN_FOLDER_TTL:
+        return hit[1]
     try:
-        class _GUID(ctypes.Structure):
-            _fields_ = [
-                ("Data1", ctypes.c_ulong),
-                ("Data2", ctypes.c_ushort),
-                ("Data3", ctypes.c_ushort),
-                ("Data4", ctypes.c_ubyte * 8),
-            ]
-
         u = uuid.UUID(guid_str)
         g = _GUID()
         g.Data1 = u.fields[0]
@@ -195,6 +204,7 @@ def _sh_known_folder(guid_str: str) -> Optional[Path]:
         if hr == 0 and p_path.value:
             val = p_path.value
             ctypes.windll.ole32.CoTaskMemFree(p_path)
+            _KNOWN_FOLDER_CACHE[guid_str] = (time.monotonic(), Path(val))
             return Path(val)
     except Exception:
         pass

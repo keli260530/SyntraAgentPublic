@@ -56,7 +56,7 @@ AGENT_PERMISSION_CATEGORIES: List[Tuple[str, str, str, str, Tuple[str, ...]]] = 
      ("browser_navigate", "browser_screenshot", "browser_extract", "browser_click", "browser_type", "browser_close",
       "open_url_for_user", "find_places", "extract_products")),
     ("web", "網路搜尋與讀取網頁", "搜尋網路、下載網頁內容、查新聞與行情", ASK,
-     ("web_search", "web_fetch", "news_search", "market_quote", "find_images")),
+     ("web_search", "web_fetch", "news_search", "market_quote", "find_images", "find_3d_assets", "get_3d_asset")),
     ("location", "取得目前位置", "用 Windows 定位服務查這台電腦現在的位置（找附近的餐廳、店家）；位置是個資", ASK,
      ("get_current_location",)),
     ("google_read", "讀取 Google 資料", "讀郵件、搜尋雲端硬碟、查看日曆", ALLOW,
@@ -605,7 +605,10 @@ def summarize_permissions_for_llm(
     """
     all_tools = set(_TOOL_CATEGORY.keys()) | set(_TOOL_FEATURE.keys()) | set(_GOOGLE_TOOL_SCOPE.keys()) | set(ANTIVIRUS_DLC_TOOLS)
     denied_tools: Dict[str, str] = {}
+    locked_tools: Dict[str, str] = {}     # 只是設定沒開：工具照樣看得到，用到時系統會跳通知讓使用者決定
     ask_tools: Dict[str, str] = {}
+    from . import setting_gate
+    muted = set((settings or {}).get("setting_notice_muted") or [])
 
     for tool_name in sorted(all_tools):
         if dlc_antivirus_enabled is False and tool_name in ANTIVIRUS_DLC_TOOLS:
@@ -613,7 +616,9 @@ def summarize_permissions_for_llm(
             continue
         level, why = check_tool(settings, tool_name)
         if level == DENY:
-            denied_tools[tool_name] = why
+            item = setting_gate.for_tool(settings or {}, tool_name)
+            can_ask = setting_gate.NOTIFIER is not None and item is not None and item["id"] not in muted
+            (locked_tools if can_ask else denied_tools)[tool_name] = why
         elif level == ASK:
             ask_tools[tool_name] = why
 
@@ -637,11 +642,21 @@ def summarize_permissions_for_llm(
             lines.append(f"- 禁止原因「{reason}」→ 禁用工具：{', '.join(tools)}")
         lines.append("若使用者的要求需要上述被禁止的工具，請直接告知該權限已拒絕或該 DLC 未啟用，不要硬試或假裝執行。")
 
+    if locked_tools:
+        reasons: Dict[str, List[str]] = {}
+        for t, r in locked_tools.items():
+            reasons.setdefault(r, []).append(t)
+        lines.append("[設定還沒打開的工具 — 使用者這次的要求真的需要時照常呼叫一次，系統會跳通知說明原因，讓使用者決定要不要打開；"
+                     "不是必要就不要呼叫。使用者沒有打開時不要繞過，改用別的做法或直接說明]：")
+        for reason, tools in reasons.items():
+            lines.append(f"- {reason}：{', '.join(tools)}")
+
     if ask_tools:
         lines.append(f"[需人工確認工具]：{', '.join(sorted(ask_tools.keys()))}（呼叫時系統會先請求使用者核准）。")
 
     return {
         "denied_tools": denied_tools,
+        "locked_tools": locked_tools,
         "ask_tools": ask_tools,
         "prompt_notice": "\n".join(lines),
     }

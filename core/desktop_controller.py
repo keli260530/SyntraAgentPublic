@@ -18,6 +18,7 @@ import win32gui
 import win32process
 import win32ui
 
+from core import turn_cancel
 from core.accessibility_engine import accessibility_engine, AccessibilityEngine
 
 
@@ -133,10 +134,12 @@ class DesktopController:
                         "或稍後使用者離開電腦再做。"),
         }
 
-    def kill_running_commands(self) -> int:
+    def kill_running_commands(self, turn=None) -> int:
         """緊急停止：終止所有正在執行的背景指令及其子行程，回傳終止數量。"""
         killed = 0
         for p in list(self._running_procs):
+            if turn is not None and getattr(p, "_syntra_turn", None) is not turn:
+                continue                       # 只停這個對話自己開的指令，別的代理照常
             try:
                 p._syntra_killed = True
                 _kill_tree(p.pid)
@@ -563,7 +566,7 @@ class DesktopController:
         """
         deadline = time.time() + max_wait_seconds
         while True:
-            if self.security_guard.emergency_stop_triggered:
+            if (self.security_guard.emergency_stop_triggered or turn_cancel.cancelled()):
                 return False, "緊急停止開關 (Kill Switch) 已啟動，已中止所有桌面操作。"
             can_use, reason, state = self.context_guard.can_take_foreground_control()
             if can_use:
@@ -583,7 +586,7 @@ class DesktopController:
             return False, GHOST_GUIDE
         end = time.time() + wait_max()
         while time.time() < end:
-            if self.security_guard.emergency_stop_triggered:
+            if (self.security_guard.emergency_stop_triggered or turn_cancel.cancelled()):
                 return False, "緊急停止開關 (Kill Switch) 已啟動，已中止所有桌面操作。"
             can_use, reason, state = self.context_guard.can_take_foreground_control()
             if can_use:
@@ -647,7 +650,7 @@ class DesktopController:
             sleep_per_step = max(0.004, duration / steps)
             from core import input_firewall
             for i in range(1, steps + 1):
-                if self.security_guard.emergency_stop_triggered or input_firewall.tripped():
+                if (self.security_guard.emergency_stop_triggered or turn_cancel.cancelled()) or input_firewall.tripped():
                     break   # 使用者接手了：游標交還給他，不再移動
                 t = i / float(steps)
                 # Ease-in-out
@@ -777,7 +780,7 @@ class DesktopController:
 
     def hard_block_reason(self) -> str:
         """緊急停止、遊戲、影片、手動免打擾 → 回傳原因；只是「使用者剛動過滑鼠鍵盤」不算（回傳空字串）。"""
-        if self.security_guard.emergency_stop_triggered:
+        if (self.security_guard.emergency_stop_triggered or turn_cancel.cancelled()):
             return "緊急停止開關 (Kill Switch) 已啟動，已中止所有桌面操作。"
         try:
             _, reason, state = self.context_guard.can_take_foreground_control()
@@ -1177,6 +1180,7 @@ class DesktopController:
                 creationflags=creationflags,
                 startupinfo=startupinfo,
             )
+            popen._syntra_turn = turn_cancel.CURRENT.get()
             self._running_procs.add(popen)
             try:
                 from core import ai_activity
@@ -1509,7 +1513,7 @@ class DesktopController:
                     "message": GHOST_GUIDE + f"（這次要開的是「{target}」：請改呼叫 ghost_launch_app）"}, False
         end = time.time() + wait_max()
         while time.time() < end:
-            if self.security_guard.emergency_stop_triggered:
+            if (self.security_guard.emergency_stop_triggered or turn_cancel.cancelled()):
                 return {"ok": False, "message": "緊急停止開關已啟動，已中止所有桌面操作。"}, False
             if self._can_use_foreground_now():
                 return None, False

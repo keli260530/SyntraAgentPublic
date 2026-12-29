@@ -35,7 +35,7 @@ EXCLUDE_DIRS = {
     "dist", "build", "training", ".syntra", ".claude", ".claude-plugin", "claude_mods", "claude-mods",
     ".idea", ".vscode", "website", ".wrangler", ".agents", ".agent", "_agents", "_agent", "skills",
     "mcp_services", "mcp-servers", "user_profile", "dlc", "official_security_shield", "guardian", "modules",
-    "drivers", "supabase", "deploy", "tests", "reports", "screenshots", "recordings",
+    "drivers", "supabase", "deploy", "tests", "speech_packs", "reports", "screenshots", "recordings",
 }
 EXCLUDE_FILES = [
     "*.pyc", "*.pyo", "*.log", "*.jsonl", "*.tmp", "*.bak", "*.dpapi", "*.vault", "*.chat.json",

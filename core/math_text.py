@@ -211,7 +211,10 @@ _BARE_RE = re.compile(r"(?<![A-Za-z0-9:\\/])\\(frac|dfrac|sqrt|times|div|cdot|pm
 
 
 def _looks_math(x: str) -> bool:
-    return bool(re.search(r"[\\^_{}=]", x)) or bool(re.fullmatch(r"[A-Za-z]", x.strip()))
+    if re.search(r"[\\^_{}=]", x) or re.fullmatch(r"[A-Za-z]", x.strip()):
+        return True
+    # $AB$、$n-1$、$(0, 1)$、$x > 0$：只有短變數、數字與運算符號；有單字（$HOME/$、$5 for A$）就不是
+    return bool(re.fullmatch(r"[A-Za-z0-9.,+\-*/()\[\]<>|' ]+", x)) and not re.search(r"[A-Za-z]{3,}|\d \D*[A-Za-z]{2}", x)
 
 
 def render(text: str) -> str:

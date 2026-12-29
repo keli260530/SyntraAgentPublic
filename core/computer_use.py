@@ -566,7 +566,8 @@ async def run_tool(name: str, args: Dict[str, Any], brain=None) -> Tuple[str, Op
         return bool(t0 is not None and fn is not None and fn(t0))
 
     def stopped() -> bool:
-        return bool(sec is not None and sec.emergency_stop_triggered) or user_back()
+        from core import turn_cancel
+        return bool(sec is not None and sec.emergency_stop_triggered) or turn_cancel.cancelled() or user_back()
 
     def result(**kw) -> Tuple[str, Optional[str]]:
         return json.dumps(kw, ensure_ascii=False), None

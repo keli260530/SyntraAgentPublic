@@ -10,6 +10,7 @@ Markdown → 專業排版的 Word 文件（.docx）。不需要安裝 Office；A
 - 表格：表頭底色、斑馬紋、數字欄靠右、「合計／總計」列加粗、欄寬依內容；分隔列 :---: 指定對齊
 - ![說明](本機圖片路徑) → 嵌入圖片（自動縮到版面寬）＋「圖 N」圖說
 - ```chart 區塊（type/title/categories/系列: 數字，跟簡報同一種寫法）→ Word 原生圖表（可在 Word 裡改數字）
+- $行內公式$、$$獨立公式$$（LaTeX）→ Word 原生公式，可在 Word 裡直接修改；每條都核對過，轉不了的用文字並警告
 - > 引言；「> **注意**：…」「> 💡 …」→ 提示框；``` 程式碼區塊；--- 分隔線
 - 一行「[分頁]」「\\pagebreak」「<!-- pagebreak -->」→ 換頁
 - 每頁頁尾自動有「第 X 頁／共 Y 頁」；有大標題時頁首放文件名稱
@@ -30,6 +31,7 @@ R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 REL_BASE = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PRIMARY, ACCENT, SOFT, ZEBRA, LINE = "1F3864", "2E74B5", "EAF1FB", "F5F8FC", "BFCBDA"
 EMU_PER_IN = 914400
+TITLE_PT = 26                # 大標題字級（樣式 Title 的 52 半點）
 CONTENT_W_IN = 6.27         # A4 寬 8.27 吋 − 左右邊界各 1 吋
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
@@ -206,6 +208,7 @@ class _Doc:
         self.tables = 0
         self.headings: List[Tuple[int, str, str]] = []           # (level, text, bookmark)
         self.content_w = CONTENT_W_IN
+        self.plain = lambda s: s                                  # 公式佔位字 → 文字（算欄寬用）
 
     def rel(self, typ: str, target: str, external: bool = False) -> str:
         rid = f"rId{100 + len(self.rels)}"
@@ -400,7 +403,7 @@ def _table(doc: _Doc, b: Dict[str, Any]) -> str:
     rows, aligns = b["rows"], b.get("aligns") or []
     ncols = max(len(r) for r in rows)
     # 欄寬依內容（中文字寬），總寬＝版面寬
-    lens = [max(min(text_units(r[c]), 30) for r in rows) + 2 for c in range(ncols)]
+    lens = [max(min(text_units(doc.plain(r[c])), 30) for r in rows) + 2 for c in range(ncols)]
     tot = sum(lens)
     tw = int(doc.content_w * 1440)
     widths = [max(700, int(tw * x / tot)) for x in lens]
@@ -424,7 +427,8 @@ def _table(doc: _Doc, b: Dict[str, Any]) -> str:
             al = aligns[ci] if ci < len(aligns) and aligns[ci] else ("right" if numeric[ci] and ri > 0 else
                                                                      ("center" if ri == 0 else "left"))
             jc = {"right": "right", "center": "center"}.get(al, "left")
-            cell_p = _p(doc.runs(c.replace("<br>", " "), rbase), f'<w:spacing w:before="40" w:after="40"/><w:jc w:val="{jc}"/>')
+            keep = "<w:keepNext/>" if len(rows) <= 12 and ri < last else ""      # 小表格整張留在同一頁
+            cell_p = _p(doc.runs(c.replace("<br>", " "), rbase), f'{keep}<w:spacing w:before="40" w:after="40"/><w:jc w:val="{jc}"/>')
             tcs.append(f'<w:tc><w:tcPr><w:tcW w:w="{widths[ci]}" w:type="dxa"/>'
                        f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/><w:vAlign w:val="center"/></w:tcPr>{cell_p}</w:tc>')
         hdr = '<w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>' if ri == 0 else '<w:trPr><w:cantSplit/></w:trPr>'
@@ -555,14 +559,17 @@ def _field(instr: str, placeholder: str = "1") -> str:
 # ---------------------------------------------------------------- 主程式
 def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False,
           toc_pages: Optional[List[str]] = None) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+    from . import omml
+    markdown, maths = omml.mask(markdown)
     blocks = parse_blocks(markdown)
     doc = _Doc(base_dir)
+    doc.plain = maths.plain
     doc.content_w = 9.69 if landscape else CONTENT_W_IN
     h1 = [b for b in blocks if b["type"] == "heading" and b["level"] == 1]
     title = ""
     if blocks and blocks[0]["type"] == "heading" and blocks[0]["level"] == 1 and len(h1) == 1:
-        title = re.sub(r"\*\*|__", "", blocks[0]["text"])
-    headings = [(b["level"] - (1 if title and b["level"] > 1 else 0), b["text"])
+        title = maths.plain(re.sub(r"\*\*|__", "", blocks[0]["text"]))
+    headings = [(b["level"] - (1 if title and b["level"] > 1 else 0), maths.plain(b["text"]))
                 for k, b in enumerate(blocks) if b["type"] == "heading" and not (title and k == 0)]
     body: List[str] = []
     nums: List[str] = []
@@ -576,7 +583,10 @@ def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False
             list_num.clear()
         if t == "heading":
             if title and k == 0:
-                body.append(_p(doc.runs(b["text"]), '<w:pStyle w:val="Title"/>'))
+                # 標題只差一點就放得下一行時縮小字級，不要讓兩三個字掉到第二行
+                need = text_units(title) * TITLE_PT / (doc.content_w * 72)
+                fit = {"size": int(TITLE_PT / need * 0.97)} if 0.97 < need <= 1.4 else {}
+                body.append(_p(doc.runs(b["text"], fit), '<w:pStyle w:val="Title"/>'))
                 # 緊接在大標題下的短句當副標（日期、作者、單位）
                 j = 1
                 while j < len(blocks) and blocks[j]["type"] == "para" and text_units(blocks[j]["text"]) <= 40 and j <= 3:
@@ -664,8 +674,9 @@ def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False
                 f'<w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}" '
                 'xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" '
                 'xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" '
+                f'xmlns:m="{omml.M_NS}" '
                 'xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">'
-                f'<w:body>{"".join(body)}{sect}</w:body></w:document>')
+                f'<w:body>{omml.inject("".join(body), maths)}{sect}</w:body></w:document>')
 
     rels = ['<Relationship Id="rId1" Type="%s/styles" Target="styles.xml"/>' % REL_BASE,
             '<Relationship Id="rId2" Type="%s/numbering" Target="numbering.xml"/>' % REL_BASE,
@@ -730,7 +741,7 @@ def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False
     if header:
         files["word/header1.xml"] = header.encode("utf-8")
     info = {"title": title, "headings": len(headings), "tables": doc.tables, "figures": doc.figures,
-            "charts": len(doc.charts), "images": len(doc.media), "toc": has_toc, "warnings": doc.warnings}
+            "charts": len(doc.charts), "images": len(doc.media), "toc": has_toc, "equations": maths.done, "warnings": doc.warnings + maths.warnings}
     return files, info
 
 
@@ -803,7 +814,7 @@ def write_docx(path: Union[str, Path], markdown: str, base_dir: Optional[str] = 
     p.parent.mkdir(parents=True, exist_ok=True)
     _save(p, files)
     note = "Word 文件已產生：標題樣式、表格、清單" + ("、原生圖表（右鍵可編輯資料）" if info["charts"] else "") + \
-           ("、圖片" if info["images"] else "") + "，頁尾有頁碼。"
+           ("、圖片" if info["images"] else "") + (f"、{info['equations']} 條可編輯的公式" if info["equations"] else "") + "，頁尾有頁碼。"
     if info["toc"]:
         pages, err = toc_pages_with_word(str(p)) if update_toc and os.name == "nt" else (None, "未更新")
         ok = bool(pages) and any(pages)

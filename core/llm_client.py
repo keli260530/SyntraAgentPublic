@@ -20,6 +20,8 @@
 """
 from __future__ import annotations
 
+import asyncio
+import contextvars
 import json
 import re
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Union
@@ -540,6 +542,32 @@ def with_gemini_signatures(messages: List[Dict[str, Any]]) -> List[Dict[str, Any
     return fixed
 
 
+FIRST_DATA: contextvars.ContextVar = contextvars.ContextVar("syntra_llm_first_data", default=None)
+
+
+async def chat_or_stall(limit_s: Optional[float], chat, **call_args) -> Dict[str, Any]:
+    """limit_s 秒內完全沒開始回覆就放棄（status_code 0、stalled=True），讓上層換下一個模型；開始回了就不限時。"""
+    if not limit_s:
+        return await chat(**call_args)
+    alive = asyncio.Event()
+    FIRST_DATA.set(alive)
+    task = asyncio.ensure_future(chat(**call_args))
+    waiter = asyncio.ensure_future(alive.wait())
+    try:
+        await asyncio.wait([task, waiter], timeout=limit_s, return_when=asyncio.FIRST_COMPLETED)
+        if task.done() or alive.is_set():
+            return await task
+        task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        return {"ok": False, "content": "", "status_code": 0, "stalled": True, "streamed": False,
+                "error": f"等了 {int(limit_s)} 秒都沒有開始回覆"}
+    finally:
+        waiter.cancel()
+        if not task.done():
+            task.cancel()
+        FIRST_DATA.set(None)
+
+
 async def _emit(cb: TextCallback, text: str):
     if not cb or not text:
         return
@@ -561,9 +589,13 @@ async def _sse_json(resp: httpx.Response):
         if not data or data == "[DONE]":
             continue
         try:
-            yield json.loads(data)
+            obj = json.loads(data)
         except json.JSONDecodeError:
             continue
+        alive = FIRST_DATA.get()
+        if alive is not None:
+            alive.set()                      # 真的開始回了（「處理中」這種保持連線的空行不算）
+        yield obj
 
 
 async def _openai_full_json(out: Dict[str, Any], data: Dict[str, Any], on_text: TextCallback) -> Dict[str, Any]:

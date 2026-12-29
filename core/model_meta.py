@@ -25,6 +25,7 @@ from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
 
 _LOCK = threading.Lock()
+_rev = {"n": 0}
 _cache: Dict[str, Any] = {"path": None, "data": None}
 
 # 非對話類型（Together type、OpenAI 相容 type 等）
@@ -302,6 +303,7 @@ def record(base_url: str, metas: Dict[str, Dict[str, Any]], data_dir: Optional[P
             if host:
                 data[f"{host}::{_key(mid)}"] = entry
             data[_key(mid)] = entry
+        _rev["n"] += 1
         p = _path(data_dir)
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
@@ -325,6 +327,23 @@ def lookup(model_id: str, base_url: str = "", data_dir: Optional[Path] = None) -
     if k in data:
         return data[k]
     return None
+
+
+def revision(data_dir: Optional[Path] = None) -> Tuple[int, int]:
+    """官方資訊有沒有更新過（給快取判斷用）。"""
+    d = _load(data_dir)
+    return _rev["n"], len(d)
+
+
+def lookup_many(pairs: List[Tuple[str, str]]) -> List[Optional[Dict[str, Any]]]:
+    """一次查很多個：檔案位置只找一次。"""
+    data, hosts, out = _load(), {}, []
+    for mid, url in pairs:
+        if url not in hosts:
+            hosts[url] = _host(url) if url else ""
+        k = _key(mid) if mid else ""
+        out.append((data.get(f"{hosts[url]}::{k}") if hosts[url] else None) or data.get(k) if k else None)
+    return out
 
 
 def reset_cache() -> None:

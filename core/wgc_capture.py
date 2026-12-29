@@ -42,6 +42,25 @@ def is_available() -> bool:
         return False
 
 
+# 開始／停止擷取一次只做一個：windows-capture 的原生程式在同時開關時會讓整個程式直接當掉
+_NATIVE_LOCK = threading.Lock()
+_MTA_COOKIE: Optional[ctypes.c_void_p] = None
+
+
+def _keep_winrt_alive() -> None:
+    """最後一個擷取執行緒結束時，Windows 會卸載 WinRT 元件；原生程式庫卻還留著舊位址，下次開始擷取就整個程式當掉。
+    讓 WinRT 在程式執行期間一直留著（只做一次、不釋放）就不會發生。"""
+    global _MTA_COOKIE
+    if _MTA_COOKIE is not None:
+        return
+    cookie = ctypes.c_void_p()
+    try:
+        ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(cookie))
+    except Exception:
+        pass
+    _MTA_COOKIE = cookie
+
+
 def _bgra_to_rgb_copy(buf: Any) -> Optional[Any]:
     """將 WGC 的 zero-copy BGRA 緩衝區快速複製為獨立的連續 RGB numpy array。"""
     if buf is None or getattr(buf, "ndim", 0) != 3 or buf.shape[2] < 3:
@@ -155,7 +174,9 @@ class PersistentWGCSession:
             session_ref._first_frame_evt.set()
 
         try:
-            ctrl = cap.start_free_threaded()
+            with _NATIVE_LOCK:
+                _keep_winrt_alive()
+                ctrl = cap.start_free_threaded()
         except Exception:
             with self._lock:
                 self._closed = True
@@ -228,15 +249,20 @@ class PersistentWGCSession:
     def stop(self) -> None:
         with self._lock:
             self._closed = True
-            ctrl = self._ctrl
+            ctrl, cap = self._ctrl, self._cap
             self._ctrl = None
             self._cap = None
         self._first_frame_evt.set()
         if ctrl is not None:
-            try:
-                ctrl.stop()
-            except Exception:
-                pass
+            with _NATIVE_LOCK:
+                try:
+                    ctrl.stop()
+                    end = time.monotonic() + 1.0        # 原生執行緒真的結束才放掉它還在用的物件
+                    while not ctrl.is_finished() and time.monotonic() < end:
+                        time.sleep(0.005)
+                except Exception:
+                    pass
+        del cap
 
 
 class WGCCapturePool:
@@ -474,7 +500,9 @@ def _grab_once(
 
     ctrl = None
     try:
-        ctrl = cap.start_free_threaded()
+        with _NATIVE_LOCK:
+            _keep_winrt_alive()
+            ctrl = cap.start_free_threaded()
         done.wait(timeout)
     except Exception:
         return None

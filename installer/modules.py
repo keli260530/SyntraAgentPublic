@@ -111,7 +111,7 @@ MODULES: Tuple[Module, ...] = (
             "requests>=2.31.0",
         ),
         depends=("core",),
-        paths=("core/google_workspace_suite.py", "skills/google-workspace"),
+        paths=("core/google_workspace_suite.py",),
         size_mb=60,
         notes=("需要在設定面板登入 Google 帳號才會啟用。",),
     ),
@@ -121,7 +121,7 @@ MODULES: Tuple[Module, ...] = (
         summary="MCP 伺服器連接與 skills/ 技能包（部分 MCP 伺服器需要 Node.js）",
         packages=("pyyaml>=6.0",),
         depends=("core",),
-        paths=("core/mcp_client.py", "core/mcp_skill_manager.py", "skills"),
+        paths=("core/mcp_client.py", "core/mcp_skill_manager.py"),   # skills/ 是選用的，沒附也能用
         size_mb=5,
     ),
     Module(

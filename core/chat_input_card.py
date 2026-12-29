@@ -388,7 +388,7 @@ class QueuedMessagesCard(QFrame):
         hdr.setContentsMargins(2, 0, 2, 0)
         hdr.setSpacing(8)
 
-        self.lbl_title = QLabel("Queued Messages")
+        self.lbl_title = QLabel("排隊中的訊息")
         self.lbl_title.setStyleSheet("color: #9ca3af; font-size: 12px; font-weight: 700; background: transparent; border: none;")
         hdr.addWidget(self.lbl_title)
 
@@ -408,7 +408,7 @@ class QueuedMessagesCard(QFrame):
         """)
         hdr.addWidget(self.lbl_count)
 
-        self.lbl_subtitle = QLabel("Sends after agent finishes working · 完成後自動送出（點 → 優先併入）")
+        self.lbl_subtitle = QLabel("代理做完後自動送出（點 → 優先併入）")
         self.lbl_subtitle.setStyleSheet("color: #6b7280; background: transparent; border: none;")
         hdr.addWidget(self.lbl_subtitle, 1)
 

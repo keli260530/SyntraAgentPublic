@@ -168,6 +168,8 @@ Desktop.ini
 # ---------- 可執行檔（避免誤傳樣本與夾帶舊版資料之安裝檔，安裝包僅發佈至 GitHub Releases） ----------
 *.exe
 *.dll
+# 例外：救援啟動器（自己寫的 launcher.c 編譯，7 KB）；沒有它，從 git 打包的正式版做不出救援隨身碟
+!assets/rescue/SyntraRescue.exe
 
 # ---------- 安裝程式狀態（installer 產生的本機紀錄） ----------
 .syntra/

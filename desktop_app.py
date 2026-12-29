@@ -346,6 +346,7 @@ class AgentSlot:
         self.lbl_status_tag: Optional[QLabel] = None
         self.parent_id: Optional[str] = None      # 子代理：所屬的主代理
         self.model_id: Optional[str] = None       # 這個代理自己選的模型（None＝跟隨全域）
+        self.quick_model_id: Optional[str] = None # 做事中「簡單的先回答」用的模型（None＝智慧模式才先回答）
         self.container: Optional[QWidget] = None  # 分頁內容（用量條＋對話＋終端）
         self.terminal_widget = None
         self.usage_bar = None
@@ -2810,6 +2811,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     """
     # 注意：PySide6 的 Signal(object)/Signal(object) 會轉成 QVariantMap/QVariantList（非字串鍵會讓整包變成空 dict），
     # PyQt5 則是原封不動傳 Python 物件 → 一律用 object 保持原本行為。
+    sig_setting_needed = Signal(object)   # 做事需要的設定沒打開 → 跳通知讓使用者決定
+    sig_ai_bridge = Signal(str)    # 遠端 AI 交代了工作 → 在電腦上讓使用者知道
     sig_agent_reply = Signal(object)
     sig_agent_step = Signal(object)
     sig_agent_token = Signal(str, str)  # (agent_id, 文字片段) 串流逐字顯示
@@ -2828,6 +2831,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     sig_local_models_found = Signal(object, bool)  # (新偵測到的本地模型服務, 是否為使用者手動觸發)
     sig_carousel_thumb_ready = Signal(int, int, QImage)  # (gen, hwnd, thumbnail QImage)
     sig_queue_absorbed = Signal(str, object)  # (agent_id, 於階段間吸收的排隊訊息清單)
+    sig_busy_route = Signal(str, str, str)    # (agent_id, 文字, steer/quick/later)：做事中又送一句話要走哪條路
+    sig_quick_reply = Signal(str, object)     # (agent_id, 快速通道結果)
 
     def __init__(self):
         super().__init__()
@@ -2891,6 +2896,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                                           supervisor=self.supervisor)
         except Exception:
             self.line_bridge = None
+        try:   # AI 連線（Grok Bot、Muse…）：使用者沒同意前只是一個物件，不會監聽也不會對外連線
+            from core import ai_bridge as _ai_bridge
+            self.ai_bridge = _ai_bridge.AiBridge(self.settings_manager, self.agent_brain, self.security_guard)
+            self.sig_ai_bridge.connect(self._on_ai_bridge_event)
+            self.ai_bridge.on_event = self.sig_ai_bridge.emit
+            _ai_bridge.BRIDGE = self.ai_bridge
+        except Exception as e:
+            self.ai_bridge = None
+            print(f"[ai_bridge] 無法載入：{e}", flush=True)
         self.webhook_server = None
 
         # 即時畫面串流與錄影引擎 (12 FPS 流暢同步)
@@ -2973,6 +2987,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         # 系統層級緊急停止熱鍵：在遊戲、瀏覽器等任何視窗都能按（原本只寫在按鈕文字上，從未註冊）
         self._running_turns = set()
+        self._turn_stop: Dict[str, threading.Event] = {}   # 每個代理這一輪自己的停止旗標（工具在執行緒裡會看它）
+        self._just_stopped: set = set()                    # 剛按停止的代理：還在路上的文字、步驟一律不顯示
+        self._quick_futs: Dict[str, set] = {}              # 正在「先回答」的那幾題
         self._turn_by_agent = {}  # agent_id → 執行中的回合（給「停止這一輪」按鈕用）
         # agent_id → 本輪「處理過程」區塊狀態 {t0, start, items: [(key, html)]}
         self._work: Dict[str, Dict[str, Any]] = {}
@@ -3144,6 +3161,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.sig_web_activity.connect(self._on_web_activity)
         self.sig_supervisor_event.connect(self._on_supervisor_event)
         self.sig_security_ticket.connect(self._on_security_ticket)
+        from core import setting_gate
+        self.sig_setting_needed.connect(self._on_setting_needed)
+        setting_gate.NOTIFIER = self.sig_setting_needed.emit
         self.sig_app_consent.connect(self._on_app_consent_request)
         self.sig_file_review.connect(self._on_file_review_request)
         try:   # 使用者在用電腦、AI 又要用到畫面時：跳出不搶焦點的詢問視窗（背景桌面／等我離開／現在做）
@@ -3449,6 +3469,29 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if self.chat_input_card.text_edit._manual_height is None:
             self._set_input_manual(True)
         self._save_layout_state_later()
+
+    def _fit_input_area_later(self):
+        QTimer.singleShot(0, self._fit_input_area)
+
+    def _fit_input_area(self):
+        """通話條或排隊清單出現時，輸入區不夠高就往上借；它們收起來後還回去。使用者之後自己拉過就不動。"""
+        lay = self.card_wrapper.layout()
+        sizes = self.chat_vsplit.sizes()
+        if lay is None or len(sizes) < 2 or sum(sizes) <= 0 or sizes[1] <= 0:
+            return
+        te = self.chat_input_card.text_edit
+        extra = 0 if te.minimumHeight() >= 38 else 44          # 手動高度時輸入框沒有最小高度：至少留一行字
+        need = min(lay.minimumSize().height() + extra, max(120, sum(sizes) - 120))
+        lent = getattr(self, "_input_lent", None)               # (原本高度, 借到的高度)
+        if lent and abs(sizes[1] - lent[1]) > 3:
+            lent = self._input_lent = None
+        want = max(lent[0] if lent else sizes[1], need)
+        if abs(want - sizes[1]) <= 2:
+            return
+        base = lent[0] if lent else sizes[1]
+        self.chat_vsplit.setSizes([sum(sizes) - want, want])
+        got = self.chat_vsplit.sizes()[1]
+        self._input_lent = (base, got) if got > base else None
 
     def _reset_input_height(self):
         """雙擊分隔線：輸入框恢復依內容自動長高"""
@@ -3934,6 +3977,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.queued_messages_card.sig_edit_item.connect(self._on_queue_edit_item)
         self.queued_messages_card.sig_delete_item.connect(self._on_queue_delete_item)
         self.sig_queue_absorbed.connect(self._on_queue_absorbed)
+        self.sig_busy_route.connect(self._route_busy_message)
+        self.sig_quick_reply.connect(self._on_quick_reply)
         card_wrapper_layout.addWidget(self.queued_messages_card)
 
         self.chat_input_card = ChatInputCard(self)
@@ -4595,6 +4640,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         except Exception:
             pass
         self._team_shutdown()
+        if getattr(self, "ai_bridge", None) is not None:
+            try:
+                self.ai_bridge.stop()
+            except Exception:
+                pass
         if getattr(self, "line_bridge", None) is not None:
             try:
                 self.line_bridge.stop()     # 關掉自己開的 Cloudflare 通道，不留在背景
@@ -7372,6 +7422,242 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         "還有", "順便", "另外", "補充", "改成", "改用", "不要", "別忘", "記得", "一併", "同時", "也幫我", "加上",
     )
 
+    # ───────────── 做事中又送一句話：同一個對話裡分流（插話／快速回答／排隊） ─────────────
+
+    def _is_smart_mode(self, aid: str) -> bool:
+        """這個代理是不是「智慧模式」（自動挑模型）。使用者指定了模型就不偷偷換成別的快模型。"""
+        slot = self.agent_slots.get(aid)
+        mid = getattr(slot, "model_id", None) if slot is not None else None
+        if not mid:
+            try:
+                mid = self.combo_models.currentData()
+            except Exception:
+                mid = None
+        return str(mid or "") in ("", "auto", "auto_router", "default")
+
+    def _quick_model_for(self, aid: str) -> Optional[str]:
+        slot = self.agent_slots.get(aid)
+        return getattr(slot, "quick_model_id", None) if slot is not None else None
+
+    def _quick_allowed(self, aid: str) -> bool:
+        """能不能「簡單的先回答」：智慧模式，或使用者替這個代理另外選了先回答用的模型。"""
+        return self._is_smart_mode(aid) or bool(self._quick_model_for(aid))
+
+    def _answer_progress(self, aid: str, text: str) -> bool:
+        """做事中問「做好了嗎」：看著目前的步驟馬上回答，不用等代理做完這一步。"""
+        slot = self.agent_slots.get(aid)
+        try:
+            from ui.live_call_ui import work_status
+            status = work_status(self, aid) if slot is not None else ""
+        except ImportError:                                 # 沒附語音功能的版本：用下面的一般進度句回答
+            fut = self._turn_by_agent.get(aid)
+            status = "working" if slot is not None and fut is not None and not fut.done() else ""
+        if not status:
+            return False
+        work = self._work.get(aid) or {}
+        n = sum(1 for k, _ in work.get("items", []) if str(k).startswith("step:"))
+        plain = f"還在做，已經 {self._fmt_elapsed(time.time() - work.get('t0', time.time()))}，完成 {n} 個動作。" \
+                + ("" if n else "目前在等模型想下一步。")
+        self._add_live_bubble(slot, "user", text, badge="⚡ 先回答")
+        try:
+            from core import voice_input
+            from core.i18n import i18n
+            lang = voice_input._lang(i18n.get_language())[3]
+        except Exception:
+            lang = "繁體中文（台灣用語）"
+        model = self._voice_front_model(aid)
+
+        async def _go():
+            try:
+                from core import voice_front
+                reply = await voice_front.answer_progress(self.agent_brain, text, status, lang, model)
+            except ImportError:
+                reply = ""
+            self.sig_quick_reply.emit(aid, {"ok": True, "reply": reply or plain, "question": text})
+        self.async_worker.submit(_go())
+        return True
+
+    def _dispatch_busy_message(self, aid: str, text: str):
+        from core import busy_router
+        if busy_router.is_courtesy(text):
+            self.statusBar().showMessage("👌 收到，工作照常進行。", 3000)
+            return
+        if busy_router.is_progress(text) and self._answer_progress(aid, text):
+            return
+        kind = busy_router.heuristic(text)
+        if not self._quick_allowed(aid):
+            # 指定模型（又沒另外選先回答的模型）：全部交給使用者選的那個模型——改正補充照樣插話，簡單問題排在後面由它回答
+            self._route_busy_message(aid, text, kind or busy_router.STEER)
+            return
+        if kind:
+            self._route_busy_message(aid, text, kind)
+            return
+        self.statusBar().showMessage("💭 判斷這句話要怎麼處理…", 3000)
+        slot = self.agent_slots.get(aid)
+        task = str(getattr(slot, "task_summary", "") or "")
+
+        async def _cls():
+            k = await busy_router.classify(self.agent_brain, text, task)
+            self.sig_busy_route.emit(aid, text, k)
+        try:
+            self.async_worker.submit(_cls())
+        except Exception:
+            self._route_busy_message(aid, text, busy_router.LATER)
+
+    def _route_busy_message(self, aid: str, text: str, kind: str):
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        running = self._turn_by_agent.get(aid)
+        if running is None or running.done():          # 判斷的期間主任務剛好做完：當一般訊息送出
+            self._send_to_idle_agent(aid, text)
+            return
+        fixed_quick = kind == "quick" and not self._quick_allowed(aid)
+        if kind == "quick" and not fixed_quick:
+            self._start_quick_lane(aid, text)
+            return
+        steer = kind == "steer"
+        slot.enqueue_prompt(text, steer_now=steer)
+        if steer:
+            self._note_interjection(aid, text, absorbed=False)
+            self.statusBar().showMessage("💬 已插話：代理做完目前這一步就會看到，並照你說的調整。", 5000)
+        elif fixed_quick:
+            self.statusBar().showMessage("📥 你指定了模型：這題排在目前工作之後，由它回答（智慧模式才會另外用快模型先回答）。", 6000)
+        else:
+            self.statusBar().showMessage("📥 這是另一件要動手的工作，已排在目前工作之後（做完會自動接著做）。", 6000)
+        self._refresh_queue_card()
+        self._refresh_agent_tab_bar()
+
+    def _send_to_idle_agent(self, aid: str, text: str):
+        """這個代理已經閒下來：當一般訊息送出。使用者切到別的代理時先切回來（跟佇列自動接續一樣），
+        不然這句話只會躺在佇列裡，沒有人啟動它。"""
+        if not text or aid not in self.agent_slots:
+            return
+        if self.active_agent_id != aid:
+            self.switch_to_agent(aid)
+        self.send_current_prompt(text, from_voice=True)
+
+    def _insert_above_live(self, aid: str, browser, render):
+        """在正在更新的工作區塊（與串流中的文字）上方插入內容：先把它們拿掉、畫上新內容、再放回去。"""
+        doc = browser.document()
+        work = self._work.get(aid)
+        stream_text = None
+        if aid in self._stream_start:
+            c = QTextCursor(doc)
+            c.setPosition(min(self._stream_start[aid], doc.characterCount() - 1))
+            c.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            stream_text = c.selectedText().replace("\u2029", "\n")
+        cut = work["start"] if work else self._stream_start.get(aid)
+        if cut is not None:
+            c = QTextCursor(doc)
+            c.setPosition(min(cut, doc.characterCount() - 1))
+            c.movePosition(QTextCursor.End, QTextCursor.KeepAnchor)
+            c.removeSelectedText()
+            self._stream_start.pop(aid, None)
+        render()
+        if work:
+            self._append_left_block(browser)
+            work["start"] = doc.characterCount() - 1
+            self._work_redraw(aid, browser)
+        if stream_text is not None:
+            self._append_left_block(browser)
+            self._stream_start[aid] = doc.characterCount() - 1
+            c = QTextCursor(doc)
+            c.movePosition(QTextCursor.End)
+            c.insertText(stream_text)
+
+    def _add_live_bubble(self, slot, role: str, text: str, badge: Optional[str] = None):
+        rec = {"role": role, "text": text, "img_b64": None, "badge": badge}
+        slot.messages.append(rec)
+        idx = len(slot.messages) - 1
+        aid = slot.agent_id
+        if self._turn_by_agent.get(aid) is not None and not self._turn_by_agent[aid].done():
+            self._insert_above_live(aid, slot.chat_browser,
+                                    lambda: self._render_bubble_html_for_slot(slot, role, text, None, msg_idx=idx))
+        else:
+            self._render_bubble_html_for_slot(slot, role, text, None, msg_idx=idx)
+        try:
+            self.history_manager.save_session(slot.session_id, slot.messages, category=self.current_category)
+        except Exception:
+            pass
+
+    def _start_quick_lane(self, aid: str, text: str):
+        """簡單問題：快的模型馬上回答（只能查資料，不碰畫面），主任務照常進行。"""
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        context = [m for m in slot.messages if m.get("text")][-8:]
+        self._add_live_bubble(slot, "user", text, badge="⚡ 先回答")
+        self.statusBar().showMessage("⚡ 這題比較簡單，先幫你回答；原本的工作照常進行。", 5000)
+
+        async def _quick():
+            try:
+                res = await self.agent_brain.run_quick_turn(slot.session_id, text, context=context,
+                                                            model_full_id=self._quick_model_for(aid))
+            except Exception as e:  # noqa: BLE001
+                res = {"ok": False, "reply": f"快速回答失敗：{e}", "needs_full": True}
+            res["question"] = text
+            self.sig_quick_reply.emit(aid, res)
+        try:
+            qf = self.async_worker.submit(_quick())
+            if hasattr(qf, "add_done_callback"):
+                self._quick_futs.setdefault(aid, set()).add(qf)
+                qf.add_done_callback(lambda f, a=aid: self._quick_futs.get(a, set()).discard(f))
+        except Exception:
+            slot.enqueue_prompt(text)
+
+    def _voice_front_ready(self, aid: str) -> bool:
+        """通話中這句話能不能讓前台先答：沒有附件、沒有分享畫面、代理沒在忙（忙的時候走插話／快速通道）。"""
+        slot = self.agent_slots.get(aid)
+        fut = self._turn_by_agent.get(aid)
+        return (slot is not None and (fut is None or fut.done()) and not self.attached_files
+                and not self.attached_screenshot_b64 and not self._screen_share)
+
+    def _voice_front_model(self, aid: str) -> Optional[str]:
+        """前台用哪個模型：先回答用的模型 → 使用者固定的模型 → None（智慧模式自己挑）。"""
+        quick = self._quick_model_for(aid)
+        if quick:
+            return quick
+        if self._is_smart_mode(aid):
+            return None
+        slot = self.agent_slots.get(aid)
+        return getattr(slot, "model_id", None) or self.combo_models.currentData()
+
+    def _record_voice_exchange(self, aid: str, question: str, answer: str) -> None:
+        """前台答完的一問一答寫進同一個對話，代理之後也看得到前後文。"""
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        self._add_live_bubble(slot, "user", question)
+        if answer:
+            self._add_live_bubble(slot, "agent", answer)
+        self.agent_brain.note_exchange(slot.session_id, question, answer)
+
+    def _on_quick_reply(self, aid: str, res):
+        slot = self.agent_slots.get(aid)
+        if slot is None:
+            return
+        reply = str((res or {}).get("reply") or "").strip()
+        if (res or {}).get("needs_full") or not reply:
+            q = str((res or {}).get("question") or "")
+            running = self._turn_by_agent.get(aid)
+            if running is not None and not running.done():
+                slot.enqueue_prompt(q)
+                self._refresh_queue_card()
+                note = "（這件事要操作電腦或修改東西，已排在目前工作之後，做完會自動接著做。）"
+            else:
+                note = ""
+                QTimer.singleShot(0, lambda: self._send_to_idle_agent(aid, q))
+            reply = (reply + "\n" + note).strip() if note else reply
+            if not reply:
+                return
+        self._add_live_bubble(slot, "agent", "⚡ " + reply)
+        if getattr(self, "voice", None) is not None:
+            try:
+                self.voice._on_agent_reply({"agent_id": aid, "reply": reply})
+            except Exception:
+                pass
+
     @classmethod
     def _should_absorb_mid_turn(cls, queued_text: str, current_prompt: str = "") -> bool:
         """判斷排隊訊息是否屬於對當前正在執行任務的中途補充指示（若是則於階段間合併，若為獨立下一任務則留待完成後自動接續）。"""
@@ -7389,6 +7675,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if qcard is None:
             return
         slot = self.agent_slots.get(self.active_agent_id)
+        fit = getattr(self, "_fit_input_area_later", None)
+        if fit is not None:
+            fit()
         if slot is None or not getattr(slot, "prompt_queue", None):
             qcard.set_items([])
             return
@@ -7448,13 +7737,38 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._refresh_queue_card()
         self._refresh_agent_tab_bar()
 
+    @staticmethod
+    def _is_stop_interjection(text: str) -> bool:
+        try:
+            from core.voice_input import classify
+            return classify(text, True)[0] == "stop"
+        except Exception:
+            return (text or "").strip().lower() in ("停", "停止", "stop")
+
+    def _note_interjection(self, agent_id: str, text: str, absorbed: bool) -> None:
+        """在處理過程區塊裡顯示插話：送出時「已送出，等這一步做完」，代理看到後改成「代理已收到」。"""
+        key = "interject:" + str(abs(hash(text)))
+        short = html.escape(text if len(text) <= 60 else text[:60] + "…")
+        if absorbed:
+            item = f"<span style='color:#22c55e;'>💬 你插話：「{short}」— 代理已收到，正照這個調整</span>"
+        else:
+            item = f"<span style='color:#eab308;'>💬 你插話：「{short}」— 已送出，代理做完目前這一步就會看到</span>"
+        try:
+            slot = self.agent_slots.get(agent_id)
+            if agent_id in self._work and slot is not None:
+                self._work_add(agent_id, key, item)
+                self._work_redraw(agent_id, slot.chat_browser)
+        except Exception:
+            pass
+
     def _on_queue_absorbed(self, agent_id: str, absorbed_items: list):
         """當背景執行回合在階段間吸收了排隊訊息時，於主執行緒即時更新 Queued Messages 卡片並在對話串顯示併入紀錄。"""
         slot = self.agent_slots.get(agent_id)
         if slot is not None:
             for q_txt in absorbed_items or []:
-                msg_rec = {"role": "user", "text": str(q_txt), "img_b64": None, "badge": "📥 佇列階段併入"}
+                msg_rec = {"role": "user", "text": str(q_txt), "img_b64": None, "badge": "💬 途中插話"}
                 slot.messages.append(msg_rec)
+                self._note_interjection(agent_id, str(q_txt), absorbed=True)
             self.history_manager.save_session(slot.session_id, slot.messages, category=self.current_category)
         if agent_id == self.active_agent_id:
             self._refresh_queue_card()
@@ -7464,8 +7778,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.input_text.setText(text)
         self.send_current_prompt(text)
 
-    def send_current_prompt(self, prompt_text: Optional[str] = None, allow_commands: bool = True):
+    def send_current_prompt(self, prompt_text: Optional[str] = None, allow_commands: bool = True,
+                            from_voice: bool = False):
         text = (prompt_text if (prompt_text is not None and isinstance(prompt_text, str)) else self.input_text.toPlainText()).strip()
+        if not from_voice and text and getattr(self, "voice", None) is not None:
+            try:
+                self.voice.on_user_typed()       # 打字送出＝換你說話：正在念的回答先停（通話中照樣念這次的回答）
+            except Exception:
+                pass
         # Linux 風格代理指令（ps / new / kill 2 / !ls …）：整行完全符合才攔截，其他照常送給 AI
         if allow_commands and not self.attached_files and not self.attached_screenshot_b64:
             parsed = parse_agent_command(text)
@@ -7478,25 +7798,15 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if running is not None and not running.done():
             if not text:
                 self._cancel_active_turn()
+            elif self._is_stop_interjection(text):
+                if self.input_text.toPlainText().strip() == text:
+                    self.input_text.clear()
+                self._cancel_active_turn()          # 做事中打「停」＝跟按 ■ 一樣
             else:
-                # 佇列模式 (Queued Messages)：立即顯示於輸入框上方卡片，可展開/收合、點 → 優先插隊、✏️ 編輯、🗑️ 刪除
-                slot_q = self.agent_slots.get(self.active_agent_id)
-                if slot_q is not None:
-                    if hasattr(slot_q, "enqueue_prompt"):
-                        slot_q.enqueue_prompt(text)
-                    else:
-                        slot_q.prompt_queue.append(text)
-                    if self.input_text.toPlainText().strip() == text:
-                        self.input_text.clear()
-                    q_len = len(slot_q.prompt_queue)
-                    self._refresh_queue_card()
-                    self._refresh_agent_tab_bar()
-                    self.statusBar().showMessage(
-                        f"📥 已加入上方待辦佇列（目前排隊 {q_len} 則）：完成後自動送出；點佇列右側 → 可優先併入本輪。",
-                        5000,
-                    )
-                else:
-                    self.statusBar().showMessage("⏳ 這個代理還在執行上一輪；要中途停止，請按輸入框右下角 ■。", 4000)
+                # 做事中又送一句話：插話（照這個調整）／快速回答（簡單問題馬上回）／排在後面（另一件要動手的事）
+                if self.input_text.toPlainText().strip() == text:
+                    self.input_text.clear()
+                self._dispatch_busy_message(self.active_agent_id, text)
             return
         if not text and not self.attached_screenshot_b64 and not self.attached_files:
             return
@@ -7566,22 +7876,31 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         )
         self.reload_history_lists()
 
-        display_html_text = f"<span style='background:#3b82f6;color:#ffffff;padding:2px 7px;border-radius:8px;font-size:11px;font-weight:bold;margin-right:6px;'>{badge_label}</span> {html.escape(raw_user_input)}" if is_cmd else raw_user_input
-        self._render_bubble_html_for_slot(active_slot, "user", display_html_text, img_b64, msg_idx=user_msg_idx)
+        self._render_bubble_html_for_slot(active_slot, "user", raw_user_input, img_b64, msg_idx=user_msg_idx)
         self._work_begin(target_aid, active_slot.chat_browser)
         if hasattr(self, "chat_input_card") and self.chat_input_card:
             self.chat_input_card.set_running(True)
 
+        stop_evt = threading.Event()
+        self._turn_stop[target_aid] = stop_evt
+        self._just_stopped.discard(target_aid)
+
         async def _do_turn():
+            from core import turn_cancel
+            turn_cancel.CURRENT.set(stop_evt)
+
             async def _step_cb(step_info):
+                if stop_evt.is_set():
+                    return
                 step_info["agent_id"] = target_aid
                 self.sig_agent_step.emit(step_info)
 
             def _token_cb(chunk: str):
-                self.sig_agent_token.emit(target_aid, chunk)
+                if not stop_evt.is_set():
+                    self.sig_agent_token.emit(target_aid, chunk)
 
             def _drain_q() -> List[str]:
-                if not active_slot.prompt_queue:
+                if stop_evt.is_set() or not active_slot.prompt_queue:
                     return []
                 if hasattr(active_slot, "_sync_queue_meta"):
                     active_slot._sync_queue_meta()
@@ -7617,13 +7936,17 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     drain_queued_input=_drain_q,
                 )
             except asyncio.CancelledError:
-                # 被「■ 停止這一輪」或緊急停止中斷：仍要通知 UI 收尾，否則送出鈕會一直停在 ■
+                if stop_evt.is_set():
+                    raise                               # 使用者按了 ■：畫面已經收尾過了
+                # 被緊急停止中斷：仍要通知 UI 收尾，否則送出鈕會一直停在 ■
                 stopped_by_user = self._turn_by_agent.get(target_aid) is None
                 msg = ("⏹ 已停止這一輪。" if stopped_by_user
                        else "🛑 已緊急停止：這一輪的思考與工具執行已被中斷。")
                 self.sig_agent_reply.emit({"ok": False, "agent_id": target_aid, "tool_steps": [], "reply": msg,
                                            "cancelled": True})
                 raise
+            if stop_evt.is_set():
+                return                                  # 停止之後才回來的答案不要了
             res["agent_id"] = target_aid
             self.sig_agent_reply.emit(res)
 
@@ -7634,6 +7957,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_agent_token(self, aid: str, chunk: str):
         """串流文字逐字附加在對話最下方；回合結束時由 _on_agent_reply 換成正式泡泡。"""
+        if (aid or self.active_agent_id) in self._just_stopped:
+            return
         slot = self.agent_slots.get(aid or self.active_agent_id)
         browser = slot.chat_browser if slot else self.chat_browser
         doc = browser.document()
@@ -7823,6 +8148,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_agent_step(self, step: Dict[str, Any]):
         aid = step.get("agent_id") or self.active_agent_id
+        if aid in self._just_stopped:
+            return
         slot = self.agent_slots.get(aid)
         browser = slot.chat_browser if slot else self.chat_browser
         self._work_take_stream_note(aid, browser)
@@ -7992,7 +8319,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if aid:
             self._team_after_reply(aid)
         # 佇列自動接續：若此代理還有尚未在階段間吸收的排隊輸入，自動送出下一則並同步刷新上方 Queued Messages 面板
-        if slot and slot.prompt_queue and not self.security_guard.emergency_stop_triggered:
+        if slot and slot.prompt_queue and res.get("cancelled"):
+            # 使用者按了停止：不要馬上又自動開始下一則（看起來會像停不了）；留在佇列，要做再按 →
+            self.statusBar().showMessage(f"⏹ 已停止。排隊中的 {len(slot.prompt_queue)} 則先保留，按佇列右邊的 → 才會送出。", 8000)
+        elif slot and slot.prompt_queue and not self.security_guard.emergency_stop_triggered:
             next_prompt = slot.pop_queued_prompt(0) if hasattr(slot, "pop_queued_prompt") else slot.prompt_queue.pop(0)
             self._refresh_queue_card()
             self._refresh_agent_tab_bar()
@@ -8234,6 +8564,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     f"font-weight:bold;'>🚀 {html.escape(label)}</a>&nbsp;&nbsp;"
                 )
             formatted = re.sub(r"\[launch_btn:([^|\]]+)\|([^\]]+)\]", _btn_repl, formatted)
+
+        # 使用者訊息上的小標籤（⚡ 先回答、💬 途中插話、/指令）：在文字跳脫之後才加，重新載入對話時也看得到
+        badge = msgs[idx].get("badge") if is_user and 0 <= idx < len(msgs) and isinstance(msgs[idx], dict) else None
+        if badge:
+            chip = ("<span style='background:#0369a1;color:#ffffff;font-size:11px;font-weight:bold;'>"
+                    f"&nbsp;{html.escape(str(badge))}&nbsp;</span>&nbsp; ")
+            formatted = re.sub(r"^(<p[^>]*>)?", lambda m: m.group(0) + chip, formatted, count=1)
 
         img_block = self._format_chat_image_block(img_b64, aid, idx, max_w=420 if is_user else 520)
         files_block = ""
@@ -9104,12 +9441,33 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         """下方輸入列停止鈕：只中斷目前選定對話分頁的單一流程，絕不影響其他背景代理分頁，也不鎖定全域 Kill Switch。"""
         aid = self.active_agent_id
         fut = self._turn_by_agent.pop(aid, None)
+        stop = self._turn_stop.pop(aid, None)
+        if stop is not None:
+            stop.set()                                  # 正在執行緒裡打字、拖曳、等畫面的工具馬上停手
+            if self._turn_by_agent:
+                try:
+                    self.desktop_controller.kill_running_commands(turn=stop)
+                except Exception:
+                    pass
+        for q in self._quick_futs.pop(aid, set()):
+            q.cancel()
+        if getattr(self, "voice", None) is not None:
+            try:
+                self.voice.stop_speaking()
+            except Exception:
+                pass
         if fut is not None:
             fut.cancel()
             try:
                 self._running_turns.discard(fut)
             except Exception:
                 pass
+            # 畫面馬上收尾，不等背景：工具或模型卡住時，等它自己收尾會讓人覺得「停不了」
+            self._just_stopped.add(aid)
+            self._on_agent_reply({"ok": False, "agent_id": aid, "tool_steps": [], "reply": "⏹ 已停止這一輪。",
+                                  "cancelled": True})
+        elif getattr(self, "chat_input_card", None) is not None:
+            self.chat_input_card.set_running(False)     # 沒有東西在跑卻還顯示 ■：收回來
         # 只有在沒有其他代理分頁正在執行時，才連帶清理共用的背景命令程序，避免誤殺其他分頁任務
         if not self._turn_by_agent:
             try:
@@ -9261,6 +9619,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             except Exception:
                 pass
 
+    def _on_setting_needed(self, notice: Dict[str, Any]) -> None:
+        from ui.setting_notice import SettingNotice
+        SettingNotice(self, notice, self._go_to_setting)
+        tray = getattr(self, "tray", None)
+        if tray is not None and (self.isMinimized() or not self.isVisible() or not self.isActiveWindow()):
+            tray.showMessage("需要你打開設定", f"{notice['item']['name']}\n{notice['reason']}", tray.icon(), 8000)
+
+    def _go_to_setting(self, item: Dict[str, Any]) -> None:
+        # 設定視窗是等待式的：先排好「打開後帶到那個設定」，再打開
+        def show():
+            dlg = getattr(self, "_settings_dlg", None)
+            if dlg is not None:
+                dlg.reveal(item)
+        QTimer.singleShot(300, show)
+        self.open_settings_dialog(initial_tab=item["tab"])
+
+    def _on_ai_bridge_event(self, text: str) -> None:
+        """遠端 AI 用這台電腦做事時，一定讓坐在電腦前的人看得到。"""
+        tray = getattr(self, "tray", None)
+        if tray is not None:
+            tray.showMessage("AI 連線", text, tray.icon(), 5000)
+
     def _sync_remote_channels(self) -> None:
         """Telegram／LINE／Webhook 依目前設定開關（設定存檔後幾秒內生效，不必重開 Syntra）。"""
         if getattr(self, "telegram_bridge", None) is not None:
@@ -9268,6 +9648,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self.telegram_bridge.start()   # 沒啟用時輪詢迴圈自己待命
             except Exception:
                 pass
+        if getattr(self, "ai_bridge", None) is not None:
+            try:
+                self.ai_bridge.sync(asyncio.get_running_loop())
+            except Exception as e:
+                print(f"[ai_bridge] 啟動失敗：{e}", flush=True)
         if getattr(self, "line_bridge", None) is not None:
             try:
                 self.line_bridge.sync(asyncio.get_running_loop())

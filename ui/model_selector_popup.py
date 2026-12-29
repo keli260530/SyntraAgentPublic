@@ -554,6 +554,9 @@ class DefaultModelMetadataResolver:
             parts.append(warning_text)
 
         if special_kind not in ("embedding", "audio_only", "image_only", "non_chat"):
+            if getattr(vec, "tier", 0):
+                from core.model_tiers import TIER_LABELS
+                parts.append(f"適合{TIER_LABELS[vec.tier]}的工作（{vec.tier_why}）")
             strengths: List[str] = []
             if flags.get("vision"):
                 strengths.append("看圖理解")
