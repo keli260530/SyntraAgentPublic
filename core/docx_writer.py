@@ -115,7 +115,8 @@ def parse_blocks(md: str) -> List[Dict[str, Any]]:
             if im:
                 out.append({"type": "image", "alt": im.group(1), "path": im.group(2).strip().strip('"')})
                 continue
-            out.append({"type": "item", "ordered": m.group(2)[0].isdigit(), "indent": indent, "text": text,
+            out.append({"type": "item", "ordered": m.group(2)[0].isdigit(),
+                        "start": int(re.match(r"\d{0,4}", m.group(2)).group(0) or 1), "indent": indent, "text": text,
                         "check": check})
         else:
             out.append({"type": "para", "text": s})
@@ -291,7 +292,8 @@ def _image(doc: _Doc, b: Dict[str, Any]) -> str:
     doc.media[name] = Path(p).read_bytes()
     rid = doc.rel(f"{REL_BASE}/image", f"media/{name}")
     iw, ih = _image_size(p)
-    w_in = min(doc.content_w, iw / 96)
+    ours = Path(p).name.startswith("syntra_fig_")           # 自己畫的圖是 300 dpi，照原本的大小放，字級才一致
+    w_in = min(doc.content_w, iw / (300 if ours else 96))
     h_in = w_in * ih / max(1, iw)
     if h_in > 7.5:
         w_in, h_in = w_in * 7.5 / h_in, 7.5
@@ -304,7 +306,7 @@ def _image(doc: _Doc, b: Dict[str, Any]) -> str:
                '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData>')
     out = _p(_inline_drawing(doc, cx, cy, graphic, name, b.get("alt", "")),
              '<w:jc w:val="center"/><w:keepNext/><w:spacing w:before="120" w:after="60"/>')
-    return out + _caption(doc, "圖", b.get("alt", ""))
+    return out + (_caption(doc, "圖", b.get("alt", "")) if b.get("alt") or not ours else "")
 
 
 def _chart(doc: _Doc, text: str) -> str:
@@ -559,6 +561,16 @@ def _field(instr: str, placeholder: str = "1") -> str:
 # ---------------------------------------------------------------- 主程式
 def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False,
           toc_pages: Optional[List[str]] = None) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
+    from . import doc_blocks
+    with doc_blocks.prepare(markdown) as pre:              # 先畫圖、算表格公式（公式裡的 $ 不能被當成數學式）
+        files, info = _build(pre.md, base_dir, landscape, toc_pages)
+    info.update(pre.info())
+    info["warnings"] = pre.warnings + info["warnings"]
+    return files, info
+
+
+def _build(markdown: str, base_dir: Optional[str], landscape: bool,
+           toc_pages: Optional[List[str]]) -> Tuple[Dict[str, bytes], Dict[str, Any]]:
     from . import omml
     markdown, maths = omml.mask(markdown)
     blocks = parse_blocks(markdown)
@@ -611,7 +623,7 @@ def build(markdown: str, base_dir: Optional[str] = None, landscape: bool = False
                     nid = next_num[0] + 1
                     next_num[0] += 1
                     nums.append(f'<w:num w:numId="{nid}"><w:abstractNumId w:val="1"/>'
-                                f'<w:lvlOverride w:ilvl="{lv}"><w:startOverride w:val="1"/></w:lvlOverride></w:num>')
+                                f'<w:lvlOverride w:ilvl="{lv}"><w:startOverride w:val="{b.get("start", 1)}"/></w:lvlOverride></w:num>')
                 else:
                     nid = 1
                 list_num[(lv, b["ordered"])] = nid

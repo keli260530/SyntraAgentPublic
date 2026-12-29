@@ -541,6 +541,17 @@ def _strip_md(s: str) -> str:
 
 def write_pptx(path: str, markdown: str, theme: str = "blue", base_dir: Optional[str] = None,
                footer: str = "") -> Dict[str, Any]:
+    from . import doc_blocks
+    with doc_blocks.prepare(markdown) as pre:              # 畫圖、算表格公式
+        res = _write_pptx(path, pre.md, theme, base_dir, footer)
+    if res.get("ok") and (pre.figures or pre.formulas or pre.warnings):
+        res.update(pre.info())
+        res["warnings"] = pre.warnings + list(res.get("warnings") or [])
+    return res
+
+
+def _write_pptx(path: str, markdown: str, theme: str = "blue", base_dir: Optional[str] = None,
+                footer: str = "") -> Dict[str, Any]:
     try:
         from pptx import Presentation
         from pptx.chart.data import CategoryChartData

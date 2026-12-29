@@ -149,11 +149,25 @@ def render_at(doc, pos: int, text: str, base_level: int = 0) -> Tuple[int, Dict[
                 pos = _put_para(doc, pos, ln.replace("**", ""), _orender._WD_NORMAL, font="Consolas")
         elif t == "table":
             pos = _put_table(doc, pos, b["rows"])
+        elif t == "image":
+            start, _end = pos, _put_para(doc, pos, "", _orender._WD_NORMAL)
+            pos = _orender.put_picture(doc, start, b)
     return pos, _orender.stats(blocks)
 
 
 def write_word_section(doc, section: str, text: str, mode: str = "replace", level: int = 2) -> Dict[str, Any]:
     """把 text 寫進 doc 裡標題為 section 的那一節（replace＝換掉原本內容；append＝接在那一節最後）。"""
+    from . import doc_blocks
+    with doc_blocks.prepare(text) as pre:                  # 畫圖、算公式在拿鎖之前做完，不耽誤隊友
+        res = _write_word_section(doc, section, pre.md, mode, level)
+    lay = res.setdefault("layout", {})
+    lay.update(pre.info())
+    if pre.warnings:
+        lay["warnings"] = pre.warnings + list(lay.get("warnings") or [])
+    return res
+
+
+def _write_word_section(doc, section: str, text: str, mode: str, level: int) -> Dict[str, Any]:
     from . import omml
     text, maths = omml.mask(text)
     with LOCK:

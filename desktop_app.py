@@ -11835,7 +11835,9 @@ def main():
                         "（注意：Windows 上這裡也會記到「已被處理掉」的例外，例如 code 0x8001010d、0x8001010e"
                         "是元件之間通訊的通知，程式會繼續跑，不是閃退。）\n")
         _crash_fp.flush()
-        faulthandler.enable(file=_crash_fp, all_threads=True)
+        # 只記出事的那個執行緒：Office 結束時 Windows 會丟出「已處理」的例外（0x80010108），這時去讀其他
+        # 還在跑的執行緒的堆疊，紀錄器自己會存取違規，反而把整個程式弄當（測試實際重現過）
+        faulthandler.enable(file=_crash_fp, all_threads=False)
     except Exception:
         pass
 

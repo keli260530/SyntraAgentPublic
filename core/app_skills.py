@@ -78,6 +78,7 @@ TOOL_SPECS: List[Dict[str, Any]] = [
                     "```chart 區塊＝Word 原生圖表（寫法同簡報）、![說明](本機圖片)＝圖片加圖說、「> **注意**：…」＝提示框、"
                     "- [ ] 核取清單、[連結](https://…)、一行「[分頁]」＝換頁；頁尾自動頁碼。"
                     "數學式一律寫 LaTeX：行內 $…$、獨立一行 $$…$$，會變成可編輯的 Word 公式；回傳有 warnings 就修正那幾條再覆寫。"
+                    "任何圖（幾何圖、心智圖、流程圖、瀑布圖…）寫在 ```figure 區塊、報表的計算寫「=」公式：做之前先用 document_format_guide 查寫法與學過的範本。"
                     "報告／企劃書／講義用這個（page=A4-landscape 橫式）；"
                     "是 .xlsx 時 content 寫 Markdown 表格或 CSV，會產生有格式的 Excel 活頁簿（不需要開 Office）："
                     "「## 名稱」開新工作表、「# 標題」是工作表大標題；「=」開頭是公式（例如 =SUM(B2:B5)、=C2/B2-1）。"
@@ -202,6 +203,7 @@ TOOL_SPECS: List[Dict[str, Any]] = [
                     "在 Word／Excel 文件裡只寫「某一節／某張工作表」：Word 依標題找到那一節（沒有就在最後新增），"
                     "Excel 依工作表名稱（沒有就新增）從指定儲存格填一整塊。不動游標、不用切換視窗，"
                     "多個代理可以同時各寫各的段落。Markdown 會轉成真的標題、表格、清單；Word 的數學式寫 $LaTeX$，會變成可編輯的公式。"
+                    "任何圖（幾何圖、心智圖、流程圖、瀑布圖…）寫在 ```figure 區塊、報表的計算寫「=」公式：做之前先用 document_format_guide 查寫法與學過的範本。"
                     "要改某個檔案時一定要給 path（沒開會自動開那個檔案，不會寫到別的文件）；要存回檔案加 save=true。"
                     "回傳的 document_path 是實際寫入的文件、saved 是否真的存檔——回報給使用者前要看這兩個值。",
      "parameters": {"type": "object", "properties": {
@@ -631,6 +633,20 @@ async def _permission(brain, tool_name: str, args: Dict[str, Any]) -> Optional[s
     if fn is None:
         return None
     return await fn(tool_name, args)
+
+
+async def _learn_format(name: str, content: str) -> None:
+    """圖和報表做成功（沒有任何警告）→ 記成範本，下次做同一類直接參考。失敗不影響已經寫好的檔案。"""
+    def _go() -> None:
+        from . import doc_blocks, format_memory
+        with doc_blocks.prepare(content, compute=False) as pre:
+            format_memory.learn(Path(name).stem, content, pre)
+    if "```figure" not in content and "=" not in content:
+        return
+    try:
+        await asyncio.to_thread(_go)
+    except Exception:  # noqa: BLE001
+        pass
 
 
 async def _approve_write(brain, path: str, content: str, exists: bool) -> Tuple[bool, str]:
@@ -1767,6 +1783,8 @@ async def _office_write_section(brain, args: Dict[str, Any]) -> Dict[str, Any]:
     if res.get("ok") and not res.get("saved"):
         res["note"] = (f"已寫進「{res.get('document')}」，還沒有存檔。" +
                        ("" if save else "要存回檔案請再呼叫一次並加 path＋save=true，或在軟體裡按存檔。"))
+    if res.get("ok"):
+        await _learn_format(section, content)
     return {"app": disp, **res}
 
 
@@ -2362,6 +2380,7 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             open_in = str(args.get("open_in", "") or "").strip()
             if open_in:
                 res_pdf["open"] = await _open_bounded(brain, path, open_in)
+            await _learn_format(path, content)
             return res_pdf
         if is_pptx:
             from . import pptx_writer
@@ -2376,6 +2395,7 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             open_in = str(args.get("open_in", "") or "").strip()
             if open_in:
                 res_deck["open"] = await _open_bounded(brain, path, open_in)
+            await _learn_format(path, content)
             return res_deck
         book: Dict[str, Any] = {}
         if suffix == ".xlsx":
@@ -2405,7 +2425,7 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             else:
                 Path(path).write_text(content, encoding="utf-8")
         res: Dict[str, Any] = {"ok": True, "path": path, "chars": len(content), "action": "覆寫" if exists else "建立"}
-        for k in ("sheets", "charts", "formulas", "warnings", "note", "headings", "tables", "figures", "images", "toc", "equations"):
+        for k in ("sheets", "charts", "drawn", "computed_cells", "checked", "formulas", "warnings", "note", "headings", "tables", "figures", "images", "toc", "equations"):
             if k in book:
                 res[k] = book[k]
         open_in = str(args.get("open_in", "") or "").strip()
@@ -2413,6 +2433,8 @@ async def _run(name: str, args: Dict[str, Any], brain) -> Dict[str, Any]:
             res["open"] = await _open_bounded(brain, path, open_in)
             if not res["open"].get("ok"):
                 res["note"] = "檔案已寫好，但開啟失敗；請告訴使用者檔案位置。"
+        if suffix in (".docx", ".xlsx"):
+            await _learn_format(path, content)
         return res
 
     if name == "manage_files":

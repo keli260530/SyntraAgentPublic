@@ -396,6 +396,11 @@ def feedback(request: str, liked: bool, exp_dir: Optional[Path] = None, data_dir
         changed += app_features.judge_cases(request, liked)
     except Exception:
         pass
+    try:  # 圖和報表的範本：👎 忘掉這次學到的
+        from . import format_memory
+        changed += format_memory.judge(request, liked)
+    except Exception:
+        pass
     return {"ok": True, "changed": changed, "liked": liked}
 
 

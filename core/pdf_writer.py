@@ -581,10 +581,26 @@ def pdf_info(path: Union[str, Path]) -> Dict[str, Any]:
         return {"pages": None, "info_error": f"{type(e).__name__}: {e}"[:160]}
 
 
+def _embed_figures(md: str) -> str:
+    """自己畫的圖（暫存 png）直接嵌進 HTML，寬度照原本大小。"""
+    import base64
+    import struct
+
+    def _img(m: "re.Match[str]") -> str:
+        data = Path(m.group(2)).read_bytes()
+        px = struct.unpack(">I", data[16:20])[0] * 96 // 300
+        cap = f"\n\n{m.group(1)}" if m.group(1) else ""
+        return f'<img width="{px}" src="data:image/png;base64,{base64.b64encode(data).decode()}">{cap}'
+    return re.sub(r"^!\[([^\]]*)\]\(([^)]*syntra_fig_\d+\.png)\)$", _img, md, flags=re.M)
+
+
 def write_pdf(path: Union[str, Path], content: str, page: str = "a4", page_numbers: bool = False,
               title: str = "", base_dir: Optional[Union[str, Path]] = None) -> Dict[str, Any]:
-    doc, planned = build_html(content, page, page_numbers, title or Path(path).stem)
-    ok = html_to_pdf(doc, path, base_dir=base_dir or Path(path).parent)
+    from . import doc_blocks
+    is_html = bool(re.match(r"\s*(<!doctype|<html)", content or "", re.I))
+    with doc_blocks.prepare("" if is_html else content) as pre:        # 畫圖、算表格公式
+        doc, planned = build_html(content if is_html else _embed_figures(pre.md), page, page_numbers, title or Path(path).stem)
+        ok = html_to_pdf(doc, path, base_dir=base_dir or Path(path).parent)
     if not ok:
         return {"ok": False, "error": last_error}
     res = {"ok": True, "path": str(path), "page": normalize_page(page), **pdf_info(path)}
@@ -594,6 +610,9 @@ def write_pdf(path: Union[str, Path], content: str, page: str = "a4", page_numbe
         res["preview"] = re.sub(r"\s+", " ", txt).strip()[:200]
     except Exception:
         pass
+    if pre.warnings:
+        res["warnings"] = pre.warnings
+    res.update(pre.info())
     plain = re.sub(r"<[^>]+>|\s+", "", content or "")
     if len(plain) < 300:
         res["warning"] = (f"PDF 只有 {len(plain)} 個字的內容。如果你要轉換的是已經寫好的 .md／.html 檔，"

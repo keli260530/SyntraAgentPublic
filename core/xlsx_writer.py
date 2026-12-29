@@ -29,6 +29,7 @@ from typing import Any, Dict, List, Optional, Tuple
 _TOTAL_RE = re.compile(r"合計|總計|小計|總和|平均|總銷|總額|總數|總量|^\s*(total|sum|subtotal|average|grand total)\b", re.I)
 # 比率類的列（成長率、占比…）：單位跟其他列不同，也不畫進同一張圖（除非 series 明確指定）
 _RATIO_ROW_RE = re.compile(r"率|占比|佔比|比例|比重|%|percent|ratio|rate|growth", re.I)
+_IMG_RE = re.compile(r"^!\[([^\]]*)\]\(([^)]+)\)\s*$")
 _SEP_RE = re.compile(r"^\|?[\s:\-|]+\|?$")
 _NUM_RE = re.compile(r"^[+-]?(\d{1,3}(,\d{3})+|\d+)(\.\d+)?$")
 _PCT_RE = re.compile(r"^[+-]?\d+(\.\d+)?\s*%$")
@@ -88,6 +89,10 @@ def parse_workbook(md: str) -> List[Dict[str, Any]]:
             i += 1
             if lang == "chart":
                 sheet()["items"].append({"kind": "chart", "spec": parse_chart("\n".join(body))})
+            continue
+        m = _IMG_RE.match(s)
+        if m:
+            sheet()["items"].append({"kind": "image", "alt": m.group(1), "path": m.group(2).strip().strip('"')})
             continue
         if s.startswith("|"):
             rows = [s]
@@ -156,6 +161,10 @@ def parse_chart(text: str) -> Dict[str, Any]:
     return spec
 
 
+_BOLD_CELL = re.compile(r"^\*\*(.+)\*\*$")
+_ACCT_RE = re.compile(r"^[(（]\s*([^\s()（）+-][^()（）]*)\s*[)）]$")
+
+
 def convert(v: str) -> Tuple[Any, Optional[str]]:
     """文字 → (值, 格式種類)。格式種類：int、num、pct、cur、date、formula、None(文字)。"""
     s = (v or "").strip()
@@ -163,6 +172,11 @@ def convert(v: str) -> Tuple[Any, Optional[str]]:
         return None, None
     if s.startswith("="):
         return s, "formula"
+    m = _ACCT_RE.match(s)
+    if m:                                           # 會計寫法：(1,234) 是 −1,234
+        v2, k2 = convert(m.group(1))
+        if isinstance(v2, (int, float)) and k2 in ("int", "num", "cur"):
+            return -v2, k2
     if _PCT_RE.match(s):
         return float(s.rstrip("% ").strip()) / 100, "pct"
     m = _CUR_RE.match(s)
@@ -455,6 +469,21 @@ def _flat(a) -> List[float]:
     return out
 
 
+def _image_bytes(path: str):
+    """圖檔 → (內容, 寬, 高, dpi)；活頁簿存檔時圖檔可能已經刪掉，所以先讀進記憶體。"""
+    import io
+    import os
+    p = os.path.expandvars(os.path.expanduser(path))
+    try:
+        from PIL import Image
+        with open(p, "rb") as f:
+            data = f.read()
+        with Image.open(io.BytesIO(data)) as im:
+            return io.BytesIO(data), im.size[0], im.size[1], float((im.info.get("dpi") or (96, 96))[0]) or 96.0
+    except Exception:
+        return None
+
+
 def _width(s: str) -> float:
     return sum(2.0 if ord(ch) > 0x2E80 else 1.1 for ch in str(s))
 
@@ -474,6 +503,16 @@ def _qs(name: str) -> str:
 
 # ---------------------------------------------------------------- 產生
 def write_xlsx(path: str, md: str) -> Dict[str, Any]:
+    from . import doc_blocks
+    with doc_blocks.prepare(md, compute=False) as pre:     # 公式留給 Excel；圖先畫好、核對先做
+        res = _write_xlsx(path, pre.md)
+    if res.get("ok") and (pre.figures or pre.checked or pre.warnings):
+        res.update(pre.info())
+        res["warnings"] = pre.warnings + list(res.get("warnings") or [])
+    return res
+
+
+def _write_xlsx(path: str, md: str) -> Dict[str, Any]:
     try:
         import xlsxwriter
     except ImportError:
@@ -494,7 +533,9 @@ def write_xlsx(path: str, md: str) -> Dict[str, Any]:
     }
     kinds = {None: {}, "int": {"num_format": "#,##0"}, "num": {"num_format": "#,##0.00"},
              "pct": {"num_format": "0.0%"}, "cur": {"num_format": "$#,##0"},
-             "date": {"num_format": "yyyy-mm-dd"}}
+             "date": {"num_format": "yyyy-mm-dd"},
+             "int()": {"num_format": "#,##0_);(#,##0)"}, "num()": {"num_format": "#,##0.00_);(#,##0.00)"},
+             "cur()": {"num_format": "$#,##0_);($#,##0)"}}
     cell_fmt: Dict[Tuple[Optional[str], bool, bool], Any] = {}
 
     def fmt(kind: Optional[str], band: bool, total: bool):
@@ -552,14 +593,17 @@ def write_xlsx(path: str, md: str) -> Dict[str, Any]:
                 continue
             if it["kind"] == "table":
                 rows = it["rows"]
+                strong = {k for k, r in enumerate(rows) if k and _BOLD_CELL.match((r[0] or "").strip())}
+                rows = [[_BOLD_CELL.sub(r"\1", (c or "").strip()) for c in r] for r in rows]   # Excel 不認得 **粗體**
                 ncols = max(len(r) for r in rows)
                 ckinds = column_kinds(rows)
+                acct = any(_ACCT_RE.match((c or "").strip()) and convert(c)[1] for r in rows[1:] for c in r[1:])
                 top = row
                 if first_top is None:
                     first_top = (top, len(rows))
                 for ri, r in enumerate(rows):
                     r = r + [""] * (ncols - len(r))
-                    is_total = ri > 0 and bool(_TOTAL_RE.search(r[0] or ""))
+                    is_total = ri > 0 and (ri in strong or bool(_TOTAL_RE.search(r[0] or "")))
                     # 一列都是比率（例如「月成長率」那一列）時整列用百分比格式（資料是橫著排的表格）
                     row_pct = ri > 0 and bool(_RATIO_ROW_RE.search(r[0] or "")) and not _RATIO_ROW_RE.search(rows[0][0] or "")
                     for ci, v in enumerate(r):
@@ -569,10 +613,12 @@ def write_xlsx(path: str, md: str) -> Dict[str, Any]:
                         if ri == 0:
                             ws.write_string(row, ci, v, fmts["head"])
                             continue
-                        val, kind = convert(v)
+                        val, kind = (v, None) if ci == 0 and _ACCT_RE.match((v or "").strip()) else convert(v)
                         use = ckinds[ci] if kind == "formula" else kind
                         if row_pct and ci > 0 and kind in ("formula", "num"):
                             use = "pct"
+                        if acct and use in ("int", "num", "cur"):
+                            use += "()"                     # 表裡用括號表示負數 → 整張表都這樣顯示
                         f = fmt(use, ri % 2 == 0, is_total)
                         if kind == "formula":
                             pending.append((row, ci, (val, top, len(rows), ri + 1, (name.upper(), top)), f))
@@ -604,6 +650,20 @@ def write_xlsx(path: str, md: str) -> Dict[str, Any]:
                     if len(rows) > 2:
                         ws.autofilter(top, 0, top + len(rows) - 1, ncols - 1)
                 row += 2
+                continue
+            if it["kind"] == "image":
+                got = _image_bytes(it["path"])
+                if got is None:
+                    warnings.append(f"找不到圖片：{it['path']}")
+                    continue
+                data, iw, ih, dpi = got
+                scale = min(1.0, 640 * dpi / 96 / iw)
+                if it["alt"]:
+                    ws.write(row, 0, it["alt"], fmts["note"])
+                    row += 1
+                ws.insert_image(row, 0, "figure.png", {"image_data": data, "x_offset": 6, "y_offset": 4,
+                                                       "x_scale": scale, "y_scale": scale, "description": it["alt"]})
+                row += int(ih * scale * 96 / dpi / 20) + 3
                 continue
             if it["kind"] == "chart":
                 if not last_table or last_table["end"] <= last_table["top"]:

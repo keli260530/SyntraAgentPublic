@@ -99,7 +99,80 @@ def _replace_in_para(p, old: str, new: str) -> int:
     return len(hits)
 
 
-def _markdown_paras(markdown: str) -> List[Any]:
+def _picture_para(media: List[bytes], data: bytes, alt: str) -> Any:
+    """圖片段落；圖檔先放進 media，存檔時才寫進 .docx（rId 名稱固定為 rIdSyntraFig{n}）。"""
+    from .docx_writer import EMU_PER_IN, R_NS, W_NS
+    from io import BytesIO
+    from xml.sax.saxutils import quoteattr
+    from PIL import Image
+    with Image.open(BytesIO(data)) as im:
+        w, h = im.size
+    media.append(data)
+    n = len(media)
+    w_in = min(6.0, w / 300)
+    cx, cy = int(w_in * EMU_PER_IN), int(w_in * h / w * EMU_PER_IN)
+    a = "http://schemas.openxmlformats.org/drawingml/2006/main"
+    pic = "http://schemas.openxmlformats.org/drawingml/2006/picture"
+    wp = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"
+    return etree.fromstring(
+        f'<w:p xmlns:w="{W_NS}" xmlns:r="{R_NS}" xmlns:wp="{wp}" xmlns:a="{a}" xmlns:pic="{pic}">'
+        '<w:pPr><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">'
+        f'<wp:extent cx="{cx}" cy="{cy}"/><wp:docPr id="{90000 + n}" name="Figure {n}" descr={quoteattr(alt)}/>'
+        f'<a:graphic><a:graphicData uri="{pic}"><pic:pic><pic:nvPicPr><pic:cNvPr id="{n}" name="figure{n}.png"/><pic:cNvPicPr/></pic:nvPicPr>'
+        f'<pic:blipFill><a:blip r:embed="rIdSyntraFig{n}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>'
+        f'<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="{cx}" cy="{cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>'
+        '</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>')
+
+
+def _add_media(parts: Dict[str, bytes], media: List[bytes]) -> Dict[str, bytes]:
+    """把圖檔、關聯、內容類型加進 .docx；回傳新增的檔案。已經插過圖的文件重新編號，不會蓋掉舊圖。"""
+    from .docx_writer import REL_BASE
+    rel, ct, body = "word/_rels/document.xml.rels", "[Content_Types].xml", "word/document.xml"
+    pr = "http://schemas.openxmlformats.org/package/2006/relationships"
+    root = etree.fromstring(parts[rel]) if rel in parts else etree.Element(f"{{{pr}}}Relationships", nsmap={None: pr})
+    used = {e.get("Id") for e in root} | {n.lower() for n in parts}
+    new: Dict[str, bytes] = {}
+    k = 0
+    for n, data in enumerate(media, start=1):
+        k += 1
+        while f"rIdFig{k}" in used or f"word/media/figure{k}.png" in used:
+            k += 1
+        new[f"word/media/figure{k}.png"] = data
+        etree.SubElement(root, f"{{{pr}}}Relationship", Id=f"rIdFig{k}", Type=f"{REL_BASE}/image", Target=f"media/figure{k}.png")
+        parts[body] = parts[body].replace(f'"rIdSyntraFig{n}"'.encode(), f'"rIdFig{k}"'.encode())
+    parts[rel] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+    if rel not in used:
+        new[rel] = parts[rel]
+    types = etree.fromstring(parts[ct])
+    ns = etree.QName(types).namespace
+    if not any(e.get("Extension", "").lower() == "png" for e in types):
+        types.insert(0, etree.Element(f"{{{ns}}}Default", Extension="png", ContentType="image/png"))
+        parts[ct] = etree.tostring(types, xml_declaration=True, encoding="UTF-8", standalone=True)
+    return new
+
+
+def _markdown_paras(markdown: str, media: Optional[List[bytes]] = None, notes: Optional[List[str]] = None) -> List[Any]:
+    """Markdown → 段落／表格元素。media 有給才會畫圖（圖檔放進去，由存檔那一步寫入）。"""
+    from . import doc_blocks
+    slots: List[Tuple[str, bytes]] = []
+    with doc_blocks.prepare(markdown, draw=media is not None) as pre:
+        def _slot(m: "re.Match[str]") -> str:
+            with open(m.group(2), "rb") as f:
+                slots.append((m.group(1), f.read()))
+            return f"\n\ue010{len(slots) - 1}\ue011\n"
+        text = re.sub(r"^!\[([^\]]*)\]\(([^)]*syntra_fig_\d+\.png)\)$", _slot, pre.md, flags=re.M)
+        if notes is not None:
+            notes += pre.warnings
+    els = _markdown_elements(text)
+    for k, el in enumerate(els):
+        m = re.fullmatch("\ue010(\\d+)\ue011", para_text(el).strip()) if el.tag == _q("p") else None
+        if m:
+            alt, data = slots[int(m.group(1))]
+            els[k] = _picture_para(media, data, alt)
+    return els
+
+
+def _markdown_elements(markdown: str) -> List[Any]:
     """Markdown → 段落／表格元素（沿用產生 Word 檔的轉換：標題、表格是真格式）。
     清單改成「• 」「1. 」開頭的一般段落：原檔的編號定義不一定有，硬套 numId 會變成怪編號。"""
     from .oxml_writer import markdown_to_document_xml
@@ -215,6 +288,8 @@ def _apply_edits_unlocked(path: str, actions: List[Dict[str, Any]], dry_run: boo
     results: List[Dict[str, Any]] = []
     problems: List[str] = []
     md_used = False
+    media: List[bytes] = []
+    notes: List[str] = []
     for i, a in enumerate(actions, start=1):
         a = a or {}
         if "replace" in a:
@@ -233,7 +308,7 @@ def _apply_edits_unlocked(path: str, actions: List[Dict[str, Any]], dry_run: boo
             elif a.get("expect") not in (None, "") and int(a["expect"]) != n:
                 problems.append(f"第 {i} 個動作：「{old}」找到 {n} 處，和預期的 {a['expect']} 處不同")
         elif "append" in a:
-            els = _markdown_paras(str(a.get("append") or ""))
+            els = _markdown_paras(str(a.get("append") or ""), media, notes)
             if not els:
                 problems.append(f"第 {i} 個動作：append 沒有內容")
                 continue
@@ -249,7 +324,7 @@ def _apply_edits_unlocked(path: str, actions: List[Dict[str, Any]], dry_run: boo
             after = "insert_after" in a
             needle = str(a.get("insert_after" if after else "insert_before") or "")
             hits = _match_para(_paragraphs(body), needle)
-            els = _markdown_paras(str(a.get("text") or ""))
+            els = _markdown_paras(str(a.get("text") or ""), media, notes)
             if not hits:
                 problems.append(f"第 {i} 個動作：找不到含有「{needle}」的段落")
                 continue
@@ -302,17 +377,20 @@ def _apply_edits_unlocked(path: str, actions: List[Dict[str, Any]], dry_run: boo
         return {"ok": False, "error": "；".join(problems) + "。檔案沒有改動。", "results": results}
     preview = [para_text(p) for p in _paragraphs(body) if para_text(p).strip()]
     if dry_run:
-        return {"ok": True, "dry_run": True, "results": results, "preview": preview[:60]}
+        return {"ok": True, "dry_run": True, "results": results, "preview": preview[:60], **({"warnings": notes} if notes else {})}
     parts = dict(raw)
     for n, t in trees.items():
         parts[n] = etree.tostring(t, xml_declaration=True, encoding="UTF-8", standalone=True)
     _ensure_styles(parts, md_used)
+    added = _add_media(parts, media) if media else {}
     fd, tmp = tempfile.mkstemp(suffix=".docx", dir=os.path.dirname(os.path.abspath(path)))
     os.close(fd)
     try:
         with zipfile.ZipFile(path) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as out:
             for info in src.infolist():
                 out.writestr(info, parts[info.filename])
+            for n, data in added.items():
+                out.writestr(n, data)
         os.replace(tmp, path)
     except Exception as e:  # noqa: BLE001
         try:
@@ -321,7 +399,7 @@ def _apply_edits_unlocked(path: str, actions: List[Dict[str, Any]], dry_run: boo
             pass
         return {"ok": False, "error": f"寫回檔案失敗：{e}。原本的檔案沒有改動。"}
     return {"ok": True, "path": path, "results": results, "paragraphs_now": len(preview),
-            "preview": preview[:60]}
+            "preview": preview[:60], **({"drawn": len(media)} if media else {}), **({"warnings": notes} if notes else {})}
 
 
 def describe(actions: List[Dict[str, Any]]) -> str:
