@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from ui.layout_tools import empty_row, sub_layouts, widgets_in
 from PySide6.QtWidgets import (QAbstractButton, QGridLayout, QGroupBox, QHBoxLayout, QLayout, QPushButton,
                                QToolButton, QVBoxLayout, QWidget)
 
@@ -29,32 +30,24 @@ def _match(title: str):
 
 def _wrap_button_rows(lay: QLayout, cols: int = 2) -> None:
     """把一排 3 個以上的按鈕改成兩欄格子（遞迴處理巢狀排版）。"""
-    i = 0
-    while i < lay.count():
-        it = lay.itemAt(i)
-        sub = it.layout() if it is not None else None
-        if isinstance(sub, QHBoxLayout):
-            ws = [sub.itemAt(k).widget() for k in range(sub.count())]
-            btns = [w for w in ws if isinstance(w, QAbstractButton)]
-            others = [w for w in ws if w is not None and not isinstance(w, QAbstractButton)]
-            if len(btns) >= 3 and not others:
-                while sub.count():
-                    sub.takeAt(0)
-                grid = QGridLayout()
-                grid.setHorizontalSpacing(6)
-                grid.setVerticalSpacing(6)
-                for n, b in enumerate(btns):
-                    b.setMinimumWidth(0)
-                    grid.addWidget(b, n // cols, n % cols)
-                for c in range(cols):
-                    grid.setColumnStretch(c, 1)
-                if isinstance(lay, (QVBoxLayout, QHBoxLayout)):
-                    lay.takeAt(i)
-                    lay.insertLayout(i, grid)
-                    sub.deleteLater()
-        elif sub is not None:
+    for sub in sub_layouts(lay):
+        if not isinstance(sub, QHBoxLayout):
             _wrap_button_rows(sub, cols)
-        i += 1
+            continue
+        ws = widgets_in(sub)
+        btns = [w for w in ws if isinstance(w, QAbstractButton)]
+        if len(btns) < 3 or len(btns) != len(ws) or not isinstance(lay, (QVBoxLayout, QHBoxLayout)):
+            continue
+        empty_row(sub)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(6)
+        grid.setVerticalSpacing(6)
+        for n, b in enumerate(btns):
+            b.setMinimumWidth(0)
+            grid.addWidget(b, n // cols, n % cols)
+        for c in range(cols):
+            grid.setColumnStretch(c, 1)
+        lay.insertLayout(lay.indexOf(sub) + 1, grid)
 
 
 def _flatten_inner_toggles(box: QGroupBox) -> None:
@@ -73,7 +66,7 @@ def simplify(win) -> None:
         return
     page._syntra_simplified = True
     lay = page.layout()
-    boxes = [lay.itemAt(i).widget() for i in range(lay.count())]
+    boxes = widgets_in(lay)
     boxes = [b for b in boxes if isinstance(b, QGroupBox)]
     heads: list[tuple[QToolButton, QGroupBox]] = []
 

@@ -1557,13 +1557,11 @@ def _find_layout_of(lay, w):
         return None
     if lay.indexOf(w) >= 0:
         return lay
-    for i in range(lay.count()):
-        it = lay.itemAt(i)
-        sub = it.layout()
-        if sub is not None:
-            r = _find_layout_of(sub, w)
-            if r is not None:
-                return r
+    from ui.layout_tools import sub_layouts
+    for sub in sub_layouts(lay):
+        r = _find_layout_of(sub, w)
+        if r is not None:
+            return r
     return None
 
 

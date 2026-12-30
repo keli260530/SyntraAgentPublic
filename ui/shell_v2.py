@@ -1176,7 +1176,7 @@ def show_toast(host: QWidget, text: str, action_text: str = "", action: Optional
 # ───────────── 空白對話的引導 ─────────────
 
 class EmptyState(QWidget):
-    """新對話還沒有內容時，畫面中間的說明＋範例任務（點了填進輸入框）"""
+    """新對話還沒有內容時，畫面中間的說明＋範例任務（點一下就直接開始做）"""
 
     def __init__(self, examples: List[Tuple[str, str]], on_pick: Callable[[str], None], parent=None):
         super().__init__(parent)
