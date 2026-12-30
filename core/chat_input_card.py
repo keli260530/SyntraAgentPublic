@@ -307,6 +307,11 @@ class QueuedMessageRow(QFrame):
 
     @staticmethod
     def _make_action_icon(kind: str, hex_color: str = "#9ca3af") -> QIcon:
+        from ui.theme import themed_icon
+        return themed_icon(lambda c: QueuedMessageRow._draw_action_icon(kind, c), hex_color)
+
+    @staticmethod
+    def _draw_action_icon(kind: str, hex_color: str) -> QIcon:
         from PySide6.QtGui import QPen, QPolygonF
         from PySide6.QtCore import QPointF
 

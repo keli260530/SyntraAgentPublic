@@ -2,6 +2,11 @@
 # 啟動畫面要最先出現：後面的 import 在剛開機時可能要等十幾秒，所以在讀入其他模組之前就先叫出來。
 # 另開一個小程式顯示（主程式忙著讀檔時動畫才不會停）；主視窗出現就自己淡出關掉。
 if __name__ == "__main__":
+    # 下載原始碼版、還沒裝套件就開啟：說明原因並帶使用者安裝，不要毫無反應
+    from core.first_run import ensure_ready as _ensure_ready
+    _ensure_ready(desktop=True)
+    del _ensure_ready
+
     def _syntra_show_splash():
         import os as _os
         import sys as _sys
@@ -327,6 +332,8 @@ QMenu::separator {
     margin: 4px 6px;
 }
 """
+from ui.control_arrows import CONTROL_QSS as _CONTROL_QSS  # noqa: E402
+MODERN_DARK_STYLE += _CONTROL_QSS          # 數字框、下拉選單的箭頭
 
 
 class AgentSlot:
@@ -598,7 +605,7 @@ class WindowCardWidget(QFrame):
     def _show_icon_placeholder(self):
         """沒有縮圖或縮圖是全黑（瀏覽器硬體加速在背景抓不到畫面）：放大的軟體圖示＋顏色底。"""
         self.lbl_thumb.setStyleSheet(
-            f"background: {self.color}22; border: 1px solid {self.color}66; border-radius: 5px;")
+            f"background: #22{self.color[1:]}; border: 1px solid #66{self.color[1:]}; border-radius: 5px;")
         if self.app_icon is not None:
             self.lbl_thumb.setPixmap(self.app_icon.pixmap(30, 30))
         else:
@@ -834,7 +841,7 @@ class ApiManagerDialog(QDialog):
         self.form_scroll = QScrollArea()
         self.form_scroll.setWidgetResizable(True)
         self.form_scroll.setFrameShape(QFrame.NoFrame)
-        self.form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.form_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
 
         form_body = QWidget()
@@ -1286,7 +1293,7 @@ class ApiManagerDialog(QDialog):
                 need_h = max(sizes[-1], body_h + 92)
                 top_h = max(210, total - need_h)
                 self.v_splitter.setSizes([top_h, *mid, total - top_h])
-                QTimer.singleShot(0, lambda: self.form_scroll.ensureWidgetVisible(self.adv_frame))
+                QTimer.singleShot(0, self, lambda: self.form_scroll.ensureWidgetVisible(self.adv_frame))
             else:
                 top_h = min(total - 390, max(255, int(total * 0.37)))
                 self.v_splitter.setSizes([top_h, *mid, total - top_h])
@@ -1753,7 +1760,7 @@ class ApiManagerDialog(QDialog):
     def _build_usage_panel(self):
         self.usage_box = QGroupBox("📊 今天各 API 用量與剩餘額度")
         # 這裡只放一行摘要，不佔「新增 API Key」表單的空間；完整表格按「＋ 放大看」開大視窗
-        self.usage_box.setMaximumHeight(130)
+        self.usage_box.setSizePolicy(_QSizePolicy.Preferred, _QSizePolicy.Maximum)
         v = QVBoxLayout(self.usage_box)
         v.setContentsMargins(12, 14, 12, 10)
         v.setSpacing(6)
@@ -1790,7 +1797,7 @@ class ApiManagerDialog(QDialog):
         self._usage_timer = QTimer(self)
         self._usage_timer.timeout.connect(lambda: self.refresh_usage_panel(force=False))
         self._usage_timer.start(60_000)  # 本機統計每分鐘更新；帳戶餘額最多每 10 分鐘查一次
-        QTimer.singleShot(300, lambda: self.refresh_usage_panel(force=False))
+        QTimer.singleShot(300, self, lambda: self.refresh_usage_panel(force=False))   # 視窗先關掉就不要再執行
 
     def _on_usage_html(self, html: str):
         self._usage_last_html = html
@@ -2630,27 +2637,7 @@ from PySide6.QtWidgets import (
     QStackedWidget as _QStackedWidget, QLayout as _QLayout, QSizePolicy as _QSizePolicy
 )
 
-def _write_dropdown_arrows():
-    """產生下拉箭頭 SVG（Qt 樣式表只能用圖片畫箭頭）"""
-    import tempfile
-    out = {}
-    try:
-        d = Path(tempfile.gettempdir()) / "syntra_ui"
-        d.mkdir(parents=True, exist_ok=True)
-        for name, color in (("arrow", "#cbd5e1"), ("arrow_on", "#60a5fa")):
-            f = d / f"{name}.svg"
-            f.write_text(
-                '<svg xmlns="http://www.w3.org/2000/svg" width="10" height="6" viewBox="0 0 10 6">'
-                f'<path d="M0 0 L10 0 L5 6 Z" fill="{color}"/></svg>',
-                encoding="utf-8",
-            )
-            out[name] = f.as_posix()
-    except Exception:
-        pass
-    return out
-
-
-_ARROWS = _write_dropdown_arrows()
+from ui.control_arrows import ARROWS as _ARROWS
 
 _DROPDOWN_QSS = """
 QComboBox {
@@ -3335,12 +3322,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         p = QPainter(pm)
         p.setRenderHint(QPainter.Antialiasing)
         pen = p.pen()
-        pen.setColor(QColor('#e5e7eb'))
+        from ui.theme import pc
+        pen.setColor(pc('#e5e7eb'))
         pen.setWidthF(2.4)
         p.setPen(pen)
         if kind == 'left':
             p.drawRoundedRect(5, 7, 26, 22, 4, 4)
-            p.fillRect(9, 11, 4, 14, QColor('#e5e7eb'))
+            p.fillRect(9, 11, 4, 14, pc('#e5e7eb'))
         else:
             p.drawRoundedRect(5, 7, 26, 22, 4, 4)
             for y in (13, 18, 23):
@@ -3351,7 +3339,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _make_panel_toggle(self, kind: str) -> QToolButton:
         btn = QToolButton()
-        btn.setIcon(self._panel_toggle_icon(kind))
+        from ui.theme import themed_icon
+        btn.setIcon(themed_icon(lambda _c: self._panel_toggle_icon(kind), '#e5e7eb'))
         btn.setIconSize(QSize(22, 22))
         btn.setFixedSize(32, 32)
         btn.setCheckable(True)
@@ -4035,8 +4024,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_refresh_cards.clicked.connect(self.refresh_window_carousel)
         top_act_row.addWidget(btn_refresh_cards)
 
-        self.btn_inspect_uia = QPushButton("♿ 提取無障礙語意樹")
-        self.btn_inspect_uia.setToolTip("利用 Windows 無障礙 API (UIA) 提取目前視窗結構樹與按鈕文字，代替傳統畫面截圖！")
+        self.btn_inspect_uia = QPushButton("📄 讀取這個視窗的內容")
+        self.btn_inspect_uia.setToolTip("把選取視窗裡的文字和按鈕讀出來，放進輸入框給 AI 看；不用截圖，字也不會認錯。")
         self.btn_inspect_uia.clicked.connect(self.extract_accessibility_tree_to_chat)
         top_act_row.addWidget(self.btn_inspect_uia)
 
@@ -4054,7 +4043,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         scroll_area.setMinimumHeight(150)
         scroll_area.setMaximumHeight(300)
         scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         self.window_cards_scroll = scroll_area
 
@@ -4268,8 +4257,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         # 服務快速開啟
         row_svc = QHBoxLayout()
-        for name, key in [("✉️ Gmail", "gmail"), ("📁 Drive", "drive"), ("📅 Calendar", "calendar"), ("📝 Docs", "docs"), ("📊 Sheets", "sheets")]:
+        from ui import google_icons
+        for name, key in [("Gmail", "gmail"), ("Google 雲端硬碟", "drive"), ("Google 日曆", "calendar"), ("Google 文件", "docs"), ("Google 試算表", "sheets")]:
             b = QPushButton(name)
+            google_icons.put(b, key, size=16)
             b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
             b.clicked.connect(lambda chk, s=key: webbrowser.open(google_suite.get_service_url(s)))
             row_svc.addWidget(b)
@@ -4368,8 +4359,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return btn
         hv_btn = _collapsible(grp_habit, [self.txt_main_habit_view], "▾ 收起同步到的內容", "▸ 查看同步到的內容")
         habit_layout.insertWidget(habit_layout.indexOf(self.txt_main_habit_view), hv_btn)
-        assist_items = [assist_layout.itemAt(i).widget() for i in range(assist_layout.count())]
-        assist_items = [w for w in assist_items if w is not None]
+        from ui.layout_tools import widgets_in
+        assist_items = widgets_in(assist_layout)
         as_btn = _collapsible(grp_assist, assist_items, "▾ 收起", "▸ 展開（活動時間軸、快速輸入、複製提示、錄製操作）")
         assist_layout.insertWidget(0, as_btn)
         layout.addStretch(1)
@@ -5009,7 +5000,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         target_hwnd = getattr(self, "selected_hwnd", 0)
         from core.accessibility_engine import accessibility_engine
         tree_text, nodes = accessibility_engine.dump_window_tree(target_hwnd, max_depth=5, max_nodes=60)
-        self.statusBar().showMessage(f"♿ 已成功提取無障礙控制項樹 (共 {len(nodes)} 個元素)，已帶入對話框！", 4000)
+        self.statusBar().showMessage(f"已讀出這個視窗的內容（{len(nodes)} 項），放進輸入框了", 4000)
 
         snippet = tree_text
         if len(snippet) > 1800:
@@ -5240,7 +5231,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                           focus: bool = True) -> AgentSlot:
         # 用遞增編號，避免關掉代理後再新增時名稱／ID 重複
         self._agent_counter = max(getattr(self, "_agent_counter", 0), len(self.agent_slots)) + 1
-        idx = self._agent_counter
+        idx = self._agent_counter                 # ID 一直遞增、不重複；給人看的編號用空出來的最小號
+        if not name:
+            from core.agent_host import free_agent_no
+            idx_shown = free_agent_no(s.name for s in self.agent_slots.values())
+            name = f"🤖 代理 #{idx_shown}"
         agent_id = f"agent_{int(time.time())}_{idx}"
         agent_name = name or f"🤖 代理 #{idx}"
         session_id = f"qt_sess_{int(time.time())}_{idx}"
@@ -7125,15 +7120,20 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_cloud_sync = menu.addAction("☁️ 同步雲端日曆與硬碟")
             act_cloud_sync.triggered.connect(self._main_sync_cloud_habits)
             menu.addSeparator()
-            act_gmail = menu.addAction("✉️ 開啟 Gmail")
+            act_gmail = menu.addAction("開啟 Gmail")
+            google_icons.put(act_gmail, "gmail")
             act_gmail.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("gmail")))
-            act_drive = menu.addAction("📁 開啟 Google Drive")
+            act_drive = menu.addAction("開啟 Google 雲端硬碟")
+            google_icons.put(act_drive, "drive")
             act_drive.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("drive")))
-            act_cal = menu.addAction("📅 開啟 Google Calendar")
+            act_cal = menu.addAction("開啟 Google 日曆")
+            google_icons.put(act_cal, "calendar")
             act_cal.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("calendar")))
-            act_docs = menu.addAction("📝 開啟 Google Docs")
+            act_docs = menu.addAction("開啟 Google 文件")
+            google_icons.put(act_docs, "docs")
             act_docs.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("docs")))
-            act_sheets = menu.addAction("📊 開啟 Google Sheets")
+            act_sheets = menu.addAction("開啟 Google 試算表")
+            google_icons.put(act_sheets, "sheets")
             act_sheets.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("sheets")))
             menu.addSeparator()
             act_cfg = menu.addAction("⚙️ Google 整合與習慣設定...")
@@ -7161,9 +7161,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_login = menu.addAction("🚀 升級雲端授權 (登入 Google OAuth)")
             act_login.triggered.connect(self._main_login_google)
             menu.addSeparator()
-            act_gmail = menu.addAction("✉️ 開啟 Gmail")
+            act_gmail = menu.addAction("開啟 Gmail")
+            google_icons.put(act_gmail, "gmail")
             act_gmail.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("gmail")))
-            act_drive = menu.addAction("📁 開啟 Google Drive")
+            act_drive = menu.addAction("開啟 Google 雲端硬碟")
+            google_icons.put(act_drive, "drive")
             act_drive.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("drive")))
             menu.addSeparator()
             act_cfg = menu.addAction("⚙️ Google 整合與習慣設定...")
@@ -7241,6 +7243,20 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             except Exception:
                 self._settings_dlg = None
 
+    @staticmethod
+    def _run_settings_window(dlg) -> int:
+        """等到設定視窗關掉才回來，但不鎖住主視窗：設定開著時對話、按鈕、輸入框照樣能用。"""
+        loop = QEventLoop()
+        dlg.setWindowModality(Qt.NonModal)
+        dlg.finished.connect(loop.quit)
+        try:
+            dlg.setResult(0)
+            dlg.show()
+            loop.exec()
+            return dlg.result()
+        finally:
+            dlg.finished.disconnect(loop.quit)
+
     def open_settings_dialog(self, initial_tab=0):
         if getattr(self, "_settings_dlg_busy", False):   # 已經開著：拉到前面就好
             dlg = getattr(self, "_settings_dlg", None)
@@ -7263,10 +7279,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         else:
             dlg.reopen(initial_tab)
         self._settings_dlg_busy = True
+        from ui import adjusting_pill
+        adjusting_pill.warm()                  # 換主題、語言時的「正在套用…」動畫先待命
         try:
-            accepted = dlg.exec()
+            accepted = self._run_settings_window(dlg)
         finally:
             self._settings_dlg_busy = False
+            adjusting_pill.cool()
         if accepted:
             self.reload_models_combo()
             self._rebuild_security_center_tab(initial=False)
@@ -7279,12 +7298,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def switch_language(self, lang_code: str):
         if lang_code not in SUPPORTED_LANGUAGES:
             return
-        i18n.set_language(lang_code, notify=True)
+        if i18n.get_language() != lang_code:
+            i18n.set_language(lang_code, notify=True)      # 會通知 _on_language_changed_global 重翻整個介面
         self.settings_manager.update_settings({"language": lang_code})
-        self._retranslate_ui()
+
+    def _resume_paused_tasks(self) -> None:
+        """設定存檔後：有任務之前因為設定沒開而停下、現在都打開了，就接著做。"""
+        if getattr(self, "_settings_dlg_busy", False):     # 等設定視窗關掉再開始
+            QTimer.singleShot(1000, self._resume_paused_tasks)
+            return
+        from core import paused_task
+        raw = self.settings_manager.get_raw()
+        for aid, slot in list(self.agent_slots.items()):
+            running = self._turn_by_agent.get(aid)
+            if getattr(slot, "pending_close", False) or (running is not None and not running.done()):
+                continue
+            request = paused_task.ready(slot.session_id, raw)
+            if request:
+                self._send_to_idle_agent(aid, paused_task.resume_prompt(request))
 
     def _on_settings_saved(self, payload: Dict[str, Any]):
-        if "language" in payload:
+        QTimer.singleShot(1000, self._resume_paused_tasks)
+        if payload.get("language") and payload["language"] != i18n.get_language():
             self.switch_language(payload["language"])
         self.reload_models_combo()
         self._rebuild_security_center_tab(initial=False)
@@ -9136,7 +9171,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         is_speaking = hasattr(self, "_speech_proc") and self._speech_proc and self._speech_proc.poll() is None
         act_speech = menu.addAction("⏹️  停止朗讀" if is_speaking else "🔊  朗讀")
         act_export_file = menu.addAction("📄  匯出至文件")
-        act_gmail = menu.addAction("✉️  在 Gmail 中建立草稿")
+        act_gmail = menu.addAction("在 Gmail 中建立草稿")
+        from ui import google_icons
+        google_icons.put(act_gmail, "gmail")
         act_colab = menu.addAction("🌐  匯出至 Colab")
         act_replit = menu.addAction("💻  匯出至 Replit")
         act_legal = menu.addAction("🚩  回報法律問題")
@@ -9737,7 +9774,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         cdr_file_row.addWidget(btn_cdr_browse)
         cdr_lay.addLayout(cdr_file_row)
 
-        btn_cdr_exec = QPushButton("🚀 執行 CDR 深度清洗重構")
+        btn_cdr_exec = QPushButton("🧹 清除檔案裡的危險內容")
         btn_cdr_exec.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_cdr_exec.clicked.connect(self._run_cdr_disarm)
         cdr_lay.addWidget(btn_cdr_exec)
@@ -9897,7 +9934,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         btn_block_ip = QPushButton("🛑 防火牆阻斷 IP")
         btn_block_ip.setObjectName("dangerBtn")
         btn_block_ip.clicked.connect(self._block_ip_in_firewall_ui)
-        btn_scan_conns = QPushButton("🔍 排查本機外連 (LOLBins)")
+        btn_scan_conns = QPushButton("🔍 檢查可疑的對外連線")
         btn_scan_conns.clicked.connect(self._scan_active_connections_ui)
         net_tool_row.addWidget(self.txt_bad_ip, stretch=1)
         net_tool_row.addWidget(btn_block_ip)
@@ -9925,7 +9962,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         hyp_btn_row = QHBoxLayout()
         btn_check_canary = QPushButton("🚨 檢查金絲雀誘餌完整度")
         btn_check_canary.clicked.connect(self._check_canary_status_ui)
-        btn_kill_lolbins = QPushButton("⚡ 記憶體掃描並擊殺高危 LOLBins")
+        btn_kill_lolbins = QPushButton("⚡ 停止可疑的系統工具程式")
         btn_kill_lolbins.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold;")
         btn_kill_lolbins.clicked.connect(self._scan_and_kill_lolbins_ui)
         hyp_btn_row.addWidget(btn_check_canary)
@@ -9964,7 +10001,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         tamp_lay.addLayout(tamp_file_row)
 
         tamp_btn_row1 = QHBoxLayout()
-        btn_lock_kernel = QPushButton("🔒 啟用核心防寫鎖 (Kernel Lock)")
+        btn_lock_kernel = QPushButton("🔒 鎖住程式檔案，防止被竄改")
         btn_lock_kernel.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_lock_kernel.clicked.connect(self._lock_kernel_ui)
         btn_unlock_kernel = QPushButton("🔓 解除核心鎖")
@@ -10051,7 +10088,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         ))
 
         mem_btn_row = QHBoxLayout()
-        btn_scan_memory = QPushButton("⚡ 全機記憶體反射式注入深度排查")
+        btn_scan_memory = QPushButton("⚡ 檢查有沒有程式被惡意植入")
         btn_scan_memory.setStyleSheet("background-color: #7c3aed; color: white; font-weight: bold;")
         btn_scan_memory.clicked.connect(self._scan_memory_injections_ui)
         btn_check_mem_status = QPushButton("🧠 檢視記憶體 EDR 哨兵狀態")
@@ -10141,7 +10178,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         ))
 
         cpr_btn_row = QHBoxLayout()
-        btn_run_cpr = QPushButton("⚡ 立即執行作業系統全面心肺復甦 (CPR 救活)")
+        btn_run_cpr = QPushButton("⚡ 檢查並修復 Windows 系統")
         btn_run_cpr.setStyleSheet("background-color: #dc2626; color: white; font-weight: bold;")
         btn_run_cpr.clicked.connect(self._run_os_cpr_ui)
 
@@ -10190,7 +10227,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         ))
 
         byovd_btn_row = QHBoxLayout()
-        btn_scan_byovd = QPushButton("🔍 排查並阻斷系統內 BYOVD 漏洞驅動")
+        btn_scan_byovd = QPushButton("🔍 找出並擋下有漏洞的驅動程式")
         btn_scan_byovd.setStyleSheet("background-color: #0891b2; color: white; font-weight: bold;")
         btn_scan_byovd.clicked.connect(self._scan_byovd_ui)
 
@@ -10295,7 +10332,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     # 按鈕改成白話短字（完整原文放在滑鼠提示）
     _SEC_BTN_TEXT = {
-        "🚀 執行 CDR 深度清洗重構": "🚀 開始清洗",
+        "🧹 清除檔案裡的危險內容": "🚀 開始清洗",
         "⚡ 本地啟發式掃描": "⚡ 快速掃描",
         "🔍 複合全面掃毒": "🔍 完整掃毒",
         "🔥 徹底粉碎抹除": "🔥 永久刪除",
@@ -10304,10 +10341,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         "🔍 稽核 Registry Run 與 Startup 開機項": "🔍 檢查開機啟動項",
         "－ 移除選取網域": "－ 移除選取",
         "🛑 防火牆阻斷 IP": "🛑 封鎖 IP",
-        "🔍 排查本機外連 (LOLBins)": "🔍 檢查對外連線",
+        "🔍 檢查可疑的對外連線": "🔍 檢查對外連線",
         "🚨 檢查金絲雀誘餌完整度": "🚨 檢查誘餌檔案",
-        "⚡ 記憶體掃描並擊殺高危 LOLBins": "⚡ 終止可疑程式",
-        "🔒 啟用核心防寫鎖 (Kernel Lock)": "🔒 鎖定（禁止寫入）",
+        "⚡ 停止可疑的系統工具程式": "⚡ 終止可疑程式",
+        "🔒 鎖住程式檔案，防止被竄改": "🔒 鎖定（禁止寫入）",
         "🔓 解除核心鎖": "🔓 解除鎖定",
         "🛡️ NTFS DACL 拒絕刪改": "🛡️ 禁止刪改",
         "🔓 解除 NTFS 限制": "🔓 解除禁止刪改",
@@ -10318,16 +10355,16 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         "👤 排查影子管理員與 RAT": "👤 檢查遠端控制木馬",
         "🌪️ 檢視千毒風暴減壓閥狀態": "🌪️ 大量攻擊防護狀態",
         "🐕 檢視雙子不滅看門狗心跳": "🐕 看門狗狀態",
-        "⚡ 全機記憶體反射式注入深度排查": "⚡ 掃描記憶體",
+        "⚡ 檢查有沒有程式被惡意植入": "⚡ 掃描記憶體",
         "🧠 檢視記憶體 EDR 哨兵狀態": "🧠 防護狀態",
         "🔮 檢視預測封堵與生效中的動態微補丁": "🔮 預測防禦狀態",
         "🎯 檢視威脅溯源獵捕與物理粉碎歷史": "🎯 處理紀錄",
         "🛡️ 檢視末日要塞金庫狀態": "🛡️ 保險庫狀態",
         "🔄 執行自身代碼完整性自檢與補齊": "🔄 自我檢查與修復",
         "⚔️ 檢視主動反殺與持久化清剿紀錄": "⚔️ 反擊紀錄",
-        "⚡ 立即執行作業系統全面心肺復甦 (CPR 救活)": "⚡ 立即修復系統",
+        "⚡ 檢查並修復 Windows 系統": "⚡ 立即修復系統",
         "🩺 檢視系統急救紀錄與核心服務清單": "🩺 修復紀錄",
-        "🔍 排查並阻斷系統內 BYOVD 漏洞驅動": "🔍 檢查漏洞驅動",
+        "🔍 找出並擋下有漏洞的驅動程式": "🔍 檢查漏洞驅動",
         "⏱️ 審查早期開機 (TOCTOU) 啟動驅動與服務": "⏱️ 檢查開機驅動",
         "📱 TOTP 驗證器：掃碼綁定 / 測試 / 換金鑰": "📱 綁定手機驗證器",
         "🧬 同步三點共生基因膠囊 & 檢視復活網狀態": "🧬 同步自動復原備份",
@@ -10372,22 +10409,17 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 橫列 → 輸入框獨立一行，按鈕改成會折行的排版
         if lay is None:
             return
-        i = 0
-        while i < lay.count():
-            item = lay.itemAt(i)
-            sub = item.layout() if item is not None else None
+        from ui.layout_tools import empty_row, sub_layouts, widgets_in
+        for sub in sub_layouts(lay):
             if not isinstance(sub, QHBoxLayout) or sub.count() == 0:
-                i += 1
                 continue
-            widgets = [sub.itemAt(j).widget() for j in range(sub.count())]
-            if any(w is None for w in widgets):
-                i += 1
+            widgets = widgets_in(sub)
+            if len(widgets) != sub.count():     # 有間隔或巢狀排版的不動
                 continue
             inputs = [w for w in widgets if not isinstance(w, QPushButton)]
             buttons = [w for w in widgets if isinstance(w, QPushButton)]
-            for w in widgets:
-                sub.removeWidget(w)
-            lay.takeAt(i)
+            empty_row(sub)                      # 空的舊排留在原地，不拆不刪（見 ui/layout_tools.py）
+            i = lay.indexOf(sub) + 1
             for w in inputs:
                 lay.insertWidget(i, w)
                 i += 1
@@ -10453,7 +10485,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 sc_sb = QScrollArea()
                 sc_sb.setWidgetResizable(True)
                 sc_sb.setFrameShape(QFrame.NoFrame)
-                sc_sb.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                sc_sb.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
                 sc_sb.setStyleSheet("QScrollArea { background: transparent; border: none; }")
                 sc_sb.setWidget(sandbox_grp)
                 rl.addWidget(sc_sb, stretch=1)
@@ -10482,7 +10514,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             sc = QScrollArea()
             sc.setWidgetResizable(True)
             sc.setFrameShape(QFrame.NoFrame)
-            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             sc.setStyleSheet("QScrollArea { background: transparent; border: none; }")
             sc.setWidget(widget)
             return sc

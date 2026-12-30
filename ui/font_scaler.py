@@ -17,7 +17,7 @@ from typing import List, Optional, Tuple
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton,
+    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPlainTextEdit, QPushButton,
     QSlider, QTextBrowser, QTextEdit, QToolButton, QWidget
 )
 from PySide6.QtGui import QShortcut
@@ -139,7 +139,11 @@ def scale_css_font_sizes(text: str, scale: float) -> str:
             return f"{prefix}{int(scaled_val)}{unit}"
         return f"{prefix}{scaled_val:.1f}{unit}"
 
-    return _FONT_SIZE_RE.sub(_repl, text)
+    out = _FONT_SIZE_RE.sub(_repl, text)
+    if scale > 1.0 and "QGroupBox" in out:          # 群組標題畫在上邊距裡：字變大，上邊距要跟著變大，不然標題會被切掉
+        out = re.sub(r"(QGroupBox[^{}:]*\{[^}]*?margin-top\s*:\s*)(\d+)(px)",
+                     lambda m: f"{m.group(1)}{int(round(int(m.group(2)) * scale * 1.15))}{m.group(3)}", out)
+    return out
 
 
 def hook_text_browser_scaling(browser: QTextBrowser):
@@ -160,97 +164,211 @@ def hook_text_browser_scaling(browser: QTextBrowser):
     browser.append = _scaled_append
 
 
+def _source_of(w: QWidget, kind: str, shown: str) -> str:
+    """元件現在顯示的樣式若是淺色主題換過色的，取回換色前的原稿。
+
+    以前直接拿換過色的來比，會以為「程式換了新樣式」，把已經放大過的當成原始大小再放大一次：
+    每調一次就多乘一次，同一頁有的字變超大、有的縮到看不見。"""
+    out = w.property(f"_syntra_{kind}_out")
+    src = w.property(f"_syntra_{kind}_src")
+    return src if (out is not None and src and shown == out) else shown
+
+
+def _scale_text(w: QWidget, shown: str, scale: float, kind: str, orig_key: str, last_key: str):
+    """回傳 (要不要重設, 新內容)；同時記住沒縮放過的原稿。"""
+    cur = _source_of(w, kind, shown)
+    last, orig = w.property(last_key), w.property(orig_key)
+    if orig is None or (last is not None and cur != last):
+        orig = cur
+        w.setProperty(orig_key, orig)
+    new = scale_css_font_sizes(orig, scale)
+    w.setProperty(last_key, new)
+    return cur != new, new
+
+
+def _set_scaled_qss(w: QWidget, qss: str) -> None:
+    """淺色主題時一次就設好換過色的版本，不用「設一次、主題再改一次」（省一半時間）。"""
+    try:
+        from ui import theme
+        if theme.manager().is_light():
+            out = theme.translate_qss(qss)
+            w.setProperty("_syntra_qss_src", qss)
+            w.setProperty("_syntra_qss_out", out)
+            qss = out
+    except Exception:
+        pass
+    if w.isWindow():
+        from ui import event_hub
+        with event_hub.quiet():
+            QWidget.setStyleSheet(w, qss)
+    else:                                  # 有些元件改寫了 setStyleSheet，會把字級和顏色改回去
+        QWidget.setStyleSheet(w, qss)
+
+
 def apply_scale_to_widget_tree(root: QWidget, scale: float):
-    """
-    遞迴將縮放倍率套用至指定 Widget 及其所有子元件：
-    - 自動記憶每個元件原始未縮放的 QSS (_orig_qss)，避免多次縮放累積誤差；
-      若業務邏輯動態改了 styleSheet，也會自動偵測並以新樣式重新縮放。
-    - 自動縮放 QLabel 內含 font-size 的 HTML 標籤文字。
-    - 自動縮放 QPlainTextEdit / QTextEdit / QTextBrowser 的預設字型大小。
-    """
+    """把縮放倍率套用到指定元件和底下所有元件（一次做完；元件很多時請用 FontScaleJob 分段做）"""
     if root is None:
         return
+    for w in [root, *root.findChildren(QWidget)]:
+        _scale_widget(w, scale)
 
-    widgets: List[QWidget] = [root]
-    widgets.extend(root.findChildren(QWidget))
 
-    for w in widgets:
-        if w.property("_skip_font_scaler"):
-            continue
+class FontScaleJob(QObject):
+    """分段縮放：每次只做十幾毫秒就把控制權還給畫面，幾千個元件也不會「沒有回應」。
+    中途又改大小時，直接用新的大小重來，不會排隊。"""
+    BUDGET_S = 0.012
 
-        if isinstance(w, QTextBrowser):
-            hook_text_browser_scaling(w)
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._queue: list = []
+        self._scale = 1.0
+        self._done = None
+        self._timer = QTimer(self)
+        self._timer.setInterval(1)
+        self._timer.timeout.connect(self._tick)
 
-        # 1. 縮放元件本身的 QSS (styleSheet)
+    def running(self) -> bool:
+        return self._timer.isActive()
+
+    def start(self, roots, scale: float, done=None) -> None:
+        seen, visible, hidden = set(), [], []
+        for root in roots:
+            for w in [root, *root.findChildren(QWidget)]:
+                if id(w) not in seen:
+                    seen.add(id(w))
+                    (visible if w.isVisible() else hidden).append(w)
+        self._queue = (visible + hidden)[::-1]      # 看得到的先做
+        self._scale, self._done = scale, done
+        self._timer.start()
+
+    def stop(self) -> None:
+        self._timer.stop()
+        self._queue, self._done = [], None
+
+    def _tick(self) -> None:
+        import time
+        import shiboken6
+        end = time.perf_counter() + self.BUDGET_S
+        while self._queue:
+            w = self._queue.pop()
+            if shiboken6.isValid(w):
+                _scale_widget(w, self._scale)
+            if time.perf_counter() >= end:
+                return
+        self._timer.stop()
+        done, self._done = self._done, None
+        if done is not None:
+            done()
+
+
+def chrome_scale(scale: float) -> float:
+    """主視窗的按鈕、側欄、分頁最多放大到「整個視窗還放得進螢幕」為止；對話內容不受這個上限影響。
+    沒有上限的話，字放到 300% 時輸入框和按鈕會被擠到螢幕外面，什麼都點不到。"""
+    if scale <= 1.0:
+        return scale
+    scr = QApplication.primaryScreen()
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, QMainWindow) and w.isVisible():
+            scr = w.screen() or scr
+            break
+    if scr is None:
+        return scale
+    g = scr.availableGeometry()
+    return min(scale, max(1.35, min(g.width() / 900.0, g.height() / 600.0)))
+
+
+def scale_compact(root: QWidget, scale: float, limit: float = 2.0) -> None:
+    """字級工具列、縮放滑桿：整組等比例放大（最多 2 倍），字放很大時自己也要看得清楚、按得到。"""
+    s = max(1.0, min(limit, scale))
+    for w in root.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+        base = w.property("_compact_base")
+        if base is None:
+            f = w.font()
+            base = [w.minimumWidth(), w.maximumWidth(), w.minimumHeight(), w.maximumHeight(),
+                    f.pointSizeF() if f.pointSizeF() > 0 else 9.0, w.property("_syntra_qss_src") or w.styleSheet()]
+            w.setProperty("_compact_base", base)
+        x0, x1, y0, y1, pt, qss = base
+        big = 16777215
+        w.setMinimumSize(int(x0 * s), int(y0 * s))
+        w.setMaximumSize(big if x1 >= big else int(x1 * s), big if y1 >= big else int(y1 * s))
+        f = QFont(w.font())
+        f.setPointSizeF(pt * s)
+        w.setFont(f)
+        if qss and "font-size" in qss:
+            w.setStyleSheet(scale_css_font_sizes(qss, s))
+
+
+def _scale_widget(w: QWidget, scale: float) -> None:
+    """縮放單一元件：樣式表、標籤裡的 HTML、文字框字型、固定高度的按鈕"""
+    if isinstance(w.window(), QMainWindow) and not isinstance(w, QTextBrowser):
+        scale = chrome_scale(scale)
+    hook = getattr(w, "on_ui_scale", None)         # 自己有固定大小的元件（代理卡、縮放滑桿…）自己調
+    if hook is not None:
+        hook(scale)
+    if w.property("_skip_font_scaler"):
+        return
+
+    if isinstance(w, QTextBrowser):
+        hook_text_browser_scaling(w)
+
+    # 1. 縮放元件本身的 QSS (styleSheet)
+    try:
+        cur_qss = w.styleSheet()
+        if cur_qss and "font-size" in cur_qss.lower():
+            changed, new_qss = _scale_text(w, cur_qss, scale, "qss", "_orig_qss", "_last_scaled_qss")
+            if changed:
+                _set_scaled_qss(w, new_qss)
+    except Exception:
+        pass
+
+    # 2. 縮放 QLabel 內嵌 HTML 的 font-size
+    if isinstance(w, QLabel):
         try:
-            cur_qss = w.styleSheet()
-            if cur_qss and "font-size" in cur_qss.lower():
-                last_scaled = w.property("_last_scaled_qss")
-                orig_qss = w.property("_orig_qss")
-                if orig_qss is None or (last_scaled is not None and cur_qss != last_scaled):
-                    orig_qss = cur_qss
-                    w.setProperty("_orig_qss", orig_qss)
-                new_qss = scale_css_font_sizes(orig_qss, scale)
-                w.setProperty("_last_scaled_qss", new_qss)
-                if cur_qss != new_qss:
-                    w.setStyleSheet(new_qss)
+            txt = w.text()
+            if txt and "font-size" in txt.lower():
+                changed, new_html = _scale_text(w, txt, scale, "text", "_orig_html", "_last_scaled_html")
+                if changed:
+                    w.setText(new_html)
         except Exception:
             pass
 
-        # 2. 縮放 QLabel 內嵌 HTML 的 font-size
-        if isinstance(w, QLabel):
-            try:
-                txt = w.text()
-                if txt and "font-size" in txt.lower():
-                    last_html = w.property("_last_scaled_html")
-                    orig_html = w.property("_orig_html")
-                    if orig_html is None or (last_html is not None and txt != last_html):
-                        orig_html = txt
-                        w.setProperty("_orig_html", orig_html)
-                    new_html = scale_css_font_sizes(orig_html, scale)
-                    w.setProperty("_last_scaled_html", new_html)
-                    if txt != new_html:
-                        w.setText(new_html)
-            except Exception:
-                pass
+    # 3. 縮放 QPlainTextEdit / QTextBrowser / QTextEdit 的 document defaultFont 與 Widget Font
+    if isinstance(w, (QPlainTextEdit, QTextBrowser, QTextEdit)):
+        try:
+            f = QFont(w.font())
+            base_doc_pt = w.property("_orig_doc_font_pt")
+            if base_doc_pt is None:
+                pt = f.pointSizeF()
+                base_doc_pt = pt if pt > 0 else 10.0
+                w.setProperty("_orig_doc_font_pt", float(base_doc_pt))
+            new_doc_pt = max(6.0, round(float(base_doc_pt) * scale, 1))
+            f.setPointSizeF(new_doc_pt)
+            w.setFont(f)
+            if hasattr(w, "document") and w.document() is not None:
+                df = QFont(w.document().defaultFont())
+                df.setPointSizeF(max(6.0, round(10.5 * scale, 1)))
+                w.document().setDefaultFont(df)
+            if w.__class__.__name__ == "PromptTextEdit" and getattr(w, "_manual_height", None) is None:
+                min_h = max(38, int(round(38 * scale)))
+                max_h = max(140, int(round(140 * scale)))
+                doc_h = int(w.document().size().height()) + int(round(14 * scale))
+                w.setFixedHeight(max(min_h, min(max_h, doc_h)))
+        except Exception:
+            pass
 
-        # 3. 縮放 QPlainTextEdit / QTextBrowser / QTextEdit 的 document defaultFont 與 Widget Font
-        if isinstance(w, (QPlainTextEdit, QTextBrowser, QTextEdit)):
-            try:
-                f = QFont(w.font())
-                base_doc_pt = w.property("_orig_doc_font_pt")
-                if base_doc_pt is None:
-                    pt = f.pointSizeF()
-                    base_doc_pt = pt if pt > 0 else 10.0
-                    w.setProperty("_orig_doc_font_pt", float(base_doc_pt))
-                new_doc_pt = max(6.0, round(float(base_doc_pt) * scale, 1))
-                f.setPointSizeF(new_doc_pt)
-                w.setFont(f)
-                if hasattr(w, "document") and w.document() is not None:
-                    df = QFont(w.document().defaultFont())
-                    df.setPointSizeF(max(6.0, round(10.5 * scale, 1)))
-                    w.document().setDefaultFont(df)
-                if w.__class__.__name__ == "PromptTextEdit" and getattr(w, "_manual_height", None) is None:
-                    min_h = max(38, int(round(38 * scale)))
-                    max_h = max(140, int(round(140 * scale)))
-                    doc_h = int(w.document().size().height()) + int(round(14 * scale))
-                    w.setFixedHeight(max(min_h, min(max_h, doc_h)))
-            except Exception:
-                pass
-
-        # 4. 解除因固定高度 (setFixedHeight) 在放大字體時裁切文字的按鈕與工具列
-        if isinstance(w, QPushButton) and not w.property("_skip_font_scaler"):
-            try:
-                base_fh = w.property("_orig_fixed_h")
-                if base_fh is None and w.minimumHeight() == w.maximumHeight() and 18 <= w.minimumHeight() <= 34:
-                    if w.minimumWidth() != w.maximumWidth() or w.minimumWidth() == 0:
-                        base_fh = w.minimumHeight()
-                        w.setProperty("_orig_fixed_h", int(base_fh))
-                if base_fh is not None:
-                    scaled_h = max(int(base_fh), int(round(int(base_fh) * scale)))
-                    w.setFixedHeight(scaled_h)
-            except Exception:
-                pass
+    # 4. 解除因固定高度 (setFixedHeight) 在放大字體時裁切文字的按鈕與工具列
+    if isinstance(w, QPushButton) and not w.property("_skip_font_scaler"):
+        try:
+            base_fh = w.property("_orig_fixed_h")
+            if base_fh is None and w.minimumHeight() == w.maximumHeight() and 18 <= w.minimumHeight() <= 34:
+                if w.minimumWidth() != w.maximumWidth() or w.minimumWidth() == 0:
+                    base_fh = w.minimumHeight()
+                    w.setProperty("_orig_fixed_h", int(base_fh))
+            if base_fh is not None:
+                scaled_h = max(int(base_fh), int(round(int(base_fh) * scale)))
+                w.setFixedHeight(scaled_h)
+        except Exception:
+            pass
 
 
 class WordFontSizeToolbarWidget(QWidget):
@@ -371,6 +489,9 @@ class WordFontSizeToolbarWidget(QWidget):
         layout.addWidget(self.btn_dec)
 
         self.set_font_pt(initial_pt)
+
+    def on_ui_scale(self, scale: float):
+        scale_compact(self, scale)
 
     def set_font_pt(self, pt: float):
         self._updating = True
@@ -531,6 +652,9 @@ class WordStatusZoomWidget(QWidget):
         self._pending_pt: float = initial_pt
         self._debounce_timer.timeout.connect(lambda: self.sig_font_pt_changed.emit(self._pending_pt))
         self.set_font_pt(initial_pt)
+
+    def on_ui_scale(self, scale: float):
+        scale_compact(self, scale)
 
     def set_font_pt(self, pt: float):
         self._updating = True
@@ -700,12 +824,12 @@ class WordFontScaleMixin:
         # 建立隱藏同步實例（實際視覺控制器已移至『⚙️ 設定 → 一般設定』，此處保留隱藏實例供 API 與測試同步，不加進頂部與底部狀態列以避免卡頓）
         self.word_font_toolbar = WordFontSizeToolbarWidget(self.ui_font_pt, self)
         self.word_font_toolbar.hide()
-        self.word_font_toolbar.sig_font_pt_changed.connect(self.set_ui_font_size)
+        self.word_font_toolbar.sig_font_pt_changed.connect(self.request_ui_font_size)
         self.word_font_toolbar.sig_step_requested.connect(self.step_ui_font_size)
 
         self.word_status_zoom = WordStatusZoomWidget(self.ui_font_pt, self)
         self.word_status_zoom.hide()
-        self.word_status_zoom.sig_font_pt_changed.connect(self.set_ui_font_size)
+        self.word_status_zoom.sig_font_pt_changed.connect(self.request_ui_font_size)
         self.word_status_zoom.sig_step_requested.connect(self.step_ui_font_size)
 
         # 解除 topBar 與 agent_bar_widget 固定高度限制，避免大字體時裁切
@@ -732,7 +856,7 @@ class WordFontScaleMixin:
             sc.activated.connect(lambda: self.step_ui_font_size(-1))
             self._font_shortcuts.append(sc)
         sc_reset = QShortcut(QKeySequence("Ctrl+0"), self)
-        sc_reset.activated.connect(lambda: self.set_ui_font_size(BASE_FONT_PT))
+        sc_reset.activated.connect(lambda: self.request_ui_font_size(BASE_FONT_PT))
         self._font_shortcuts.append(sc_reset)
 
         # 5. 全域 Ctrl + 滑鼠滾輪與彈窗自動縮放過濾器
@@ -755,7 +879,7 @@ class WordFontScaleMixin:
         act_dec = sub.addAction("A▼ 縮小文字 (Ctrl + -)")
         act_dec.triggered.connect(lambda: self.step_ui_font_size(-1))
         act_reset = sub.addAction("🔄 重設預設 13pt / 100% (Ctrl + 0)")
-        act_reset.triggered.connect(lambda: self.set_ui_font_size(BASE_FONT_PT))
+        act_reset.triggered.connect(lambda: self.request_ui_font_size(BASE_FONT_PT))
         sub.addSeparator()
         for s in WORD_FONT_SIZES:
             pct = pt_to_pct(s)
@@ -763,7 +887,7 @@ class WordFontScaleMixin:
             act = sub.addAction(f"{fmt_pt(s)} pt  ({pct}%){tag}")
             act.setCheckable(True)
             act.setChecked(abs(self.ui_font_pt - s) < 0.1)
-            act.triggered.connect(lambda _=False, pt=s: self.set_ui_font_size(float(pt)))
+            act.triggered.connect(lambda _=False, pt=s: self.request_ui_font_size(float(pt)))
         return sub
 
     def _inject_font_menu_items(self):
@@ -782,7 +906,92 @@ class WordFontScaleMixin:
     def step_ui_font_size(self, step: int):
         """按 Word 字級階梯放大 (+1) 或縮小 (-1) 全域文字"""
         new_pt = next_word_size(getattr(self, "ui_font_pt", BASE_FONT_PT), step)
-        self.set_ui_font_size(new_pt)
+        self.request_ui_font_size(new_pt)
+
+    def request_ui_font_size(self, pt: float, done=None):
+        """使用者按按鈕、滾輪、拉滑桿時用：數字立刻變，連按只算最後一次，全部元件分段套用，畫面不會卡住"""
+        pt = clamp_pt(pt)
+        same = abs(pt - getattr(self, "ui_font_pt", BASE_FONT_PT)) < 0.05
+        self.ui_font_pt = pt
+        self._sync_font_controls(pt)
+        if done is not None:
+            self._font_done_cb = done
+        if same and not self._font_apply_busy():       # 大小沒變（例如只是離開輸入框）就不用重做
+            return
+        if getattr(self, "_font_wait", None) is None:
+            self._font_wait = QTimer(self)
+            self._font_wait.setSingleShot(True)
+            self._font_wait.setInterval(180)
+            self._font_wait.timeout.connect(self._start_font_job)
+            self._font_job = FontScaleJob(self)
+        self._font_main_turn = False
+        self._font_job.stop()
+        if not self.updatesEnabled():
+            self.setUpdatesEnabled(True)
+        self._font_wait.start(180)
+
+    def _font_apply_busy(self) -> bool:
+        wait = getattr(self, "_font_wait", None)
+        return wait is not None and (wait.isActive() or self._font_job.running())
+
+    def _start_font_job(self):
+        pt = self.ui_font_pt
+        self._sync_app_font_properties(pt)
+        app = QApplication.instance()
+        tops = [w for w in app.topLevelWidgets() if w is not self and w.isVisible()]
+        dialogs = [w for w in tops if isinstance(w, QDialog)]
+        if dialogs and not self._font_main_turn:       # 正在設定視窗裡調：先只套看得到的，停手一下才輪到後面的主視窗
+            self._font_job.start(dialogs, pt_to_scale(pt), self._queue_main_window)
+            return
+        self._font_main_turn = False
+        self.setUpdatesEnabled(False)                  # 主視窗做完再一次重畫；設定等其他視窗照常更新
+        self._font_job.start(tops + [self], pt_to_scale(pt), self._finish_font_job)
+
+    _font_main_turn = False
+
+    def _queue_main_window(self):
+        self._font_main_turn = True
+        self._font_wait.start(900)
+
+    def _finish_font_job(self):
+        pt = self.ui_font_pt
+        try:
+            self._scale_bars(pt_to_scale(pt))
+            self._refresh_after_font_change()
+        finally:
+            self.setUpdatesEnabled(True)
+        self._save_font_pt(pt)
+        cb, self._font_done_cb = getattr(self, "_font_done_cb", None), None
+        if cb is not None:
+            try:
+                cb()
+            except RuntimeError:                       # 視窗在套用途中被關掉
+                pass
+
+    def _sync_font_controls(self, pt: float):
+        for name in ("word_font_toolbar", "word_status_zoom"):
+            c = getattr(self, name, None)
+            if c is not None:
+                c.set_font_pt(pt)
+
+    def _scale_bars(self, scale: float):
+        top_bar = self.findChild(QFrame, "topBar")
+        scale = chrome_scale(scale)
+        if top_bar is not None:
+            top_bar.setMinimumHeight(max(46, int(round(46 * scale))))
+        if getattr(self, "agent_bar_widget", None) is not None:
+            self.agent_bar_widget.setMinimumHeight(max(36, int(round(36 * scale))))
+
+    def _refresh_after_font_change(self):
+        """重新渲染對話氣泡、分頁列、用量條與畫布"""
+        self._rerender_all_chat_browsers()
+        if hasattr(self, "_refresh_agent_tab_bar"):
+            self._refresh_agent_tab_bar()
+        for slot in getattr(self, "agent_slots", {}).values():
+            if getattr(slot, "usage_bar", None) is not None:
+                slot.usage_bar.update()
+        if getattr(self, "agent_canvas", None) is not None:
+            self.agent_canvas.viewport().update()
 
     def set_ui_font_size(self, pt: float, save: bool = True, announce: bool = True):
         """設定全域文字大小 (pt)，立即同步所有元件、對話氣泡、終端、分頁與自繪畫布"""
@@ -792,18 +1001,8 @@ class WordFontScaleMixin:
         pct = pt_to_pct(pt)
         self._sync_app_font_properties(pt)
 
-        # 1. 同步頂部與底部 Word 控制項顯示
-        if hasattr(self, "word_font_toolbar") and self.word_font_toolbar is not None:
-            self.word_font_toolbar.set_font_pt(pt)
-        if hasattr(self, "word_status_zoom") and self.word_status_zoom is not None:
-            self.word_status_zoom.set_font_pt(pt)
-
-        # 2. 更新頂部與代理分頁列高度
-        top_bar = self.findChild(QFrame, "topBar")
-        if top_bar is not None:
-            top_bar.setMinimumHeight(max(46, int(round(46 * scale))))
-        if hasattr(self, "agent_bar_widget") and self.agent_bar_widget is not None:
-            self.agent_bar_widget.setMinimumHeight(max(36, int(round(36 * scale))))
+        self._sync_font_controls(pt)
+        self._scale_bars(scale)
 
         # 3. 暫停畫面重繪以批次縮放主視窗與所有已開啟視窗/對話框的 QSS，徹底消除重繪卡頓
         self.setUpdatesEnabled(False)
@@ -815,17 +1014,7 @@ class WordFontScaleMixin:
                     if top_w is not self and top_w.isVisible():
                         apply_scale_to_widget_tree(top_w, scale)
 
-            # 4. 重新渲染所有代理對話框 (QTextBrowser) 的氣泡與歡迎詞
-            self._rerender_all_chat_browsers()
-
-            # 5. 刷新分頁列、UsageBar 與 AgentCanvas
-            if hasattr(self, "_refresh_agent_tab_bar"):
-                self._refresh_agent_tab_bar()
-            for slot in getattr(self, "agent_slots", {}).values():
-                if getattr(slot, "usage_bar", None) is not None:
-                    slot.usage_bar.update()
-            if hasattr(self, "agent_canvas") and self.agent_canvas is not None:
-                self.agent_canvas.viewport().update()
+            self._refresh_after_font_change()
         finally:
             self.setUpdatesEnabled(True)
 

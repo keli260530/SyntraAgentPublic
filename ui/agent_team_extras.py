@@ -23,7 +23,7 @@ from PySide6.QtCore import QMimeData, QPoint, QPointF, Qt, QTimer
 from PySide6.QtGui import QCursor, QDrag
 from PySide6.QtWidgets import (
     QApplication, QDialog, QFileDialog, QHBoxLayout, QInputDialog, QLabel, QMenu, QMessageBox, QPushButton,
-    QVBoxLayout, QWidget
+    QSizePolicy, QVBoxLayout, QWidget
 )
 
 from ui.agent_canvas import CANVAS_ITEM_MIME, CARD_H, CARD_W, TOOL_H, TOOL_W
@@ -113,8 +113,22 @@ class AgentTeamExtrasMixin:
                     lambda k=kind: self._team_add_tool(k, None), kind)
         btn("🔍 全部顯示", "把所有卡片縮放到畫面內",
             lambda: canvas.fit_all(), "fit")
+        self.btn_canvas_arrange = b_tidy = QPushButton("▦ 自動排列")
+        b_tidy.setToolTip("把所有卡片排整齊：子代理放在主代理下面，一排放不下就換行。\n（在畫布空白處按右鍵可以復原）")
+        b_tidy.clicked.connect(lambda _=False: canvas.arrange())
+        bl.addWidget(b_tidy)
         bl.addStretch(1)
-        bl.addWidget(QLabel("按鈕可拖到畫布上 · 從卡片四邊的 ● 拖線連接 · 線上按右鍵可斷開"))
+        hint = QLabel()
+        hint.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)   # 視窗窄時不要把按鈕擠掉
+        hint.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        bl.addWidget(hint, 4)
+
+        def on_messy(messy: bool) -> None:
+            hint.setText("卡片排得太長或疊在一起，按「自動排列」就會排整齊" if messy
+                         else "按鈕可拖到畫布上 · 從卡片四邊的 ● 拖線連接 · 線上按右鍵可斷開")
+            b_tidy.setStyleSheet("background: #0284c7; color: white; border-color: #38bdf8;" if messy else "")
+        canvas.messyChanged.connect(on_messy)
+        on_messy(canvas.messy)
         lay.addWidget(bar)
         lay.addWidget(canvas, 1)
         return box

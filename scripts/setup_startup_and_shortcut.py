@@ -403,15 +403,6 @@ def create_desktop_shortcut(project_dir: Optional[Path] = None) -> dict:
     shortcut_path = desktop_dir / "Syntra.lnk"
     start_shortcut = start_menu_dir / "Syntra.lnk"
 
-    # 清理舊版重複名稱捷徑，維持桌面單一捷徑規範
-    for legacy_name in ("開啟 Gemini 桌面 Agent.lnk", "Syntra 星樞.lnk", "Syntra 星樞.cmd"):
-        old = desktop_dir / legacy_name
-        if old.exists():
-            try:
-                old.unlink()
-            except Exception:
-                pass
-
     appdata_ico = APPDATA_SYNTRA_DIR / "syntra_icon.ico"
     local_ico = p_dir / "assets" / "syntra_icon.ico"
     if local_ico.exists():
@@ -426,6 +417,13 @@ def create_desktop_shortcut(project_dir: Optional[Path] = None) -> dict:
 
     try:
         _create_lnk(shortcut_path, target, args, work_dir, ico_to_use, desc)
+        # 新捷徑確定建好了才清掉舊名稱的；以前先刪再建，建立失敗時桌面會一個捷徑都不剩
+        if shortcut_path.exists():
+            for legacy_name in ("開啟 Gemini 桌面 Agent.lnk", "Syntra 星樞.lnk", "Syntra 星樞.cmd"):
+                try:
+                    (desktop_dir / legacy_name).unlink(missing_ok=True)
+                except OSError:
+                    pass
         try:
             _create_lnk(start_shortcut, target, args, work_dir, ico_to_use, desc)
         except Exception:

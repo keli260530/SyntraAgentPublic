@@ -56,6 +56,7 @@ _ICON_PATHS = {
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "focus": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     "chev-left": '<path d="M15 6l-6 6 6 6"/>',
+    "chev-up": '<path d="M6 15l6-6 6 6"/>',
     "chev-right": '<path d="M9 6l6 6-6 6"/>',
     "chat": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
     "folder": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -71,16 +72,19 @@ _ICON_PATHS = {
 }
 
 
-_ICON_CACHE: Dict[Tuple[str, str, int], QIcon] = {}
+_ICON_CACHE: Dict[tuple, QIcon] = {}
 
 
 def make_icon(name: str, color: str = MUTED, size: int = 20) -> QIcon:
     """把線條路徑畫成 QIcon（2 倍解析度，高 DPI 不糊）；同樣的圖示只畫一次"""
     key = (name, color, size)
+    from ui.theme import manager
+    key = key + (manager().is_light(),)
     hit = _ICON_CACHE.get(key)
     if hit is not None:
         return hit
-    icon = _make_icon_uncached(name, color, size)
+    from ui.theme import themed_icon
+    icon = themed_icon(lambda c: _make_icon_uncached(name, c, size), color)
     _ICON_CACHE[key] = icon
     return icon
 
@@ -327,7 +331,7 @@ class AgentCard(QPushButton):
         self._close.setCursor(Qt.PointingHandCursor)
         self._close.setToolTip("關閉這個代理（6 秒內可復原）")
         self._close.setAccessibleName("關閉代理")
-        self._close.setStyleSheet(f"QPushButton {{ background: transparent; color: {MUTED}; border: none; border-radius: 10px;"
+        self._close.setStyleSheet(f"QPushButton {{ background: transparent; color: {TEXT2}; border: none; border-radius: 10px;"
                                   f" font-size: 11px; padding: 0; }}"
                                   f"QPushButton:hover {{ background: rgba(248,113,113,0.18); color: #f87171; }}")
         self._close.clicked.connect(self.closeRequested.emit)
@@ -345,7 +349,17 @@ class AgentCard(QPushButton):
             w.setMinimumWidth(0)
             w.setMaximumWidth(width - 44)        # 留位置給右上角的 ✕
         self._shown = None
+        self._base_w = width
         self.update_card(name, state, detail, active)
+
+    def on_ui_scale(self, s: float) -> None:
+        """字放大時整張卡一起變大，名稱和狀態才不會被切掉"""
+        w, h = int(self._base_w * s), int(58 * s)
+        if self.width() != w or self.height() != h:
+            self.setFixedSize(w, h)
+            self._close.move(w - 24, 4)
+            for lb in (self._name_lbl, self._sub_lbl):
+                lb.setMaximumWidth(w - 44)
 
     def update_card(self, name: str, state: str, detail: str, active: bool) -> None:
         """只改有變的部分（切換代理時不用整排卡片拆掉重建）"""
@@ -370,6 +384,9 @@ class AgentCard(QPushButton):
         self._sub_lbl.setText(label if state in ("err", "quota", "wait", "done", "idle") else (detail or label))
         self._close.setVisible(active or self.underMouse())
         self._close.raise_()
+        from ui.font_scaler import apply_scale_to_widget_tree, chrome_scale, current_app_scale
+        if current_app_scale() != 1.0:                  # 上面剛寫回原本字級，重新套目前的大小
+            apply_scale_to_widget_tree(self, chrome_scale(current_app_scale()))
 
     def enterEvent(self, ev) -> None:  # noqa: N802
         super().enterEvent(ev)
@@ -1172,7 +1189,7 @@ def show_toast(host: QWidget, text: str, action_text: str = "", action: Optional
 # ───────────── 空白對話的引導 ─────────────
 
 class EmptyState(QWidget):
-    """新對話還沒有內容時，畫面中間的說明＋範例任務（點了填進輸入框）"""
+    """新對話還沒有內容時，畫面中間的說明＋範例任務（點一下就直接開始做）"""
 
     def __init__(self, examples: List[Tuple[str, str]], on_pick: Callable[[str], None], parent=None):
         super().__init__(parent)
@@ -1191,6 +1208,7 @@ class EmptyState(QWidget):
         s.setWordWrap(True)
         s.setAlignment(Qt.AlignCenter)
         s.setMaximumWidth(560)
+        self._sub = s
         s.setStyleSheet(f"color: {MUTED}; font-size: 13px; background: transparent;")
         lay.addWidget(s, 0, Qt.AlignHCenter)
         grid = QGridLayout()
@@ -1207,10 +1225,16 @@ class EmptyState(QWidget):
             grid.addWidget(b, i // 2, i % 2)
         box = QWidget()
         box.setMaximumWidth(620)
+        self._box = box
         box.setLayout(grid)
         lay.addSpacing(8)
         lay.addWidget(box, 0, Qt.AlignHCenter)
         lay.addStretch(2)
+
+
+    def on_ui_scale(self, s: float) -> None:
+        self._sub.setMaximumWidth(int(560 * max(1.0, s)))
+        self._box.setMaximumWidth(int(620 * max(1.0, s)))
 
 
 # ───────────── 第一次使用的導覽 ─────────────

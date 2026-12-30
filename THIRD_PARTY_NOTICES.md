@@ -79,6 +79,8 @@ Unless required by applicable law or agreed to in writing, software distributed 
 ## Trademarks & Provider Icons
 The model-provider icons in `assets/model_icons/` (e.g. Anthropic Claude, OpenAI, Google Gemini, xAI Grok, Meta Llama, NVIDIA, Alibaba Qwen, DeepSeek) and the "Sign in with Google" button are trademarks of their respective owners. They are shown only to identify which provider a model comes from; Syntra is not affiliated with, endorsed by, or sponsored by these companies. These icons are **not** covered by Syntra's MIT license.
 
+The Gmail, Google Drive, Google Calendar, Google Docs and Google Sheets icons in `assets/google_icons/` are unmodified product icons published by Google. Gmail, Google Drive, Google Calendar, Google Docs and Google Sheets are trademarks of Google LLC. They are used only next to the product name, to show which Google service a button opens. Syntra is not affiliated with, endorsed by, or sponsored by Google.
+
 Fonts: Syntra does not bundle any font files; it uses fonts already installed in Windows.
 
 ---

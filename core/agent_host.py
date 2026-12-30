@@ -20,6 +20,16 @@ from typing import Any, Callable, Dict, List, Optional
 from core.tool_labels import describe_tool_call
 
 
+def free_agent_no(names) -> int:
+    """給人看的代理編號：用沒人用的最小號（關掉 #2、#3 之後，下一個就是 #2）。"""
+    import re
+    used = {int(m.group(1)) for m in (re.search(r"代理 #(\d+)", str(n or "")) for n in names) if m}
+    no = 1
+    while no in used:
+        no += 1
+    return no
+
+
 class HeadlessAgent:
     def __init__(self, agent_id: str, name: str, session_id: str):
         self.agent_id = agent_id
@@ -86,7 +96,7 @@ class AgentHost:
             self._counter += 1
             idx = self._counter
             aid = f"agent_{int(time.time())}_{idx}"
-            agent = HeadlessAgent(aid, name or f"代理 #{idx}", f"headless_{int(time.time())}_{idx}")
+            agent = HeadlessAgent(aid, name or f"代理 #{free_agent_no(a.name for a in self.agents.values())}", f"headless_{int(time.time())}_{idx}")
             self.agents[aid] = agent
             if self.main_id is None:
                 self.main_id = aid

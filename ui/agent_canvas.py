@@ -21,7 +21,7 @@ from PySide6.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
 )
 from PySide6.QtWidgets import (
-    QGraphicsItem, QGraphicsLineItem, QGraphicsObject, QGraphicsPathItem, QGraphicsScene, QGraphicsView,
+    QApplication, QGraphicsItem, QGraphicsLineItem, QGraphicsObject, QGraphicsPathItem, QGraphicsScene, QGraphicsView,
     QHBoxLayout, QMenu, QTabBar, QWidget
 )
 
@@ -35,6 +35,8 @@ MAX_CARD_W, MAX_CARD_H = 780.0, 640.0
 MODEL_CHIP = QRectF(10, 45, CARD_W - 20, 22)  # 卡片上的模型標籤（點一下選模型）
 TOOL_W, TOOL_H = 220.0, 124.0
 PORT_R = 6.5
+PORT_HIT_PX = 18       # 接點可以按的範圍（螢幕像素；畫布縮小時不會跟著變小）
+LINK_SNAP_PX = 60      # 拉線放開時，離卡片這麼近就算連到（螢幕像素）
 RESIZE_GRIP = 18.0
 RESIZE_EDGE = 5.0          # 滑鼠離邊框幾像素內算「在邊框上」，可以拖曳調整大小
 SIDES = ("left", "right", "top", "bottom")
@@ -77,6 +79,9 @@ STATUS_COLORS = {"run": "#FFC979", "err": "#FF8A8A", "wait": "#8FB3FF", "idle": 
 STATE_LABELS = {"run": "執行中", "err": "出錯或額度用完", "wait": "有新回覆", "idle": "待命／完成"}
 _STATE_RANK = {"err": 0, "wait": 1, "run": 2, "idle": 3}
 LOD_SCALE = 0.45   # 縮小到這個比例以下，代理卡片改畫成精簡膠囊
+FIT_MIN_SCALE = 0.4   # 「全部顯示」最多縮到這裡：再小就看不到名字，放不下改用捲動（滾輪仍可自己縮更小）
+GAP_X, GAP_Y = 40.0, 60.0          # 自動排位置時卡片之間的空隙（留得下連線）
+ROW_SCALE = 0.6                    # 一排放幾張：以縮到這個比例時不超出畫布寬度來算
 
 _STATUS = {"RUNNING": ("⏳ 執行中", STATUS_COLORS["run"]), "DONE": ("✅ 完成", STATUS_COLORS["idle"]),
            "ERROR": ("🔴 錯誤", STATUS_COLORS["err"]), "IDLE": ("🟢 待命", STATUS_COLORS["idle"])}
@@ -189,6 +194,7 @@ class _Card(QGraphicsObject):
         self._resizing: bool = False
         self._resize_edges: str = ""
         self._resize_start_pos: QPointF = QPointF()
+        self._link_target = False
         self._resize_start_scene: QPointF = QPointF()
         self._resize_start_size: Tuple[float, float] = (self.w, self.h)
 
@@ -197,8 +203,23 @@ class _Card(QGraphicsObject):
         return self.data["id"]
 
     def boundingRect(self) -> QRectF:
-        m = PORT_R + 4
+        m = max(PORT_R + 5, min(self.w, self.h) / 4) + 2   # 接點外圍也要收得到滑鼠；用最大值，縮放時才不會變
         return QRectF(-m, -m, self.w + 2 * m, self.h + 2 * m)
+
+    def _port_reach(self) -> float:
+        """接點可以按的半徑（畫布座標）。縮小畫布時放大，但最多到卡片短邊的四分之一，中間還要能拖卡片。"""
+        tr = getattr(self.view, "transform", None)
+        z = max(0.05, tr().m11()) if tr is not None else 1.0
+        return max(PORT_R + 5, min(PORT_HIT_PX / z, min(self.w, self.h) / 4))
+
+    def shape(self) -> QPainterPath:
+        path = QPainterPath()
+        path.addRect(QRectF(-RESIZE_EDGE, -RESIZE_EDGE, self.w + 2 * RESIZE_EDGE, self.h + 2 * RESIZE_EDGE))
+        r = min(self._port_reach(), GAP_X / 2)        # 卡片外面最多到兩張卡中間，不會搶到隔壁卡的接點
+        path.setFillRule(Qt.WindingFill)
+        for side in SIDES:
+            path.addEllipse(self.port_local(side), r, r)
+        return path
 
     def port_local(self, side: str) -> QPointF:
         return {"left": QPointF(0, self.h / 2), "right": QPointF(self.w, self.h / 2),
@@ -208,10 +229,11 @@ class _Card(QGraphicsObject):
         return self.mapToScene(self.port_local(side))
 
     def side_at(self, local: QPointF) -> Optional[str]:
-        for side in SIDES:
-            if QLineF(local, self.port_local(side)).length() <= PORT_R + 5:
-                return side
-        return None
+        d, side = min((QLineF(local, self.port_local(x)).length(), x) for x in SIDES)
+        reach = self._port_reach()
+        if not QRectF(0, 0, self.w, self.h).contains(local):
+            reach = min(reach, GAP_X / 2)
+        return side if d <= reach else None
 
     def _in_resize_grip(self, local: QPointF) -> bool:
         return (self.w - RESIZE_GRIP <= local.x() <= self.w + 2) and (self.h - RESIZE_GRIP <= local.y() <= self.h + 2)
@@ -283,7 +305,12 @@ class _Card(QGraphicsObject):
         for side in SIDES:
             p.setPen(QPen(pc("#0b0d13", role="fg"), 2))
             p.setBrush(pc("#22d3ee", role="bg") if side == self._hover_side else pc(color, role="bg"))
-            p.drawEllipse(self.port_local(side), PORT_R, PORT_R)
+            r = PORT_R + (4 if side == self._hover_side else 0)        # 滑到附近就變大，看得出可以拉
+            p.drawEllipse(self.port_local(side), r, r)
+        if self._link_target:                                          # 拉線靠近時整張卡亮起來：放開就會連到它
+            p.setPen(QPen(pc("#22d3ee", role="fg"), 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(0, 0, self.w, self.h), 10, 10)
 
     def _paint_resize_grip(self, p: QPainter):
         grip_col = pc("#38bdf8", role="fg") if (self._hover_resize or self._resizing) else pc(148, 163, 184, 130, role="fg")
@@ -362,6 +389,7 @@ class _Card(QGraphicsObject):
             e.accept()
             return
         super().mouseReleaseEvent(e)
+        self.view._check_messy()
 
     def itemChange(self, change, value):
         if change == QGraphicsItem.ItemPositionHasChanged:
@@ -416,6 +444,23 @@ class AgentCard(_Card):
     def agent_id(self) -> str:
         return self.data["id"]
 
+    @staticmethod
+    def _wrap_name(name: str, fm: QFontMetrics, width: int, max_lines: int) -> List[str]:
+        """照寬度斷行（中文沒有空格也能斷）；超過行數最後一行省略。"""
+        lines, rest = [], name.strip()
+        while rest and len(lines) < max_lines - 1:
+            n = len(rest)
+            while n > 1 and fm.horizontalAdvance(rest[:n]) > width:
+                n -= 1
+            if n < len(rest):
+                cut = rest.rfind(" ", 1, n + 1)
+                n = cut if cut > n // 2 else n
+            lines.append(rest[:n].strip())
+            rest = rest[n:].strip()
+        if rest:
+            lines.append(fm.elidedText(rest, Qt.ElideRight, width))
+        return lines
+
     def _paint_compact(self, p: QPainter):
         """縮得很小時：只畫狀態顏色膠囊＋短名稱（不畫內文／終端），代理很多時也清楚、畫得快。"""
         d = self.data
@@ -433,19 +478,21 @@ class AgentCard(_Card):
         p.setPen(Qt.NoPen)
         p.setBrush(tint)
         p.drawRoundedRect(rect.adjusted(3, 3, -3, -3), radius, radius)
-        dot_r = min(self.h * 0.2, 40.0)
-        cx = 22.0 + dot_r
+        dot_r = min(self.h * 0.12, 26.0)
+        cx = 20.0 + dot_r
         p.setBrush(col)
         p.drawEllipse(QPointF(cx, self.h / 2), dot_r, dot_r)
         f = QFont(p.font())
         f.setBold(True)
-        f.setPixelSize(max(12, int(min(self.h * 0.26, 64.0))))
+        # 縮得越小字畫得越大，螢幕上大約維持 16px；名字最多三行，排不下才省略
+        zoom = max(0.05, self.view.transform().m11())
+        f.setPixelSize(int(max(24.0, min(16.0 / zoom, self.h * 0.28, 64.0))))
         p.setFont(f)
         p.setPen(pc("#f8fafc", role="fg"))
-        left = cx + dot_r + 16.0
+        left = cx + dot_r + 14.0
         name = ("⭐" if d.get("is_master") else "") + str(d.get("name", ""))
-        p.drawText(QRectF(left, 0, self.w - left - 16.0, self.h), Qt.AlignLeft | Qt.AlignVCenter,
-                   QFontMetrics(f).elidedText(name, Qt.ElideRight, int(self.w - left - 16.0)))
+        lines = self._wrap_name(name, QFontMetrics(f), int(self.w - left - 14.0), 3)
+        p.drawText(QRectF(left, 0, self.w - left - 8.0, self.h), Qt.AlignLeft | Qt.AlignVCenter, "\n".join(lines))
         self._paint_ports(p, "#0891b2")
 
     def paint(self, p: QPainter, _opt, _w=None):
@@ -791,6 +838,7 @@ class EdgeItem(QGraphicsPathItem):
 
 class AgentCanvas(QGraphicsView):
     groupsChanged = Signal(object)   # List[CanvasGroup]：群組（或群組狀態）有變才發
+    messyChanged = Signal(bool)      # 排成一長條或卡片互相重疊：提醒使用者可以按「自動排列」
 
     def _apply_theme_bg(self) -> None:
         self.setBackgroundBrush(QBrush(pc("#0b0e15", role="bg")))
@@ -829,6 +877,8 @@ class AgentCanvas(QGraphicsView):
         self._groups_sig = None
         self._struct_sig = None
         self._tool_pairs: List[Tuple[str, str]] = []
+        self.messy: bool = False
+        self._before_arrange: Optional[Dict[str, QPointF]] = None
 
     # ------------------------------------------------ 從工具列拖進來
     @staticmethod
@@ -868,14 +918,190 @@ class AgentCanvas(QGraphicsView):
             siblings = [n["id"] for n in nodes if n.get("parent") == parent]
             i = siblings.index(node["id"]) if node["id"] in siblings else len(siblings)
             base = self.positions[parent]
-            return QPointF(base.x() + (i - (len(siblings) - 1) / 2) * (CARD_W + 30), base.y() + CARD_H + 70)
-        used_x = [pt.x() for k, pt in self.positions.items() if k in self.cards]
-        return QPointF(max(used_x) + CARD_W + 80 if used_x else 0, 0)
+            want = QPointF(base.x() + (i - (len(siblings) - 1) / 2) * (CARD_W + 30), base.y() + CARD_H + 70)
+            if self._is_free(want, CARD_W, CARD_H):
+                return want
+            return self._free_cell(QPointF(base.x(), want.y()), 3)
+        mains = [pt for k, pt in self.positions.items() if k in self.cards]
+        if not mains:
+            return QPointF(0, 0)
+        origin = QPointF(min(pt.x() for pt in mains), min(pt.y() for pt in mains))
+        return self._free_cell(origin, self._columns())
+
+    def _view_size(self) -> Tuple[float, float]:
+        """畫布看得到的大小；還沒顯示過時 Qt 給的是很小的假尺寸，先用一般視窗大小估。"""
+        w, h = self.viewport().width(), self.viewport().height()
+        return (float(w), float(h)) if w >= 300 and h >= 150 else (1200.0, 700.0)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._check_messy()
+
+    def _columns(self) -> int:
+        """新卡片一排放幾張：依畫布寬度，滿了就換行。"""
+        return max(3, int((self._view_size()[0] / ROW_SCALE + GAP_X) // (CARD_W + GAP_X)))
+
+    def _node_rect(self, node_id: str) -> QRectF:
+        pt = self.positions[node_id]
+        card = self.card(node_id)
+        if card is not None:
+            return QRectF(pt.x(), pt.y(), card.w, card.h)
+        w, h = self.sizes.get(node_id) or (CARD_W, CARD_H)
+        return QRectF(pt.x(), pt.y(), float(w), float(h))
+
+    def _is_free(self, pt: QPointF, w: float, h: float) -> bool:
+        r = QRectF(pt.x() - 12, pt.y() - 12, w + 24, h + 24)
+        return not any(r.intersects(self._node_rect(k)) for k in self.positions)
+
+    def _free_cell(self, origin: QPointF, cols: int) -> QPointF:
+        """從 origin 開始一排一排找第一個沒有卡片的位置。"""
+        for i in range(cols * (len(self.positions) * 3 + 2)):
+            pt = QPointF(origin.x() + (i % cols) * (CARD_W + GAP_X), origin.y() + (i // cols) * (CARD_H + GAP_Y))
+            if self._is_free(pt, CARD_W, CARD_H):
+                return pt
+        bottom = max(self._node_rect(k).bottom() for k in self.positions)
+        return QPointF(origin.x(), bottom + GAP_Y)
 
     def _place_tool(self, idx: int) -> QPointF:
         ys = [pt.y() for k, pt in self.positions.items() if k in self.cards]
         top = (min(ys) if ys else 0) - TOOL_H - 70
-        return QPointF(idx * (TOOL_W + 30), top)
+        cols = max(3, int(self._columns() * (CARD_W + GAP_X) // (TOOL_W + 30)))
+        for i in range(idx, idx + cols * (len(self.positions) + 2)):
+            pt = QPointF((i % cols) * (TOOL_W + 30), top - (i // cols) * (TOOL_H + 30))
+            if self._is_free(pt, TOOL_W, TOOL_H):
+                return pt
+        return QPointF((idx % cols) * (TOOL_W + 30), top - (idx // cols) * (TOOL_H + 30))
+
+    # ------------------------------------------------ 自動排列
+    def _arranged(self) -> Dict[str, QPointF]:
+        """把所有卡片排整齊的位置：子代理排在主代理下面，一家人放一起、一排放不下就換行，工具放最上面。
+        試幾種寬度，選縮放後字最大的那一種。只計算，不移動卡片。"""
+        nodes = [n for n in self.model.nodes() if n["id"] in self.cards]
+        ids = {n["id"] for n in nodes}
+        kids: Dict[str, List[str]] = {}
+        roots: List[str] = []
+        for n in nodes:
+            parent = n.get("parent")
+            if parent in ids and parent != n["id"]:
+                kids.setdefault(parent, []).append(n["id"])
+            else:
+                roots.append(n["id"])
+        # 串在一起的代理排在隔壁
+        group_of = {i: g.key for g in self.groups for i in g.ids}
+        order = {g.key: i for i, g in enumerate(self.groups)}
+        roots.sort(key=lambda r: order.get(group_of.get(r), len(order)))
+
+        def rows(items: List[Tuple[str, float, float]], width: float) -> Tuple[Dict[str, QPointF], float, float]:
+            out: Dict[str, QPointF] = {}
+            x = y = row_h = full = 0.0
+            for key, w, h in items:
+                if x > 0 and x + w > width:
+                    x, y, row_h = 0.0, y + row_h + GAP_Y, 0.0
+                out[key] = QPointF(x, y)
+                full = max(full, x + w)
+                x += w + GAP_X
+                row_h = max(row_h, h)
+            return out, full, y + row_h
+
+        blocks: List[Tuple[Dict[str, QPointF], float, float]] = []
+        seen: set = set()
+        for root in roots + [n["id"] for n in nodes]:      # 後半段：資料裡互為上下層的也不會漏掉
+            if root in seen:
+                continue
+            seen.add(root)
+            below, queue = [], [root]
+            while queue:
+                for k in kids.get(queue.pop(0), []):
+                    if k not in seen:
+                        seen.add(k)
+                        below.append(k)
+                        queue.append(k)
+            card = self.cards[root]
+            sub = [(k, self.cards[k].w, self.cards[k].h) for k in below]
+            pos, w, h = rows(sub, 3 * (CARD_W + GAP_X)) if sub else ({}, 0.0, 0.0)
+            shift = QPointF(max(0.0, (card.w - w) / 2), card.h + GAP_Y)
+            local = {k: p + shift for k, p in pos.items()}
+            width = max(card.w, w)
+            local[root] = QPointF((width - card.w) / 2, 0)
+            blocks.append((local, width, card.h + (GAP_Y + h if sub else 0)))
+        tools = [(t, c.w, c.h) for t, c in self.tool_cards.items()]
+        vw, vh = self._view_size()
+        widest = max([b[1] for b in blocks] + [CARD_W])
+        total = sum(b[1] + GAP_X for b in blocks)
+        best, best_scale = {}, -1.0
+        width = widest
+        while True:
+            place, w, h = rows([(str(i), b[1], b[2]) for i, b in enumerate(blocks)], width)
+            tpos, tw, th = rows(tools, max(width, TOOL_W)) if tools else ({}, 0.0, 0.0)
+            head = th + GAP_Y if tools else 0.0
+            scale = min(vw / (max(w, tw) + 80), vh / (h + head + 80), 1.0)
+            # 裝不下時寧可上下捲：寬度塞得進最小可讀比例的優先
+            score = scale if scale >= FIT_MIN_SCALE else min(scale, vw / (max(w, tw) + 80)) * 0.5
+            if score > best_scale + 1e-6:
+                best_scale = score
+                best = {k: p + place[str(i)] for i, b in enumerate(blocks) for k, p in b[0].items()}
+                best.update({t: p - QPointF(0, head) for t, p in tpos.items()})
+            if width >= total:
+                break
+            width += CARD_W + GAP_X
+        return best
+
+    def arrange(self) -> None:
+        """使用者按「自動排列」才會動；右鍵選單可以復原。"""
+        target = self._arranged()
+        if not target:
+            return
+        self._before_arrange = {k: QPointF(p) for k, p in self.positions.items()}
+        self._move_to(target)
+
+    def undo_arrange(self) -> None:
+        if self._before_arrange:
+            old, self._before_arrange = self._before_arrange, None
+            self._move_to(old)
+
+    def _move_to(self, target: Dict[str, QPointF]) -> None:
+        for k, pt in target.items():
+            card = self.card(k)
+            if card is not None:
+                self.positions[k] = pt
+                card.setPos(pt)
+        self._grow_scene()
+        self.fit_all()
+        self._check_messy()
+
+    def _grow_scene(self) -> None:
+        rect = self.scene_.itemsBoundingRect().adjusted(-300, -300, 600, 600)
+        if QApplication.mouseButtons() != Qt.NoButton:      # 正在拖曳：不要把畫面推開
+            rect = rect.united(self.scene_.sceneRect())
+        self.scene_.setSceneRect(rect)
+
+    def _fit_scale(self, rects: List[QRectF]) -> float:
+        box = QRectF()
+        for r in rects:
+            box = box.united(r)
+        vw, vh = self._view_size()
+        return min(vw / (box.width() + 80), vh / (box.height() + 80), 1.0)
+
+    def _check_messy(self) -> None:
+        rects = [self._node_rect(k) for k in list(self.cards) + list(self.tool_cards) if k in self.positions]
+        messy = False
+        for i, a in enumerate(rects):
+            for b in rects[i + 1:]:
+                o = a.intersected(b)
+                if not o.isEmpty() and o.width() * o.height() > 0.15 * min(a.width() * a.height(), b.width() * b.height()):
+                    messy = True
+                    break
+            if messy:
+                break
+        if not messy and len(rects) > 3:
+            now = self._fit_scale(rects)
+            if now < FIT_MIN_SCALE:                       # 縮到看不清楚，而且重排真的會變大才提醒
+                tidy = self._arranged()
+                new = [QRectF(tidy[k], self._node_rect(k).size()) for k in tidy]
+                messy = self._fit_scale(new) > now * 1.3
+        if messy != self.messy:
+            self.messy = messy
+            self.messyChanged.emit(messy)
 
     def refresh(self):
         nodes = self.model.nodes()
@@ -933,7 +1159,8 @@ class AgentCanvas(QGraphicsView):
         self._struct_sig = self._structure_sig(nodes, links, tool_pairs)
         self._update_groups(nodes, links)
         self.apply_group_filter()
-        self.scene_.setSceneRect(self.scene_.itemsBoundingRect().adjusted(-300, -300, 600, 600))
+        self._grow_scene()
+        self._check_messy()
 
     def update_cards(self):
         nodes = self.model.nodes()
@@ -1031,8 +1258,13 @@ class AgentCanvas(QGraphicsView):
 
     def mouseMoveEvent(self, e):
         if self._drag_line is not None:
+            pt = self.mapToScene(e.position().toPoint())
+            target = self._link_target_at(pt)
+            self._mark_target(target)
             line = self._drag_line.line()
-            line.setP2(self.mapToScene(e.position().toPoint()))
+            if target is not None:                 # 靠近卡片：線直接吸到最近的接點
+                pt = min((target.port_scene(x) for x in SIDES), key=lambda q: QLineF(line.p1(), q).length())
+            line.setP2(pt)
             self._drag_line.setLine(line)
             return
         super().mouseMoveEvent(e)
@@ -1040,7 +1272,8 @@ class AgentCanvas(QGraphicsView):
     def mouseReleaseEvent(self, e):
         if self._drag_line is not None:
             pt = e.position().toPoint()  # Qt 6：QMouseEvent.pos() 已棄用
-            target = self._card_at(self.mapToScene(pt))
+            target = self._link_target_at(self.mapToScene(pt))
+            self._mark_target(None)
             src = self._drag_from
             self.scene_.removeItem(self._drag_line)
             self._drag_line, self._drag_from = None, None
@@ -1049,6 +1282,41 @@ class AgentCanvas(QGraphicsView):
                 self.model.connect(src.node_id, target.node_id, self.viewport().mapToGlobal(pt))
             return
         super().mouseReleaseEvent(e)
+
+    _target_card = None
+
+    def _mark_target(self, card: Optional[_Card]) -> None:
+        old = self._target_card
+        if old is card:
+            return
+        self._target_card = card
+        for c, on in ((old, False), (card, True)):
+            if c is not None:
+                try:
+                    c._link_target = on
+                    c.update()
+                except RuntimeError:               # 拉線途中卡片被刪掉
+                    pass
+
+    def _link_target_at(self, pt: QPointF) -> Optional[_Card]:
+        """拉線要連到誰：滑鼠底下的卡片優先，沒有就找附近最近的一張。"""
+        src = self._drag_from
+        hit = self._card_at(pt)
+        if hit is not None and hit is not src:
+            return hit
+        if hit is src:
+            return None
+        reach = LINK_SNAP_PX / max(0.05, self.transform().m11())
+        best, best_d = None, reach
+        for item in self.scene_.items(QRectF(pt.x() - reach, pt.y() - reach, 2 * reach, 2 * reach)):
+            if isinstance(item, _Card) and item.isVisible() and item is not src:
+                q = item.mapFromScene(pt)
+                dx = max(-q.x(), 0, q.x() - item.w)
+                dy = max(-q.y(), 0, q.y() - item.h)
+                d = (dx * dx + dy * dy) ** 0.5
+                if d <= best_d:
+                    best, best_d = item, d
+        return best
 
     def _card_at(self, scene_pt: QPointF) -> Optional[_Card]:
         for item in self.scene_.items(scene_pt):
@@ -1062,8 +1330,19 @@ class AgentCanvas(QGraphicsView):
         scale = self.transform().m11() * factor
         # 代理很多時「全部顯示」可能縮到 0.3 以下：仍要能放大回來，也允許再縮小一點（精簡顯示）
         if (factor > 1 and scale <= 2.5) or (factor < 1 and scale >= 0.08):
-            self.scale(factor, factor)
+            self._zoom_at(e.position().toPoint(), factor)
             self._sync_lod()
+
+    def _zoom_at(self, pt: QPoint, factor: float) -> None:
+        """以滑鼠位置為準縮放，滑鼠底下的東西一定留在滑鼠底下。
+        碰到畫布邊界時 Qt 會把畫面推開，按住卡片縮放的話，卡片就被甩到別的卡片上；所以先把畫布加大再對準。"""
+        keep = self.mapToScene(pt)
+        self.scale(factor, factor)
+        view = self.mapToScene(self.viewport().rect()).boundingRect()
+        center = view.center() + (keep - self.mapToScene(pt))
+        need = QRectF(center.x() - view.width() / 2, center.y() - view.height() / 2, view.width(), view.height())
+        self.scene_.setSceneRect(self.scene_.sceneRect().united(need.adjusted(-20, -20, 20, 20)))
+        self.centerOn(center)
 
     def contextMenuEvent(self, e):
         if self.itemAt(e.pos()) is not None:
@@ -1075,6 +1354,8 @@ class AgentCanvas(QGraphicsView):
         tool_acts = {sub.addAction(text): kind for kind, text in
                      (("note", "📝 便利貼"), ("image", "🖼 圖片"), ("link", "🔗 連結"), ("computer", "🖥 讀取電腦"))}
         a_fit = menu.addAction("🔍 全部顯示")
+        a_tidy = menu.addAction("▦ 自動排列")
+        a_undo = menu.addAction("↩ 復原自動排列") if self._before_arrange else None
         chosen = menu.exec(e.globalPos())
         if chosen is a_new:
             self.model.new_main()
@@ -1082,6 +1363,10 @@ class AgentCanvas(QGraphicsView):
             self.model.add_tool(tool_acts[chosen], scene_pt)
         elif chosen is a_fit:
             self.fit_all()
+        elif chosen is a_tidy:
+            self.arrange()
+        elif a_undo is not None and chosen is a_undo:
+            self.undo_arrange()
 
     def visible_center(self) -> QPointF:
         return self.mapToScene(self.viewport().rect().center())
@@ -1095,9 +1380,22 @@ class AgentCanvas(QGraphicsView):
                 rect = rect.united(card.sceneBoundingRect())
             rect = rect.adjusted(-40, -40, 40, 40)
             self.fitInView(rect, Qt.KeepAspectRatio)
+            center = rect.center()
             if self.transform().m11() > 1.0:
                 self.resetTransform()
-            self.centerOn(rect.center())
+            elif self.transform().m11() < FIT_MIN_SCALE:
+                # 全部塞進來會小到看不到字：停在看得到名字的大小，對準使用中的代理，其餘用捲動看
+                self.resetTransform()
+                self.scale(FIT_MIN_SCALE, FIT_MIN_SCALE)
+                focus = next((c for c in cards if c.data.get("active")), cards[0]).sceneBoundingRect().center()
+                half_w = self.viewport().width() / FIT_MIN_SCALE / 2
+                half_h = self.viewport().height() / FIT_MIN_SCALE / 2
+
+                def clamp(v, lo, hi, half):              # 某個方向放得下就置中；放不下也不要露出一大片空白
+                    return (lo + hi) / 2 if hi - lo <= 2 * half else max(lo + half, min(hi - half, v))
+                center = QPointF(clamp(focus.x(), rect.left(), rect.right(), half_w),
+                                 clamp(focus.y(), rect.top(), rect.bottom(), half_h))
+            self.centerOn(center)
         self._sync_lod()
 
 

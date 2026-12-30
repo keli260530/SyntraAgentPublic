@@ -32,7 +32,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
 
-DEFAULT_REPO = "keli260530/SyntraAgentPoblic"
+DEFAULT_REPO = "keli260530/SyntraAgentPublic"
 ASSET_NAME = "Syntra_Setup.exe"
 SIG_SUFFIX = ".sig.json"
 USER_AGENT = "Syntra-Updater/1.0"

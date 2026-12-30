@@ -10,6 +10,7 @@ import re
 from typing import Any, Dict, List, Tuple
 
 from PySide6.QtCore import QObject, QTimer
+from ui.layout_tools import sub_layouts, widgets_in
 from PySide6.QtWidgets import (QAbstractButton, QAbstractSlider, QAbstractSpinBox, QCheckBox, QComboBox, QFormLayout,
                                QGroupBox, QLabel, QLineEdit, QPlainTextEdit, QRadioButton, QScrollArea, QSlider,
                                QSpinBox, QDoubleSpinBox, QTextEdit, QWidget)
@@ -35,7 +36,7 @@ class DirtyTracker(QObject):
         self._apps_hooked = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.setInterval(0)
+        self._timer.setInterval(120)      # 先讓勾選框馬上變，再算哪些還沒存；連點只算最後一次
         self._timer.timeout.connect(self.refresh_marks)
 
     # ------------------------------------------------------------ 哪些元件要追
@@ -141,14 +142,12 @@ class DirtyTracker(QObject):
                     if isinstance(lb, QLabel):
                         name = _clean(lb.text())
                         break
-                for k in range(L.count()):
-                    it = L.itemAt(k)
-                    if it.layout() is not None:
-                        stack.append(it.layout())
-                    elif it.widget() is w and k > 0:
-                        prev = L.itemAt(k - 1).widget()
-                        if isinstance(prev, QLabel):
-                            name = _clean(prev.text())
+                stack.extend(sub_layouts(L))
+                at = L.indexOf(w)
+                if at > 0:
+                    prev = next((x for x in widgets_in(L) if L.indexOf(x) == at - 1), None)
+                    if isinstance(prev, QLabel):
+                        name = _clean(prev.text())
             if not name:
                 name = _clean(w.accessibleName() or w.toolTip() or getattr(w, "placeholderText", lambda: "")() or "")
         grp = w.parentWidget()
