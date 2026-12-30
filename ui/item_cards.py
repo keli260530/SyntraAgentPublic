@@ -42,7 +42,7 @@ class ItemCard(QFrame):
         if chip_text:
             chip_color = item.get("chip_color") or "#94a3b8"
             chip = QLabel(chip_text)
-            chip.setStyleSheet(f"background: {chip_color}22; color: {chip_color}; border: 1px solid {chip_color}55;"
+            chip.setStyleSheet(f"background: #22{chip_color[1:]}; color: {chip_color}; border: 1px solid #55{chip_color[1:]};"
                                f" border-radius: 9px; padding: 1px 8px; font-size: 11px; font-weight: 600;")
             top.addWidget(chip, 0, Qt.AlignTop)
         col.addLayout(top)

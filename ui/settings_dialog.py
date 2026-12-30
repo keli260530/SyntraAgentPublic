@@ -13,7 +13,7 @@ from PySide6.QtGui import QFont, QIcon
 from PySide6.QtWidgets import (
     QSpinBox, QCheckBox, QComboBox, QDialog, QFormLayout, QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit,
     QMessageBox, QPushButton, QScrollArea, QTabWidget, QVBoxLayout, QWidget, QFileDialog, QListWidget,
-    QListWidgetItem, QTextEdit
+    QListWidgetItem, QTextEdit, QApplication
 )
 
 import os
@@ -38,6 +38,7 @@ from core.app_discovery_and_launcher import (
 from core.i18n import SUPPORTED_LANGUAGES, i18n, t
 from core.settings_manager import SettingsManager
 from scripts.setup_startup_and_shortcut import configure_windows_autostart
+from ui.control_arrows import CONTROL_QSS
 from ui.font_scaler import (
     BASE_FONT_PT,
      WordFontSizeToolbarWidget,
@@ -51,9 +52,37 @@ from ui.font_scaler import (
 )
 
 
+def _user_active(within_s: float = 1.5) -> bool:
+    """使用者剛剛有沒有動滑鼠或鍵盤（問不到就當作沒有）。"""
+    if QApplication.platformName() != "windows":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Info(ctypes.Structure):
+            _fields_ = [("cbSize", wintypes.UINT), ("dwTime", wintypes.DWORD)]
+        info = _Info(ctypes.sizeof(_Info), 0)
+        if not ctypes.windll.user32.GetLastInputInfo(ctypes.byref(info)):
+            return False
+        return ((ctypes.windll.kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) < within_s * 1000
+    except Exception:
+        return False
+
+
+def _grid_cols(ws, limit: int) -> int:
+    from PySide6.QtWidgets import QLabel as _L
+    others = [w for w in ws if not isinstance(w, _L)]
+    need = lambda w: max(w.minimumSizeHint().width(), w.minimumWidth())  # noqa: E731
+    widest = max((need(others[n]) + need(others[n + 1])
+                  for n in range(0, len(others) - 1, 2)), default=0)
+    return 2 if widest + 8 <= limit else 1
+
+
 def _reflow_wide_rows(lay, limit: int) -> None:
-    """把太寬的橫排改成格子：文字標籤佔一整行，其他元件兩個一排（兩個放不下就一個一排）。"""
-    from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel as _L, QSizePolicy as _SP
+    """把太寬的橫排改成格子：文字標籤佔一整行，其他元件兩個一排（兩個放不下就一個一排）。
+    視窗大小改變後會再算一次：變窄就改成一個一排，變寬再改回兩個一排。"""
+    from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel as _L
     i = 0
     while i < lay.count():
         it = lay.itemAt(i)
@@ -61,8 +90,8 @@ def _reflow_wide_rows(lay, limit: int) -> None:
         if sub is None:
             i += 1
             continue
-        if (isinstance(sub, QHBoxLayout) and not sub.property("_syntra_reflowed")
-                and sub.minimumSize().width() > limit and isinstance(lay, QBoxLayout)):
+        done = bool(sub.property("_syntra_reflowed"))
+        if isinstance(lay, QBoxLayout) and (done or isinstance(sub, QHBoxLayout) and sub.minimumSize().width() > limit):
             ws = []
             for k in range(sub.count()):
                 w = sub.itemAt(k).widget()
@@ -71,17 +100,15 @@ def _reflow_wide_rows(lay, limit: int) -> None:
                 elif sub.itemAt(k).layout() is not None:
                     ws = None          # 裡面還有巢狀排版就不動，避免拆壞
                     break
-            if ws and len(ws) >= 2:
+            cols = _grid_cols(ws, limit) if ws else 0
+            if ws and len(ws) >= 2 and not (done and sub.property("_syntra_cols") == cols):
                 while sub.count():
                     sub.takeAt(0)
                 grid = QGridLayout()
                 grid.setProperty("_syntra_reflowed", True)
+                grid.setProperty("_syntra_cols", cols)
                 grid.setHorizontalSpacing(8)
                 grid.setVerticalSpacing(6)
-                others = [w for w in ws if not isinstance(w, _L)]
-                widest_pair = max((others[n].minimumSizeHint().width() + others[n + 1].minimumSizeHint().width()
-                                   for n in range(0, len(others) - 1, 2)), default=0)
-                cols = 2 if widest_pair + 8 <= limit else 1
                 row = col = 0
                 for w in ws:
                     if isinstance(w, _L):
@@ -309,7 +336,7 @@ class SettingsDialog(QDialog):
                 background: rgba(255, 255, 255, 0.12);
                 color: #ffffff;
             }
-        """)
+        """ + CONTROL_QSS)
         # 先把整個視窗的樣式表依字級縮放好再建子元件：若等幾百個元件都建好才替換根樣式表，
         # Qt 會把所有子元件重新套一次樣式，打開設定要多卡好幾百毫秒
         _orig_qss = self.styleSheet()
@@ -322,6 +349,7 @@ class SettingsDialog(QDialog):
         self._build_ui()
         self._initial_tab = initial_tab_index
         self._built = False
+        self._step_waits = 0
         if incremental:
             self._step_timer = QTimer(self)
             self._step_timer.setSingleShot(True)
@@ -334,8 +362,17 @@ class SettingsDialog(QDialog):
     def _run_one_step(self) -> None:
         if self._built:
             return
+        # 使用者正在點、正在打字就先等：預先建立每一步要零點幾秒，會讓他覺得切換功能卡卡的
+        if self._step_waits < 90 and _user_active():
+            self._step_waits += 1
+            self._step_timer.start(1000)
+            return
+        self._step_timer.setInterval(30)
         if self._tab_steps:
+            n = self.tabs.count()
             self._tab_steps.pop(0)()
+            for i in range(n, self.tabs.count()):   # 每建一頁就先縮放好，不要最後一次做幾百個元件
+                apply_scale_to_widget_tree(self.tabs.widget(i), current_app_scale())
             self._step_timer.start()
         else:
             self.ensure_built()
@@ -425,6 +462,24 @@ class SettingsDialog(QDialog):
             if not cb.toolTip():
                 cb.setToolTip(txt)
             cb.setText(_split_lines(txt, width))
+        for box in self.findChildren(QGroupBox):
+            # 群組標題不會換行，太長會把整頁撐寬、右邊被切掉：放不下就截短，完整標題放提示
+            full = box.property("_syntra_full_title")
+            if full is None or box.title() != box.property("_syntra_short_title"):
+                full = box.title()
+                try:
+                    from ui.ui_translate import tr as _tr
+                    full = _tr(full)
+                except Exception:
+                    pass
+                box.setProperty("_syntra_full_title", full)
+            fm = box.fontMetrics()
+            short = fm.elidedText(full, Qt.ElideRight, max(200, int((self.width() - 150) * 0.85)))
+            box.setProperty("_syntra_short_title", short)
+            if box.title() != short:
+                box.setTitle(short)
+            if short != full and not box.toolTip():
+                box.setToolTip(full)
         for combo in self.findChildren(_QCombo):
             # 下拉選單不要因為選項文字很長就把整頁撐寬
             combo.setSizeAdjustPolicy(_QCombo.AdjustToMinimumContentsLengthWithIcon)
@@ -443,6 +498,16 @@ class SettingsDialog(QDialog):
     def showEvent(self, e):  # noqa: N802
         super().showEvent(e)
         self._fit_page_width()
+
+    def resizeEvent(self, e):  # noqa: N802
+        super().resizeEvent(e)
+        if self.isVisible():        # 拖曳視窗大小時不要每一下都重排，停下來再做一次
+            if getattr(self, "_fit_timer", None) is None:
+                self._fit_timer = QTimer(self)
+                self._fit_timer.setSingleShot(True)
+                self._fit_timer.setInterval(120)
+                self._fit_timer.timeout.connect(self._fit_page_width)
+            self._fit_timer.start()
 
     def _build_ui(self):
         main_layout = QVBoxLayout(self)
@@ -1009,17 +1074,24 @@ class SettingsDialog(QDialog):
             QMessageBox.warning(self, "解除安裝 Syntra", res["message"])
 
     def _on_dialog_font_step(self, step: int):
-        new_pt = next_word_size(current_app_pt(), step)
+        host = self.parent()                                     # 連點時以「剛按到的大小」繼續加減
+        new_pt = next_word_size(getattr(host, "ui_font_pt", None) or current_app_pt(), step)
         self._on_dialog_font_pt_changed(new_pt)
 
     def _on_dialog_font_pt_changed(self, pt: float):
         self.word_font_toolbar.set_font_pt(pt)
         self.word_zoom_slider.set_font_pt(pt)
-        if self.parent() is not None and hasattr(self.parent(), "set_ui_font_size"):
-            self.parent().set_ui_font_size(pt)
+        host = self.parent()
+        if host is not None and hasattr(host, "request_ui_font_size"):
+            host.request_ui_font_size(pt, done=self._after_font_change)   # 分段套用，連點不會卡住
+            return
         apply_scale_to_widget_tree(self, pt_to_scale(pt))
+        self._after_font_change()
+
+    def _after_font_change(self):
         if getattr(self, "embedded_api_panel", None) is not None:
             self.embedded_api_panel.refresh_table_metrics()
+        self._fit_page_width()
 
     def _create_api_tab(self) -> QWidget:
         """直接內嵌完整 API Key 智慧管理器，移除多餘的二層跳轉中轉頁。"""
@@ -1037,7 +1109,8 @@ class SettingsDialog(QDialog):
                     parent=self,
                     embedded=True,
                 )
-                layout.addWidget(self.embedded_api_panel, stretch=1)
+                # 視窗矮或字放大時上下捲，不要把按鈕壓扁
+                layout.addWidget(self._wrap_scroll(self.embedded_api_panel), stretch=1)
                 return widget
             except Exception:
                 self.embedded_api_panel = None

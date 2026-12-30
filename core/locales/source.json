@@ -2584,6 +2584,12 @@
 "ui/agent_team_extras.py"
 ]
 },
+"↩ 復原自動排列": {
+"fmt": false,
+"files": [
+"ui/agent_canvas.py"
+]
+},
 "↩ 解除掛載（變回主代理）": {
 "fmt": false,
 "files": [
@@ -2875,6 +2881,13 @@
 "desktop_app.py"
 ]
 },
+"▦ 自動排列": {
+"fmt": false,
+"files": [
+"ui/agent_canvas.py",
+"ui/agent_team_extras.py"
+]
+},
 "▶ ⚙️ 進階網路選項（自建或中轉站才需要）": {
 "fmt": false,
 "files": [
@@ -3090,18 +3103,6 @@
 "fmt": false,
 "files": [
 "ui/onboarding_wizard.py"
-]
-},
-"♿ 已成功提取無障礙控制項樹 (共 {0} 個元素)，已帶入對話框！": {
-"fmt": true,
-"files": [
-"desktop_app.py"
-]
-},
-"♿ 提取無障礙語意樹": {
-"fmt": false,
-"files": [
-"desktop_app.py"
 ]
 },
 "⚔️ 反擊紀錄": {
@@ -3476,6 +3477,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"⚡ 停止可疑的系統工具程式": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "⚡ 優先併入 · ": {
 "fmt": false,
 "files": [
@@ -3495,12 +3502,6 @@
 ]
 },
 "⚡ 免密碼本機 Chrome 一鍵快速同步": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"⚡ 全機記憶體反射式注入深度排查": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -3608,6 +3609,18 @@
 "desktop_app.py"
 ]
 },
+"⚡ 檢查並修復 Windows 系統": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"⚡ 檢查有沒有程式被惡意植入": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "⚡ 测试连接": {
 "fmt": false,
 "files": [
@@ -3639,19 +3652,7 @@
 "desktop_app.py"
 ]
 },
-"⚡ 立即執行作業系統全面心肺復甦 (CPR 救活)": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "⚡ 終止可疑程式": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"⚡ 記憶體掃描並擊殺高危 LOLBins": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -4963,6 +4964,7 @@
 "下載": {
 "fmt": false,
 "files": [
+"ui/file_dialog_sidebar.py",
 "ui/update_ui.py"
 ]
 },
@@ -5402,6 +5404,12 @@
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
+]
+},
+"位置：": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "低延遲即時互動串流": {
@@ -6035,7 +6043,8 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py",
-"ui/credential_vault_panel.py"
+"ui/credential_vault_panel.py",
+"ui/file_dialog_sidebar.py"
 ]
 },
 "儲存並套用": {
@@ -6158,12 +6167,6 @@
 "ui/model_selector_popup.py"
 ]
 },
-"免費下載": {
-"fmt": false,
-"files": [
-"ui/speech_packs_ui.py"
-]
-},
 "免費開發者試用額度，提供多款開源旗艦模型": {
 "fmt": false,
 "files": [
@@ -6215,7 +6218,8 @@
 "全選": {
 "fmt": false,
 "files": [
-"ui/app_consent_dialog.py"
+"ui/app_consent_dialog.py",
+"ui/speech_packs_ui.py"
 ]
 },
 "全部": {
@@ -6476,12 +6480,6 @@
 "desktop_app.py"
 ]
 },
-"利用 Windows 無障礙 API (UIA) 提取目前視窗結構樹與按鈕文字，代替傳統畫面截圖！": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "刪除": {
 "fmt": false,
 "files": [
@@ -6665,6 +6663,12 @@
 "ui/model_selector_popup.py"
 ]
 },
+"勾選你會說的語言，再按「安裝選取的語言」。": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "勾選要開放給 Syntra 的 Google 功能。登入時只會向 Google 要求勾選的權限；<b>變更後需按「套用並重新登入」才會生效</b>。": {
 "fmt": false,
 "files": [
@@ -6747,6 +6751,12 @@
 "fmt": true,
 "files": [
 "desktop_app.py"
+]
+},
+"卡片排得太長或疊在一起，按「自動排列」就會排整齊": {
+"fmt": false,
+"files": [
+"ui/agent_team_extras.py"
 ]
 },
 "即時主動防禦哨兵": {
@@ -6849,6 +6859,7 @@
 "ui/agent_team_extras.py",
 "ui/ai_bridge_ui.py",
 "ui/credential_vault_panel.py",
+"ui/file_dialog_sidebar.py",
 "ui/note_dialog.py",
 "ui/settings_dialog.py",
 "ui/syntra_evolution_hub.py",
@@ -7325,6 +7336,12 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
+]
+},
+"圖片": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "圖片 (*.png *.jpg *.jpeg *.bmp *.gif *.webp)": {
@@ -8088,6 +8105,12 @@
 "core/permissions.py"
 ]
 },
+"安裝選取的語言": {
+"fmt": false,
+"files": [
+"ui/speech_packs_ui.py"
+]
+},
 "完全離線免 API Key，選擇模型時自動喚醒 ollama serve": {
 "fmt": false,
 "files": [
@@ -8830,6 +8853,12 @@
 "ui/ai_bridge_ui.py"
 ]
 },
+"已讀出這個視窗的內容（{0} 項），放進輸入框了": {
+"fmt": true,
+"files": [
+"desktop_app.py"
+]
+},
 "已送出中止給代理終端。": {
 "fmt": false,
 "files": [
@@ -9338,6 +9367,12 @@
 "desktop_app.py"
 ]
 },
+"我的資料夾": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
+]
+},
 "我知道了，关闭说明": {
 "fmt": false,
 "files": [
@@ -9623,6 +9658,12 @@
 "ui/ai_activity_panel.py"
 ]
 },
+"把所有卡片排整齊：子代理放在主代理下面，一排放不下就換行。\n（在畫布空白處按右鍵可以復原）": {
+"fmt": false,
+"files": [
+"ui/agent_team_extras.py"
+]
+},
 "把所有卡片縮放到畫面內": {
 "fmt": false,
 "files": [
@@ -9687,6 +9728,12 @@
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
+]
+},
+"把選取視窗裡的文字和按鈕讀出來，放進輸入框給 AI 看；不用截圖，字也不會認錯。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "抓取中…": {
@@ -10308,6 +10355,12 @@
 "ui/google_page_simple.py"
 ]
 },
+"文件": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
+]
+},
 "文字大小": {
 "fmt": false,
 "files": [
@@ -10563,12 +10616,6 @@
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
-]
-},
-"更新": {
-"fmt": false,
-"files": [
-"ui/speech_packs_ui.py"
 ]
 },
 "更新並重開": {
@@ -11192,7 +11239,8 @@
 "桌面": {
 "fmt": false,
 "files": [
-"ui/agent_team_ui.py"
+"ui/agent_team_ui.py",
+"ui/file_dialog_sidebar.py"
 ]
 },
 "桌面助手": {
@@ -11324,6 +11372,7 @@
 "檔案": {
 "fmt": false,
 "files": [
+"ui/file_dialog_sidebar.py",
 "ui/shell_v2_install.py"
 ]
 },
@@ -11337,6 +11386,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"檔案名稱：": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "檔案已不在原位置": {
@@ -11380,6 +11435,12 @@
 "fmt": false,
 "files": [
 "ui/default_apps_panel.py"
+]
+},
+"檔案類型：": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "檢查中…": {
@@ -11592,6 +11653,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"正在安裝：{0}（{1}/{2}）": {
+"fmt": true,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "正在念回答時再按一次：打斷它，馬上換你說。": {
@@ -11976,6 +12043,12 @@
 "fmt": false,
 "files": [
 "ui/shell_v2.py"
+]
+},
+"沒有裝成功：{0}\n{1}": {
+"fmt": true,
+"files": [
+"ui/speech_packs_ui.py"
 ]
 },
 "沒有變更（備份失敗或沒有權限）": {
@@ -12980,6 +13053,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"磁碟": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "禁止": {
@@ -14775,10 +14854,22 @@
 "ui/dlc_manager_dialog.py"
 ]
 },
+"資料夾": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
+]
+},
 "資料夾保護": {
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"資料夾：": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "起動時に新しいバージョンを確認し、バックグラウンドでダウンロードしてから更新するか確認します。「設定 → 一般と言語」で自動ダウンロードをオフにできます。": {
@@ -15380,6 +15471,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"選擇": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
+]
+},
 "選擇介面語言（即時生效）": {
 "fmt": false,
 "files": [
@@ -15829,6 +15926,12 @@
 "fmt": false,
 "files": [
 "desktop_app.py"
+]
+},
+"開啟": {
+"fmt": false,
+"files": [
+"ui/file_dialog_sidebar.py"
 ]
 },
 "開啟 AI 連線前，請先確認": {
@@ -18301,6 +18404,12 @@
 "desktop_app.py"
 ]
 },
+"📄 讀取這個視窗的內容": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "📄 選檔案": {
 "fmt": false,
 "files": [
@@ -18977,6 +19086,12 @@
 "desktop_app.py"
 ]
 },
+"🔍 找出並擋下有漏洞的驅動程式": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "🔍 掃描「下載」區": {
 "fmt": false,
 "files": [
@@ -18990,18 +19105,6 @@
 ]
 },
 "🔍 掃毒": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"🔍 排查並阻斷系統內 BYOVD 漏洞驅動": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"🔍 排查本機外連 (LOLBins)": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -19041,6 +19144,12 @@
 "fmt": false,
 "files": [
 "ui/model_selector_popup.py"
+]
+},
+"🔍 檢查可疑的對外連線": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "🔍 檢查對外連線": {
@@ -19349,12 +19458,6 @@
 "ui/agent_team_ui.py"
 ]
 },
-"🔒 啟用核心防寫鎖 (Kernel Lock)": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "🔒 尚未安裝套件。": {
 "fmt": false,
 "files": [
@@ -19386,6 +19489,12 @@
 ]
 },
 "🔒 重新鎖定自身檔案": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"🔒 鎖住程式檔案，防止被竄改": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -20027,12 +20136,6 @@
 "ui/settings_dialog.py"
 ]
 },
-"🚀 執行 CDR 深度清洗重構": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "🚀 已直接開啟：{0}": {
 "fmt": true,
 "files": [
@@ -20670,8 +20773,7 @@
 "🤖 代理 #{0}": {
 "fmt": true,
 "files": [
-"desktop_app.py",
-"ui/syntra_evolution_hub.py"
+"desktop_app.py"
 ]
 },
 "🤖 智慧自動路由": {
@@ -20890,6 +20992,12 @@
 "fmt": false,
 "files": [
 "ui/agent_team_ui.py"
+]
+},
+"🧹 清除檔案裡的危險內容": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "🧼 檔案清洗（去除惡意內容）": {

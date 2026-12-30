@@ -550,7 +550,7 @@ internal class ModernWizardForm : Form
 
             UpdateProgress("正在釋放程式與內建獨立執行環境...", 30);
             Installer.ExtractPayload(installPath, (done, total) =>
-                UpdateProgress("正在釋放檔案... " + done + " / " + total, 30 + (int)(52L * done / Math.Max(1, total))));
+                UpdateProgress("正在更新程式檔案... " + done + " / " + total, 30 + (int)(52L * done / Math.Max(1, total))));
 
             UpdateProgress("正在寫入安裝組態...", 85);
             Installer.SaveConfiguration(installPath, optLicenseKey);
@@ -665,6 +665,76 @@ internal static class Installer
         catch { }
     }
 
+    // 更新時絕不碰的項目：使用者資料，以及由 DLC 自己更新的資料夾
+    private static readonly string[] NeverReplace = {
+        "data", "user_profile", "skills", "logs", "speech_packs",
+        "modules", "dlc", "official_security_shield", "guardian", "drivers",
+        "install_manifest.txt", "Uninstall.bat"
+    };
+    private const string DlcCoreFile = @"core\self_defense_immortal.py";   // 官方 DLC 放在 core 裡的檔案，換新版時要留著
+    private const string NewDir = ".new", OldDir = ".old";
+
+    private static bool Has(string[] list, string name)
+    {
+        foreach (string x in list) if (string.Equals(x, name, StringComparison.OrdinalIgnoreCase)) return true;
+        return false;
+    }
+
+    /// <summary>這個資料夾裡是不是已經裝好的 Syntra。不是的話（例如使用者自己的資料夾、原始碼專案）只加檔案、不清任何東西。</summary>
+    private static bool IsExistingInstall(string root)
+    {
+        if (Directory.Exists(Path.Combine(root, ".git")) || File.Exists(Path.Combine(root, ".git"))) return false;
+        return File.Exists(Path.Combine(root, "Syntra.exe")) && Directory.Exists(Path.Combine(root, "runtime")) &&
+               Directory.Exists(Path.Combine(root, "core"));
+    }
+
+    private static void MoveAny(string from, string to)
+    {
+        for (int i = 0; ; i++)
+        {
+            try
+            {
+                if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to);
+                return;
+            }
+            catch (Exception)
+            {
+                if (i >= 9) throw;           // 防毒軟體掃描或程式剛關閉時會短暫鎖住，等一下再試
+                Thread.Sleep(300);
+            }
+        }
+    }
+
+    private static bool Exists(string p) { return Directory.Exists(p) || File.Exists(p); }
+
+    private static void DeleteAny(string p)
+    {
+        try
+        {
+            if (File.Exists(p)) { File.SetAttributes(p, FileAttributes.Normal); File.Delete(p); return; }
+            if (!Directory.Exists(p)) return;
+            if ((File.GetAttributes(p) & FileAttributes.ReparsePoint) != 0) { Directory.Delete(p, false); return; }   // 只刪連結本身
+            foreach (string f in Directory.GetFiles(p)) DeleteAny(f);
+            foreach (string d in Directory.GetDirectories(p)) DeleteAny(d);
+            Directory.Delete(p, false);
+        }
+        catch { }
+    }
+
+    /// <summary>上次更新到一半停電或被關掉：把還沒換好的舊檔放回去。</summary>
+    private static void RecoverInterrupted(string root)
+    {
+        string old = Path.Combine(root, OldDir);
+        if (Directory.Exists(old))
+            foreach (string o in Directory.GetFileSystemEntries(old))
+            {
+                string back = Path.Combine(root, Path.GetFileName(o));
+                if (!Exists(back)) MoveAny(o, back);
+            }
+        DeleteAny(old);
+        DeleteAny(Path.Combine(root, NewDir));
+    }
+
     public static void ExtractPayload(string installPath, Action<int, int> progress)
     {
         Assembly asm = Assembly.GetExecutingAssembly();
@@ -677,37 +747,100 @@ internal static class Installer
         // 記錄安裝放進去的最上層項目，解除安裝時（安裝在非專用資料夾）只刪這些
         var topLevel = new List<string>();
         bool dataExisted = Directory.Exists(Path.Combine(root, "data"));
-        using (Stream stream = asm.GetManifestResourceStream(resourceName))
-        using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Read))
+        if (Directory.Exists(Path.Combine(root, OldDir)) && File.Exists(Path.Combine(root, "install_manifest.txt"))) RecoverInterrupted(root);
+        bool upgrade = IsExistingInstall(root);
+        // 更新：先完整解到旁邊，全部成功才開始換；解壓失敗（磁碟滿、檔案損壞）時舊版原封不動
+        string stage = upgrade ? Path.Combine(root, NewDir) + "\\" : root;
+        if (upgrade) { DeleteAny(stage.TrimEnd('\\')); Directory.CreateDirectory(stage); }
+        try
         {
-            int total = zip.Entries.Count, done = 0;
-            foreach (ZipArchiveEntry entry in zip.Entries)
+            using (Stream stream = asm.GetManifestResourceStream(resourceName))
+            using (ZipArchive zip = new ZipArchive(stream, ZipArchiveMode.Read))
             {
-                done++;
-                string rel = entry.FullName.Replace('\\', '/');
-                string target = Path.GetFullPath(Path.Combine(root, rel));
-                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
-                string top = rel.Split('/')[0];
-                if (top.Length > 0 && !topLevel.Contains(top)) topLevel.Add(top);
-                if (rel.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
-                if (Array.IndexOf(KeepIfExists, rel) >= 0 && File.Exists(target)) continue;
-                Directory.CreateDirectory(Path.GetDirectoryName(target));
-                entry.ExtractToFile(target, true);
-                if (progress != null && (done % 200 == 0 || done == total)) progress(done, total);
+                int total = zip.Entries.Count, done = 0;
+                foreach (ZipArchiveEntry entry in zip.Entries)
+                {
+                    done++;
+                    string rel = entry.FullName.Replace('\\', '/');
+                    string top = rel.Split('/')[0];
+                    string baseDir = upgrade && !Has(NeverReplace, top) ? stage : root;
+                    string target = Path.GetFullPath(Path.Combine(baseDir, rel));
+                    if (!target.StartsWith(baseDir, StringComparison.OrdinalIgnoreCase)) continue;
+                    if (top.Length > 0 && !topLevel.Contains(top)) topLevel.Add(top);
+                    if (rel.EndsWith("/")) { Directory.CreateDirectory(target); continue; }
+                    // 使用者資料與 DLC：已經有的一律不覆蓋
+                    if ((Has(NeverReplace, top) || Array.IndexOf(KeepIfExists, rel) >= 0) && File.Exists(target)) continue;
+                    Directory.CreateDirectory(Path.GetDirectoryName(target));
+                    entry.ExtractToFile(target, true);
+                    if (progress != null && (done % 200 == 0 || done == total)) progress(done, total);
+                }
             }
+            if (upgrade) SwapInNewVersion(root, topLevel);
         }
-        WriteManifest(root, topLevel, dataExisted);
+        finally
+        {
+            if (upgrade) DeleteAny(stage.TrimEnd('\\'));
+        }
+        WriteManifest(root, topLevel, dataExisted, upgrade);
     }
 
-    private static void WriteManifest(string root, List<string> topLevel, bool dataExisted)
+    /// <summary>把舊程式整批移開、換上新的。中途任何一步失敗就全部放回去，舊版照樣能用。</summary>
+    private static void SwapInNewVersion(string root, List<string> topLevel)
+    {
+        string stage = Path.Combine(root, NewDir), old = Path.Combine(root, OldDir);
+        DeleteAny(old);
+        Directory.CreateDirectory(old);
+        var names = new List<string>();
+        foreach (string t in topLevel) if (!Has(NeverReplace, t)) names.Add(t);
+        foreach (string t in ReadManifestNames(root))        // 舊版有、新版已經拿掉的項目也要清掉
+            if (!Has(NeverReplace, t) && !names.Exists(x => string.Equals(x, t, StringComparison.OrdinalIgnoreCase))) names.Add(t);
+        var movedOut = new List<string>();
+        var movedIn = new List<string>();
+        try
+        {
+            string dlc = Path.Combine(root, DlcCoreFile), dlcNew = Path.Combine(stage, DlcCoreFile);
+            if (File.Exists(dlc) && !File.Exists(dlcNew) && Directory.Exists(Path.GetDirectoryName(dlcNew))) File.Copy(dlc, dlcNew);
+            foreach (string t in names)
+            {
+                string cur = Path.Combine(root, t), next = Path.Combine(stage, t);
+                if (Exists(cur)) { MoveAny(cur, Path.Combine(old, t)); movedOut.Add(t); }
+                if (Exists(next)) { MoveAny(next, cur); movedIn.Add(t); }
+            }
+        }
+        catch (Exception ex)
+        {
+            foreach (string t in movedIn) { try { MoveAny(Path.Combine(root, t), Path.Combine(stage, t)); } catch { } }
+            foreach (string t in movedOut) { try { MoveAny(Path.Combine(old, t), Path.Combine(root, t)); } catch { } }
+            if (Directory.GetFileSystemEntries(old).Length == 0) DeleteAny(old);
+            throw new IOException("有檔案正被使用，這次沒有更新，已經放回原本的版本。請關閉 Syntra 後再試一次。\n（" + ex.Message + "）", ex);
+        }
+        DeleteAny(old);
+    }
+
+    private static List<string> ReadManifestNames(string root)
+    {
+        var names = new List<string>();
+        try
+        {
+            foreach (string raw in File.ReadAllLines(Path.Combine(root, "install_manifest.txt"), Encoding.UTF8))
+            {
+                string l = raw.Trim();
+                if (l.Length == 0 || l.StartsWith("#") || l.IndexOfAny(new[] { '\\', '/', ':' }) >= 0 || l == "." || l == "..") continue;
+                if (!names.Contains(l)) names.Add(l);
+            }
+        }
+        catch { }
+        return names;
+    }
+
+    private static void WriteManifest(string root, List<string> topLevel, bool dataExisted, bool replaced)
     {
         try
         {
             string mf = Path.Combine(root, "install_manifest.txt");
             var names = new List<string>();
-            if (File.Exists(mf))   // 升級安裝：保留舊清單的項目
-                foreach (string l in File.ReadAllLines(mf, Encoding.UTF8))
-                    if (l.Trim().Length > 0 && !l.StartsWith("#") && !names.Contains(l.Trim())) names.Add(l.Trim());
+            foreach (string l in ReadManifestNames(root))   // 升級安裝：保留舊清單裡還在的項目
+                if (!replaced || Exists(Path.Combine(root, l))) names.Add(l);
             foreach (string t in topLevel) if (!names.Contains(t)) names.Add(t);
             if (!dataExisted && !names.Contains("data")) names.Add("data");
             foreach (string t in new[] { "Uninstall.bat", "install_manifest.txt" }) if (!names.Contains(t)) names.Add(t);
@@ -724,6 +857,7 @@ internal static class Installer
             string configDir = Path.Combine(installPath, "data");
             Directory.CreateDirectory(configDir);
             string configFile = Path.Combine(configDir, "install_config.json");
+            if (string.IsNullOrEmpty(licenseKey) && File.Exists(configFile)) return;   // 更新時沒重新填授權碼：保留原本的
             string safeKey = (licenseKey ?? "").Replace("\\", "").Replace("\"", "");
             string json = "{\r\n  \"install_version\": \"1.0.0\",\r\n  \"edition\": \"mit-core\",\r\n  \"license_token\": \"" + safeKey + "\"\r\n}\r\n";
             File.WriteAllText(configFile, json, Encoding.UTF8);
