@@ -49,12 +49,14 @@
 |---|---|---|---|
 | 主程式（多代理、文書、桌面操作、MCP、基本安全防護） | 內建，MIT 開源 | 免費 | 安裝就有 |
 | 語音輸入與即時通話 | 內建，MIT 開源 | 免費（使用你自己的模型金鑰） | 程式已包含，正式版推出前預設關閉 |
-| 辨識語言包（14 種語言） | 選用資料，不是模型 | 免費 | 需要時下載，**尚未開放下載** |
+| 辨識語言包（14 種語言） | 選用資料，不是模型 | 免費 | 見下方說明，安裝版**尚未開放下載** |
 | 學術文獻與引用管家 | DLC | 免費 | 需要時下載，**尚未開放下載** |
 | 個人財務與記帳管家 | DLC | 免費 | 需要時下載，**尚未開放下載** |
 | 健康與習慣打卡教練 | DLC | 免費 | 需要時下載，**尚未開放下載** |
 | Security Shield 進階安全防護 | DLC，閉源 | 付費，一次買斷 | [官方 DLC 頁](https://syntraagent.keli260530.workers.dev/dlc-official.html) |
 | Guardian 行為式防毒 | DLC，閉源 | 與 Security Shield 共用授權 | 需要時下載，**尚未開放下載** |
+
+**辨識語言包怎麼裝**：打開「設定 → 語音對話 → 下載辨識語言包（免費）」，在你說的語言旁按「免費下載」，只裝需要的那一種就好，不用重新啟動。不裝也能使用語音，裝了比較不會聽錯 AI 和軟體名稱。用 `git clone` 取得原始碼的人，檔案已經在 `speech_packs/`，按同一個按鈕就會直接安裝。
 
 ### 🚀 快速安裝與啟動
 
@@ -106,12 +108,14 @@ The installer contains only the main application. **No DLC is preinstalled**: do
 |---|---|---|---|
 | Main application (multi-agent, documents, desktop control, MCP, basic protection) | Built in, MIT | Free | Included |
 | Voice input and live calls | Built in, MIT | Free (uses your own model keys) | Included, off by default until the formal release |
-| Speech recognition packs (14 languages) | Optional data, not a model | Free | On demand, **not available for download yet** |
+| Speech recognition packs (14 languages) | Optional data, not a model | Free | See below; **not yet downloadable in the installed version** |
 | Academic research and citations | DLC | Free | On demand, **not available for download yet** |
 | Personal finance and bookkeeping | DLC | Free | On demand, **not available for download yet** |
 | Health and habit coach | DLC | Free | On demand, **not available for download yet** |
 | Security Shield | DLC, closed source | Paid, one-time | [Official DLC page](https://syntraagent.keli260530.workers.dev/dlc-official.html) |
 | Guardian behavioral antimalware | DLC, closed source | Shares the Security Shield license | On demand, **not available for download yet** |
+
+**Installing a speech recognition pack**: open Settings → voice section → download speech recognition packs, then choose the free download next to the language you speak. One pack is enough and no restart is needed. Voice works without a pack; a pack reduces misheard AI and app names. If you cloned the source, the files are already in `speech_packs/` and the same button installs them directly.
 
 ### 🚀 Quick Start
 
