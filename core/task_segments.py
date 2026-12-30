@@ -20,9 +20,14 @@ TOOL_SPEC: Dict[str, Any] = {
     "description": (
         "工作有好幾個階段（例如蒐集資料→整理成表→做成報告→寄出前檢查）時使用，簡單的工作不要用。"
         "action=plan：開始前把工作分成 2～8 段。action=finish：做完一段時呼叫，附上 checks 讓系統檢查；"
-        "沒通過就只重做那一段，已通過的不要動。action=status：看進度。"),
+        "沒通過就只重做那一段，已通過的不要動。action=status：看進度。"
+        "寫程式、有明確對錯可以驗證的工作：先把驗收測試寫好，用 action=lock_tests 上鎖，再開始寫成品（不用先 plan）；"
+        "上鎖後不能改測試，系統會自己執行它。測試本身寫錯才用 action=unlock_tests 請使用者決定。"),
     "parameters": {"type": "object", "properties": {
-        "action": {"type": "string", "enum": ["plan", "finish", "status"]},
+        "action": {"type": "string", "enum": ["plan", "finish", "status", "lock_tests", "unlock_tests"]},
+        "tests": {"type": "array", "items": {"type": "string"},
+                  "description": "lock_tests 用：驗收測試檔的完整路徑（Python）。要涵蓋每一條要求與邊界情況"},
+        "reason": {"type": "string", "description": "unlock_tests 用：測試哪裡寫錯、應該是什麼（會給使用者看）"},
         "segments": {"type": "array", "items": {"type": "string"}, "description": "plan 用：每段要完成什麼，依順序"},
         "segment": {"type": "integer", "description": "finish 用：第幾段（從 1 開始）"},
         "checks": {"type": "array", "description": "finish 用：怎麼確認這段真的完成", "items": {

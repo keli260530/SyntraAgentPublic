@@ -818,6 +818,26 @@ class SettingsDialog(QDialog):
         self.spin_sup_poll.valueChanged.connect(_save_sup)
         layout.addWidget(grp_sup)
 
+        # 1b-3. 成果檢查：多代理互相審查、上鎖的驗收測試，沒過就繼續改，最多檢查幾次
+        grp_rev = QGroupBox("🔎 成果檢查")
+        rev_form = QFormLayout(grp_rev)
+        from core import acceptance_lock as _acc
+        self.spin_max_checks = QSpinBox()
+        self.spin_max_checks.setRange(_acc.MIN_CHECKS, _acc.MAX_CHECKS)
+        self.spin_max_checks.setSuffix(" 次")
+        self.spin_max_checks.setValue(_acc.max_checks(self))
+        self.spin_max_checks.setProperty("_no_dirty", True)      # 改了就馬上存
+        self.spin_max_checks.setToolTip("檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你")
+        rev_form.addRow("同一份成果最多檢查幾次：", self.spin_max_checks)
+
+        def _save_rev(*_):
+            try:
+                self.settings_manager.update_settings({"review": {"max_checks": self.spin_max_checks.value()}})
+            except Exception as e:  # noqa: BLE001
+                print(f"[settings] 儲存成果檢查設定失敗：{e}")
+        self.spin_max_checks.valueChanged.connect(_save_rev)
+        layout.addWidget(grp_rev)
+
         # 1c. 軟體更新（從 GitHub Releases；切換馬上生效）
         self.grp_update = QGroupBox("🔄 軟體更新")
         up_layout = QVBoxLayout(self.grp_update)

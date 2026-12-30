@@ -20777,5 +20777,29 @@
 "files": [
 "desktop_app.py"
 ]
+},
+"🔎 成果檢查": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"同一份成果最多檢查幾次：": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你": {
+"fmt": false,
+"files": [
+"ui/settings_dialog.py"
+]
+},
+"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": {
+"fmt": false,
+"files": [
+"core/acceptance_lock.py"
+]
 }
 }
