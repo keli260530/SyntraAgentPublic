@@ -75,6 +75,9 @@ def voice_settings(win) -> Dict[str, Any]:
     return cfg
 
 
+from ui.theme import themed_icon  # noqa: E402
+
+
 def _talk_icon(color: str, size: int = 18, bars=(0.35, 0.7, 1.0, 0.7, 0.35)) -> QIcon:
     """語音對話圖示：對話泡泡裡有聲波（跟常見 AI 的語音對話入口一樣）。bars 是聲波高度，聽的時候跟著音量變。"""
     pm = QPixmap(size * 2, size * 2)
@@ -508,7 +511,7 @@ class VoiceController(QObject):
     def _paint_mic(self, on: bool) -> None:
         if self.btn_mic is None:
             return
-        self.btn_mic.setIcon(_mic_icon("#ffffff" if on else "#cbd5e1"))
+        self.btn_mic.setIcon((_mic_icon("#ffffff") if on else themed_icon(_mic_icon, "#cbd5e1")))
         self.btn_mic.setToolTip("正在聽…再按一次就停" if on else
                                 "語音輸入：講的話會先用灰字出現在輸入框，停下來後可以修改，再按送出。")
         self.btn_mic.setStyleSheet(
@@ -632,7 +635,7 @@ class VoiceController(QObject):
     def _paint_idle(self) -> None:
         if self.btn is None:
             return
-        self.btn.setIcon(_talk_icon("#cbd5e1"))
+        self.btn.setIcon(themed_icon(_talk_icon, "#cbd5e1"))
         self.btn.setToolTip(self._tip())
         self.btn.setStyleSheet(
             "QPushButton#btnVoiceInput { background: transparent; border: 1px solid rgba(255,255,255,0.12);"
