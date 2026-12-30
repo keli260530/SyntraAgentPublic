@@ -416,6 +416,8 @@ def main():
     s.set_defaults(fn=cmd_run)
 
     a = p.parse_args()
+    from core.first_run import ensure_ready
+    ensure_ready(desktop=False)
     sys.exit(a.fn(a) or 0)
 
 

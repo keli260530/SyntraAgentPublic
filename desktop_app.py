@@ -2,6 +2,11 @@
 # 啟動畫面要最先出現：後面的 import 在剛開機時可能要等十幾秒，所以在讀入其他模組之前就先叫出來。
 # 另開一個小程式顯示（主程式忙著讀檔時動畫才不會停）；主視窗出現就自己淡出關掉。
 if __name__ == "__main__":
+    # 下載原始碼版、還沒裝套件就開啟：說明原因並帶使用者安裝，不要毫無反應
+    from core.first_run import ensure_ready as _ensure_ready
+    _ensure_ready(desktop=True)
+    del _ensure_ready
+
     def _syntra_show_splash():
         import os as _os
         import sys as _sys
