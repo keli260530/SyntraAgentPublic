@@ -988,31 +988,38 @@ def attach_chat_browser_enhancements(main_win: Any, slot: Any) -> None:
 # ==============================================================================
 
 def make_ui_vector_icon(kind: str) -> QIcon:
+    """會跟著深淺色主題換色的圖示"""
+    from ui.theme import themed_icon
+    return themed_icon(lambda _c: _draw_ui_vector_icon(kind), "#e2e8f0")
+
+
+def _draw_ui_vector_icon(kind: str) -> QIcon:
     """使用 QPainter 繪製清晰不裁切的向量圖示（檔案總管、送出箭頭、+ 號、相機）"""
+    from ui.theme import pc
     pm = QPixmap(28, 28)
     pm.fill(Qt.transparent)
     p = QPainter(pm)
     p.setRenderHint(QPainter.Antialiasing)
 
     if kind == "new_file":
-        p.setPen(QPen(QColor("#38bdf8"), 2.0))
+        p.setPen(QPen(pc("#38bdf8"), 2.0))
         p.drawRoundedRect(5, 4, 13, 18, 2, 2)
-        p.setPen(QPen(QColor("#4ade80"), 2.4))
+        p.setPen(QPen(pc("#4ade80"), 2.4))
         p.drawLine(21, 14, 21, 22)
         p.drawLine(17, 18, 25, 18)
     elif kind == "new_folder":
-        p.setPen(QPen(QColor("#fbbf24"), 2.0))
+        p.setPen(QPen(pc("#fbbf24"), 2.0))
         p.drawRoundedRect(3, 7, 16, 14, 2, 2)
         p.drawLine(5, 5, 11, 5)
-        p.setPen(QPen(QColor("#4ade80"), 2.4))
+        p.setPen(QPen(pc("#4ade80"), 2.4))
         p.drawLine(22, 14, 22, 22)
         p.drawLine(18, 18, 26, 18)
     elif kind == "open_folder":
-        p.setPen(QPen(QColor("#60a5fa"), 2.2))
+        p.setPen(QPen(pc("#60a5fa"), 2.2))
         p.drawRoundedRect(4, 7, 20, 15, 2.5, 2.5)
         p.drawLine(6, 5, 13, 5)
     elif kind == "refresh":
-        p.setPen(QPen(QColor("#cbd5e1"), 2.2))
+        p.setPen(QPen(pc("#cbd5e1"), 2.2))
         p.drawArc(5, 5, 18, 18, 30 * 16, 290 * 16)
         p.drawLine(20, 4, 23, 9)
         p.drawLine(17, 9, 23, 9)
@@ -1024,12 +1031,12 @@ def make_ui_vector_icon(kind: str) -> QIcon:
         p.drawLine(8, 13, 14, 7)
         p.drawLine(20, 13, 14, 7)
     elif kind == "plus":
-        pen = QPen(QColor("#e2e8f0"), 2.4, Qt.SolidLine, Qt.RoundCap)
+        pen = QPen(pc("#e2e8f0"), 2.4, Qt.SolidLine, Qt.RoundCap)
         p.setPen(pen)
         p.drawLine(14, 7, 14, 21)
         p.drawLine(7, 14, 21, 14)
     elif kind == "camera":
-        pen = QPen(QColor("#cbd5e1"), 2.0)
+        pen = QPen(pc("#cbd5e1"), 2.0)
         p.setPen(pen)
         p.drawRoundedRect(4, 8, 20, 14, 3, 3)
         p.drawLine(9, 6, 19, 6)
@@ -2136,7 +2143,7 @@ def _open_parallel_dispatch_dialog(main_win: Any) -> None:
 
     slot_ids = list(main_win.agent_slots.keys())
     while len(slot_ids) < len(lines) and len(slot_ids) < 6:
-        new_slot = main_win.create_agent_slot(f"🤖 代理 #{len(slot_ids) + 1}", focus=False)
+        new_slot = main_win.create_agent_slot(focus=False)
         slot_ids.append(new_slot.agent_id)
     chosen_ids = slot_ids[:len(lines)]
     chosen_names = [main_win._agent_display_name(aid) for aid in chosen_ids]

@@ -20,6 +20,7 @@ QUIET_SECONDS = 30 * 60
 NOTIFIER: Optional[Callable[[Dict[str, Any]], None]] = None     # 主視窗註冊：收到通知就顯示
 PENDING: Dict[str, Dict[str, Any]] = {}
 _quiet_until: Dict[str, float] = {}
+_declined: set = set()       # 使用者按過「這次不要／不要再問」的設定：之後打開也不自動接著做
 
 
 def for_tool(settings: Dict[str, Any], tool_name: str) -> Optional[Dict[str, Any]]:
@@ -112,10 +113,13 @@ def respond(notice_id: str, answer: str) -> None:
 
 async def ask(brain, item: Optional[Dict[str, Any]], reason: str, is_on: Callable[[], bool]) -> bool:
     """跳通知並等使用者決定。真的打開了才回 True；沒有介面、不想開、逾時、停止都回 False。"""
-    if item is None or NOTIFIER is None:
+    if item is None:
         return False
+    from core import paused_task
+    clean = getattr(getattr(brain, "security_guard", None), "sanitize_secrets", None) or str
     iid = item["id"]
-    if iid in _muted(brain) or time.monotonic() < _quiet_until.get(iid, 0):
+    if NOTIFIER is None or iid in _muted(brain) or time.monotonic() < _quiet_until.get(iid, 0):
+        paused_task.pause(item, reason, iid not in _declined, clean)
         return False
     from core import turn_cancel
     from core.ai_bridge import REMOTE_AI
@@ -140,7 +144,15 @@ async def ask(brain, item: Optional[Dict[str, Any]], reason: str, is_on: Callabl
                     or getattr(getattr(brain, "security_guard", None), "emergency_stop_triggered", False) is True:
                 break
             await asyncio.sleep(0.3)
-        return ok or is_on()
+        ok = ok or is_on()
+        if ok:
+            _declined.discard(iid)
+            paused_task.opened(item)
+        elif not turn_cancel.cancelled():      # 使用者按了停止就是不做了，不用記
+            refused = notice["answer"] in ("later", "never")
+            (_declined.add if refused else _declined.discard)(iid)
+            paused_task.pause(item, reason, not refused, clean)
+        return ok
     finally:
         if mine:
             notice["closed"] = True

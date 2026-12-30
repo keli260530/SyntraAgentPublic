@@ -198,6 +198,7 @@ def _install_panel_header(win) -> None:
             while seg.count():
                 it = seg.takeAt(0)
                 if it.widget():
+                    it.widget().hide()      # 刪除會晚一點才發生，先藏起來才不會留下一條藍底
                     it.widget().deleteLater()
             pages = win._shell_groups.get(key, [])
             segw.setVisible(len(pages) > 1)
@@ -209,7 +210,7 @@ def _install_panel_header(win) -> None:
                     b.setCursor(Qt.PointingHandCursor)
                     b.setStyleSheet(
                         f"QPushButton {{ background: transparent; color: {sv.TEXT2}; border: 1px solid rgba(255,255,255,0.10);"
-                        f" border-radius: 14px; padding: 4px 12px; font-size: 12px; }}"
+                        f" border-radius: 11px; padding: 4px 12px; font-size: 12px; }}"
                         f"QPushButton:hover {{ background: {sv.SURF2}; }}"
                         f"QPushButton:checked {{ background: {sv.ACCENT}; border-color: {sv.ACCENT}; color: white; }}")
                     b.clicked.connect(lambda _=False, a=s_, b2=i_: (_open_page(win, a, b2), _sync_rail(win)))

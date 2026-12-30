@@ -22,6 +22,7 @@
 //   /DELETEFOLDER                    → 一鍵安裝版：連程式資料夾一起刪
 //   /REMOVEPYTHON                    → 一鍵安裝版：移除當初自動安裝的 Python
 //   Uninstall.exe /S [/PURGE]        → 靜默解除安裝；/PURGE 連個人資料一起刪（預設保留）
+//   /KEEPDLC                         → 保留 DLC（模組、官方 DLC、辨識語言包、Guardian）；預設一次清除
 //   Uninstall.exe /D=<安裝目錄>       → 指定安裝目錄（預設為 Uninstall.exe 所在目錄）
 //   /TESTROOT=<資料夾>               → 測試用：桌面、開始功能表、AppData、文件、暫存、登錄檔全部改指到測試位置
 //
@@ -55,6 +56,7 @@ internal sealed class UninstallOptions
     public string InstallDir;
     public bool Silent;
     public bool Purge;
+    public bool KeepDlc;        // 保留 DLC（預設一次清除）
     public bool DeleteFolder;   // 一鍵安裝版：刪程式資料夾
     public bool RemovePython;   // 一鍵安裝版：移除當初自動安裝的 Python
     public bool Stage2;      // 已從暫存資料夾的複本執行（才能刪掉安裝目錄裡的 Uninstall.exe）
@@ -67,6 +69,7 @@ internal sealed class UninstallOptions
         sb.Append("/_STAGE2 /D=\"").Append(InstallDir).Append("\"");
         if (Silent) sb.Append(" /S");
         if (Purge) sb.Append(" /PURGE");
+        if (KeepDlc) sb.Append(" /KEEPDLC");
         if (DeleteFolder) sb.Append(" /DELETEFOLDER");
         if (RemovePython) sb.Append(" /REMOVEPYTHON");
         if (ShowResult) sb.Append(" /_UI");
@@ -339,6 +342,9 @@ internal sealed class Uninstaller
         CleanHub(sourceAlive);
         if (!sourceAlive) { RemoveSandboxReadGrants(); DeleteSandboxProfile(); RemoveRescueTools(); }
         CleanTemp();
+        Step("正在處理 DLC...", 45);
+        if (opt.KeepDlc) KeepDlc();
+        else RemoveDlc(sourceAlive);
         if (opt.Purge)
         {
             Step("正在刪除個人資料...", 50);
@@ -723,6 +729,101 @@ internal sealed class Uninstaller
         if (n > 0) Done.Add("已清除暫存資料夾 " + n + " 個");
     }
 
+    // ---- DLC（預設一次清乾淨；使用者可以選擇保留，重新安裝到同一個位置就接得回來）
+    private static readonly string[] DlcDirs = { "modules", "dlc", "official_security_shield", "guardian" };
+    private const string DlcCoreFile = @"core\self_defense_immortal.py";   // 官方 DLC 包固定附帶、放在 core 裡的檔案
+
+    private string GuardianDir { get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "Guardian"); } }
+
+    private void KeepDlc()
+    {
+        foreach (string name in DlcDirs)
+            if (HasFiles(Path.Combine(dir, name))) Kept.Add("DLC：" + Path.Combine(dir, name));
+        foreach (string d in PersonalDataDirs())
+            if (!opt.Purge && HasFiles(Path.Combine(d, "speech_packs"))) Kept.Add("辨識語言包：" + Path.Combine(d, "speech_packs"));
+        if (!sp.Test && Directory.Exists(GuardianDir)) Kept.Add("Guardian 防毒服務會繼續保護這台電腦：" + GuardianDir);
+    }
+
+    private static bool HasFiles(string d)
+    {
+        try { return Directory.Exists(d) && Directory.GetFileSystemEntries(d).Length > 0; } catch { return false; }
+    }
+
+    private void RemoveDlc(bool sourceAlive)
+    {
+        if (!IsGitRepo)                       // git 專案裡的 modules 是開發者的原始碼，不動
+        {
+            int n = 0;
+            foreach (string name in DlcDirs)
+            {
+                string d = Path.Combine(dir, name);
+                if (!Directory.Exists(d)) continue;
+                bool had = HasFiles(d);
+                int fails = DeleteTree(d);
+                if (fails > 0) Failed.Add("DLC 有 " + fails + " 個項目刪不掉：" + d);
+                else if (had) n++;
+            }
+            string cf = Path.Combine(dir, DlcCoreFile);
+            if (File.Exists(cf)) DeleteFile(cf);
+            if (n > 0) Done.Add("已刪除安裝過的 DLC");
+        }
+        if (sourceAlive)
+        {
+            Kept.Add("辨識語言包與 Guardian 還可能被另一份 Syntra 使用，未刪除");
+            return;
+        }
+        RemoveSpeechPacks();
+        RemoveGuardianService();
+    }
+
+    /// <summary>只刪 speech_packs 裡的語言包檔，資料夾裡若有別的東西就留著。</summary>
+    private void RemoveSpeechPacks()
+    {
+        int n = 0, fails = 0;
+        foreach (string d in PersonalDataDirs())
+        {
+            string packs = Path.Combine(d, "speech_packs");
+            try
+            {
+                if (!Directory.Exists(packs) || (File.GetAttributes(packs) & FileAttributes.ReparsePoint) != 0) continue;
+                foreach (string f in Directory.GetFiles(packs))
+                {
+                    if (!f.EndsWith(".json", StringComparison.OrdinalIgnoreCase) && !f.EndsWith(".json.tmp", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (DeleteFile(f)) n++; else fails++;
+                }
+                if (Directory.GetFileSystemEntries(packs).Length == 0) Directory.Delete(packs, false);
+            }
+            catch { fails++; }
+        }
+        if (n > 0) Done.Add("已刪除辨識語言包 " + n + " 個");
+        if (fails > 0) Failed.Add("辨識語言包有 " + fails + " 個刪不掉");
+    }
+
+    /// <summary>Guardian 裝在系統裡，用它自己的移除流程（會請求系統管理員權限）。
+    /// 只執行 Program Files 裡受保護的那一份；隔離中的檔案留在 ProgramData，不會被放出來。</summary>
+    private void RemoveGuardianService()
+    {
+        if (sp.Test || !Directory.Exists(GuardianDir)) return;
+        string ps1 = Path.Combine(GuardianDir, @"guardian\install-service.ps1");
+        if (!File.Exists(ps1)) { Kept.Add("Guardian 防毒服務（找不到它的移除程式）：" + GuardianDir); return; }
+        try
+        {
+            string ps = Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe");
+            var psi = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -File \"" + ps1 + "\" -Action Uninstall")
+            { UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Hidden, WorkingDirectory = Environment.SystemDirectory };
+            using (Process p = Process.Start(psi))
+            {
+                if (!p.WaitForExit(300000)) { Failed.Add("移除 Guardian 防毒服務逾時"); return; }
+            }
+            if (!Directory.Exists(GuardianDir)) Done.Add("已移除 Guardian 防毒服務（隔離中的檔案仍然鎖著，沒有放出來）");
+            else Failed.Add("Guardian 防毒服務沒有移除完成：" + GuardianDir);
+        }
+        catch (Exception ex)
+        {
+            Kept.Add("Guardian 防毒服務（沒有取得系統管理員權限）：" + GuardianDir + "（" + ex.Message + "）");
+        }
+    }
+
     private void DeletePersonalData()
     {
         foreach (string d in PersonalDataDirs())
@@ -850,6 +951,13 @@ internal sealed class Uninstaller
         if (keepNames.Count > 0)
             Kept.Add("個人資料放在安裝目錄裡，已保留：" + string.Join("、", keepNames.ToArray()) + "（位於 " + dir + "）");
 
+        byte[] dlcCore = null;
+        if (opt.KeepDlc)
+        {
+            foreach (string name in DlcDirs) if (HasFiles(Path.Combine(dir, name))) keepNames.Add(name);
+            try { if (File.Exists(Path.Combine(dir, DlcCoreFile))) dlcCore = File.ReadAllBytes(Path.Combine(dir, DlcCoreFile)); } catch { }
+        }
+
         List<string> targets = new List<string>();
         if (dedicated)
         {
@@ -868,6 +976,18 @@ internal sealed class Uninstaller
             if (keepNames.Exists(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase))) continue;
             if (Directory.Exists(t)) fails += DeleteTree(t);
             else if (File.Exists(t)) fails += DeleteFile(t) ? 0 : 1;
+        }
+
+        if (dlcCore != null)
+        {
+            try
+            {
+                string cf = Path.Combine(dir, DlcCoreFile);
+                Directory.CreateDirectory(Path.GetDirectoryName(cf));
+                File.WriteAllBytes(cf, dlcCore);
+                keepNames.Add("core");
+            }
+            catch { }
         }
 
         bool empty = false;
@@ -1000,7 +1120,7 @@ internal class WizardForm : Form
 /// <summary>第 1 步：確認要移除什麼。</summary>
 internal sealed class ConfirmForm : WizardForm
 {
-    public bool PurgeChosen, DeleteFolderChosen, RemovePythonChosen;
+    public bool PurgeChosen, KeepDlcChosen, DeleteFolderChosen, RemovePythonChosen;
 
     public ConfirmForm(Uninstaller u)
         : base("要從這台電腦移除 Syntra Agent 嗎？",
@@ -1048,6 +1168,15 @@ internal sealed class ConfirmForm : WizardForm
             }
         }
 
+        var chkKeepDlc = new CheckBox
+        {
+            Text = "保留 DLC（模組、語言包、Guardian 防毒）\n不勾選＝一次全部清除；付費授權是個人資料，會另外保留",
+            Location = new Point(24, y), Size = new Size(540, 40), ForeColor = Color.White,
+            CheckAlign = ContentAlignment.TopLeft, TextAlign = ContentAlignment.TopLeft
+        };
+        Content.Controls.Add(chkKeepDlc);
+        y += 46;
+
         string existing = "";
         foreach (string d in u.PersonalDataDirs()) if (Directory.Exists(d)) existing += "\n" + ShortPath(d, 64);
         var chkPurge = new CheckBox
@@ -1070,6 +1199,7 @@ internal sealed class ConfirmForm : WizardForm
         btnOk.Click += (s, e) =>
         {
             PurgeChosen = chkPurge.Checked;
+            KeepDlcChosen = chkKeepDlc.Checked;
             DeleteFolderChosen = chkFolder != null && chkFolder.Checked;
             RemovePythonChosen = chkPython != null && chkPython.Checked;
             var risky = new List<string>();
@@ -1153,6 +1283,7 @@ internal static class UninstallProgram
         {
             if (a.Equals("/S", StringComparison.OrdinalIgnoreCase)) opt.Silent = true;
             else if (a.Equals("/PURGE", StringComparison.OrdinalIgnoreCase)) opt.Purge = true;
+            else if (a.Equals("/KEEPDLC", StringComparison.OrdinalIgnoreCase)) opt.KeepDlc = true;
             else if (a.Equals("/DELETEFOLDER", StringComparison.OrdinalIgnoreCase)) opt.DeleteFolder = true;
             else if (a.Equals("/REMOVEPYTHON", StringComparison.OrdinalIgnoreCase)) opt.RemovePython = true;
             else if (a.Equals("/_STAGE2", StringComparison.OrdinalIgnoreCase)) opt.Stage2 = true;
@@ -1183,6 +1314,7 @@ internal static class UninstallProgram
                 {
                     if (f.ShowDialog() != DialogResult.OK) return 2;
                     opt.Purge = f.PurgeChosen;
+                    opt.KeepDlc = f.KeepDlcChosen;
                     opt.DeleteFolder = f.DeleteFolderChosen;
                     opt.RemovePython = f.RemovePythonChosen;
                 }

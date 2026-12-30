@@ -1873,6 +1873,15 @@ async def run_turn(
     #   沒有可用模型或模型失敗時，decompose 內部才退回備援。SYNTRA_LLM_PLANNER=0 可關閉（測試用）。
     turn_started = time.monotonic()
     recent_dialogue = _build_recent_dialogue_excerpt(history, max_turns=4, max_chars=1200)
+    # 上一個任務卡在沒打開的設定：把原本的要求告訴規劃和執行的模型，使用者說「好了」就能接著做
+    paused_note = ""
+    try:
+        from . import paused_task as _paused
+        paused_note = _paused.begin_turn(session_id, safe_user_message, brain.settings_manager.get_raw())
+        if paused_note:
+            recent_dialogue = (recent_dialogue + "\n\n" + paused_note).strip()
+    except Exception:
+        pass
     # 快速通道是「馬上回答簡單問題」：不另外請模型規劃（光規劃就要好幾秒）
     call_llm_fn = (getattr(brain, "call_llm", None)
                    if os.environ.get("SYNTRA_LLM_PLANNER", "1") != "0" and not QUICK_LANE.get() else None)
@@ -2078,6 +2087,8 @@ async def run_turn(
             mem_text = (mem_text + "\n\n" if mem_text else "") + ho_text
     except Exception:
         pass
+    if paused_note:
+        mem_text = (mem_text + "\n\n" if mem_text else "") + paused_note
     if mem_text:
         context_prefix = mem_text + "\n\n" + context_prefix
     if perm_summary.get("prompt_notice"):
@@ -3327,6 +3338,12 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
                                             settled=bool(live_note))
         if learn_note:
             out = learn_note + "\n\n" + out
+        try:
+            from . import paused_task as _paused
+            if (reminder := _paused.take_reminder(session_id)):
+                out = out + "\n\n" + reminder
+        except Exception:
+            pass
         alt = _alternative_hint(c["name"], out)
         if alt:
             fb = _builtin_fallback(c["name"], c.get("args") or {})

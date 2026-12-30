@@ -9,6 +9,7 @@ QApplication.installEventFilter 掛上的 Python 過濾器，會收到整個程�
 """
 from __future__ import annotations
 
+from contextlib import contextmanager
 from typing import Dict, Iterable, List
 
 from PySide6.QtCore import QObject
@@ -26,7 +27,11 @@ class _EventHub(QObject):
             if flt not in lst:
                 lst.append(flt)
 
+    paused = False
+
     def eventFilter(self, obj, ev):  # noqa: N802
+        if self.paused:
+            return False
         subs = self._subs.get(ev.type())
         if not subs:
             return False
@@ -40,6 +45,22 @@ class _EventHub(QObject):
 
 
 _HUB: Dict[int, _EventHub] = {}
+
+
+@contextmanager
+def quiet():
+    """重套整張樣式表時，Qt 會對底下幾千個元件各發好幾個事件；這段時間不必逐一進 Python 檢查。"""
+    hubs = [h for h in _HUB.values() if not h.paused]
+    app = QApplication.instance()
+    for h in hubs:
+        h.paused = True
+        app.removeEventFilter(h)
+    try:
+        yield
+    finally:
+        for h in hubs:
+            h.paused = False
+            app.installEventFilter(h)
 
 
 def subscribe(app: QApplication, flt: QObject, types: Iterable[object]) -> None:

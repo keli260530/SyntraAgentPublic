@@ -22,11 +22,12 @@ from __future__ import annotations
 import colorsys
 import re
 import sys
+from functools import lru_cache
 from typing import Callable, Dict, Optional, Tuple
 
 from PySide6.QtCore import QEvent, QObject, Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor, QGuiApplication, QPalette, QTextCursor, QTextDocument, QTextFormat
-from PySide6.QtWidgets import QApplication, QLabel, QTextBrowser, QWidget, QGraphicsView
+from PySide6.QtGui import QAction, QBrush, QColor, QGuiApplication, QIcon, QPalette, QTextCursor, QTextDocument, QTextFormat
+from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QTextBrowser, QWidget, QGraphicsView
 
 MODES = ("system", "light", "dark")
 MODE_LABELS = {"system": "跟隨系統", "light": "淺色", "dark": "深色"}
@@ -64,6 +65,7 @@ _HEX_RE = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b")
 _RGBA_RE = re.compile(r"rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([0-9.]+%?)\s*)?\)", re.I)
 _BLOCK_RE = re.compile(r"([^{}]*)\{([^{}]*)\}")
 _DECL_RE = re.compile(r"([A-Za-z\-]+)\s*:\s*([^;{}]+)")
+_FILL_PROPS = ("background", "background-color")       # 元件本身的底色（選取反白的底色不算）
 _FG_PROPS = ("color", "selection-color", "alternate-background-color-text")
 _BG_PROPS = ("background", "background-color", "selection-background-color", "alternate-background-color")
 
@@ -142,6 +144,8 @@ def _light_rgba(r: int, g: int, b: int, a: Optional[str], role: str) -> str:
         if alpha > 1:   # rgba(…, 0-255)
             alpha /= 255.0
     if a is not None and alpha <= 0.6 and _hls((r, g, b))[1] < 0.5:   # 半透明的深色疊層：淺底上就是淡淡的陰影，保留
+        if alpha > 0.2 and role == "bg" and _hls((r, g, b))[1] < 0.28:     # 太濃的疊層在淺底上會變成一塊灰，字就看不清楚
+            return f"rgba({r}, {g}, {b}, {0.2 * alpha:.3g})"
         return f"rgba({r}, {g}, {b}, {a})"
     if (r, g, b) == (255, 255, 255) and a is not None:      # 深底上的白色半透明疊層 → 淺底上的深色疊層
         return f"rgba(15, 23, 42, {min(1.0, alpha * 0.75):.3g})"
@@ -164,10 +168,10 @@ def _translate_value(value: str, role: str) -> str:
     return _RGBA_RE.sub(lambda m: _light_rgba(int(m.group(1)), int(m.group(2)), int(m.group(3)), m.group(4), role), value)
 
 
-def _is_strong_bg(decls: str) -> bool:
+def _is_strong_bg(decls: str, props=_FILL_PROPS) -> bool:
     """這個規則的背景是不是飽和的實色（例如藍色按鈕）——那上面的白字要保留白色。"""
     for prop, val in _DECL_RE.findall(decls):
-        if prop.lower() in _BG_PROPS:
+        if prop.lower() in props:
             for hx in _HEX_RE.findall(val):
                 hue, light, sat = _hls(tuple(int(_norm_hex(hx)[i:i + 2], 16) for i in (1, 3, 5)))
                 if sat > 0.45 and 0.3 < light < 0.62:
@@ -177,17 +181,46 @@ def _is_strong_bg(decls: str) -> bool:
     return False
 
 
-def _translate_decls(decls: str) -> str:
-    strong = _is_strong_bg(decls)
+_NAMED = {"white": (255, 255, 255), "black": (0, 0, 0)}
+
+
+def _decl_color(decls: str, props) -> Optional[Tuple[int, int, int]]:
+    """這組宣告裡，指定屬性的第一個不透明顏色。"""
+    for prop, val in _DECL_RE.findall(decls):
+        if prop.lower() in props:
+            m = _HEX_RE.search(val)
+            if m and len(m.group(0)) != 9:
+                h = _norm_hex(m.group(0))
+                return tuple(int(h[i:i + 2], 16) for i in (1, 3, 5))
+            if val.strip().lower() in _NAMED:
+                return _NAMED[val.strip().lower()]
+    return None
+
+
+def _translate_decls(decls: str, keep_bg: bool = False) -> str:
+    strong = keep_bg or _is_strong_bg(decls)
+    solid = _decl_color(decls, _FILL_PROPS) if strong else None
+    fg = _decl_color(decls, ("color",))
+    if strong and not keep_bg and fg is None and solid is not None and _hls(solid)[1] < 0.32:
+        strong = False    # 深色底又沒指定文字顏色：文字會跟著淺色主題變深，底色也要一起變淡
+
+    strong_sel = _is_strong_bg(decls, ("selection-background-color",))
 
     def decl_sub(m: re.Match) -> str:
         prop, val = m.group(1), m.group(2)
         p = prop.lower()
         if p in _FG_PROPS:
-            if strong and re.search(r"#fff(fff)?\b|white|rgba?\(\s*255\s*,\s*255\s*,\s*255", val, re.I):
+            if (strong_sel if p == "selection-color" else strong) and re.search(r"#fff(fff)?\b|white|rgba?\(\s*255\s*,\s*255\s*,\s*255", val, re.I):
                 return m.group(0)
+            if solid is not None and fg is not None and p == "color" and _contrast(fg, solid) >= 4 \
+                    and _rel_lum(fg) > _rel_lum(solid):
+                return m.group(0)     # 實色底上的淺色字（不一定是純白）照舊
+            if val.strip().lower() in _NAMED:      # white／black 也是顏色
+                val = val.lower().replace("white", "#ffffff").replace("black", "#000000")
             role = "fg"
         elif p in _BG_PROPS or p.startswith("background"):
+            if strong and p != "alternate-background-color" or p == "selection-background-color" and strong_sel:      # 實色按鈕（深綠、藍、紅…）底色照舊；換成淡色的話白字會看不見
+                return m.group(0)
             role = "bg"
         elif p.startswith("border") or p.startswith("outline") or p == "gridline-color":
             role = "line"
@@ -197,15 +230,38 @@ def _translate_decls(decls: str) -> str:
     return _DECL_RE.sub(decl_sub, decls)
 
 
+_WHITE_FG_RE = re.compile(r"(?<![\w-])color\s*:\s*(#fff(fff)?\b|white)", re.I)
+
+
+def _base_selector(sel: str) -> str:
+    return re.sub(r":[\w!-]+", "", sel).strip()
+
+
+def _is_dark_solid(decls: str) -> bool:
+    """底色是有顏色的深色（白字在上面看得清楚）。"""
+    for prop, val in _DECL_RE.findall(decls):
+        if prop.lower() in _BG_PROPS:
+            for hx in _HEX_RE.findall(val):
+                rgb = tuple(int(_norm_hex(hx)[i:i + 2], 16) for i in (1, 3, 5))
+                if _hls(rgb)[2] > 0.45 and _contrast(rgb, (255, 255, 255)) >= 3:
+                    return True
+    return False
+
+
+@lru_cache(maxsize=2048)     # 同樣的樣式會重複出現幾百次
 def translate_qss(qss: str) -> str:
     """把深色主題的樣式表換成淺色主題。可重複呼叫（輸入固定是原始的深色樣式表）。"""
     if not qss or ("#" not in qss and "rgb" not in qss.lower()):
         return qss
     if "{" in qss:
         out, last = [], 0
+        # 實色按鈕的 :hover／:pressed 通常只寫底色、白字沿用原本那條：底色也要一起保留
+        solid = {_base_selector(m.group(1)) for m in _BLOCK_RE.finditer(qss)
+                 if ":" not in m.group(1) and _is_strong_bg(m.group(2)) and _WHITE_FG_RE.search(m.group(2))}
         for m in _BLOCK_RE.finditer(qss):
             out.append(qss[last:m.start()])
-            out.append(m.group(1) + "{" + _translate_decls(m.group(2)) + "}")
+            keep = ":" in m.group(1) and _base_selector(m.group(1)) in solid and _is_dark_solid(m.group(2))
+            out.append(m.group(1) + "{" + _translate_decls(m.group(2), keep) + "}")
             last = m.end()
         out.append(qss[last:])
         return "".join(out)
@@ -356,6 +412,11 @@ class ThemeManager(QObject):
         self._apply_palette(app)
         for w in app.allWidgets():
             self._restyle(w)
+            if isinstance(w, QAbstractButton):
+                _swap_icon(w, eff == "light")
+            if w.isWindow():
+                for act in w.findChildren(QAction):
+                    _swap_icon(act, eff == "light")
             w.update()   # 自己畫圖的元件（用 pc() 取色）重畫一次
             if isinstance(w, QGraphicsView) and w.scene() is not None:
                 w.scene().update()
@@ -395,8 +456,8 @@ class ThemeManager(QObject):
             if src:
                 out = translate_qss(src) if self._effective == "light" else src
                 w.setProperty("_syntra_qss_out", out)
-                if out != cur:
-                    w.setStyleSheet(out)
+                if out != cur:     # 有些元件改寫了 setStyleSheet（會把顏色換回深色版），這裡直接套用
+                    QWidget.setStyleSheet(w, out)
             if isinstance(w, QLabel):
                 self._restyle_label(w)
             elif isinstance(w, QTextBrowser):
@@ -523,6 +584,38 @@ class ThemeManager(QObject):
 
 
 _MANAGER: Optional[ThemeManager] = None
+
+
+_ICON_PAIRS: Dict[int, Tuple[QIcon, QIcon]] = {}     # 圖示識別碼 → (深色版, 淺色版)
+
+
+def themed_icon(draw: Callable[[str], QIcon], color: str) -> QIcon:
+    """畫一個會跟著深淺色換的圖示。draw(顏色) 回傳圖示；切換主題時，用到它的按鈕會自動換成另一版。
+
+    以前圖示固定用深色主題的淺灰線條，淺色主題下幾乎看不見。白色圖示用在藍、紅等實色按鈕上，兩邊都保留白色。
+    draw 如果自己用 pc() 取色也可以：畫每一版時會先切到對應的主題。"""
+    m = manager()
+    keep = color.lower() in ("#fff", "#ffffff")
+    saved = m._effective
+    try:
+        m._effective = "dark"
+        dark = draw(color)
+        m._effective = "light"
+        light = draw(color if keep else light_color(color, "fg"))
+    finally:
+        m._effective = saved
+    pair = (dark, light)
+    _ICON_PAIRS[dark.cacheKey()] = _ICON_PAIRS[light.cacheKey()] = pair
+    return light if m.is_light() else dark
+
+
+def _swap_icon(obj, light: bool) -> None:
+    ic = obj.icon()
+    if ic.isNull():
+        return
+    pair = _ICON_PAIRS.get(ic.cacheKey())
+    if pair is not None and pair[light].cacheKey() != ic.cacheKey():
+        obj.setIcon(pair[light])
 
 
 def manager() -> ThemeManager:

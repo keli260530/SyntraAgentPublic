@@ -69,28 +69,20 @@ class ScheduleManager:
     # ---------------- 檔案存取 ----------------
     def _ensure_defaults(self):
         with _FILE_LOCK:
-            if self.config_path.exists():
+            if not self.config_path.exists():
+                self._save_all([])          # 新使用者從空白開始，排程由使用者或 AI 依需要建立
                 return
-            now = time.time()
-            default_tasks = [
-                self._normalize({
-                    "id": "sched_check_code",
-                    "name": "🔭 定時檢查寫程式視窗狀態",
-                    "prompt": "請在背景檢查寫程式視窗（VS Code / Cursor / Antigravity），確認目前 AI 生成結果或編譯輸出是否有錯誤。",
-                    "interval_minutes": 30,
-                    "enabled": False,
-                    "next_run": now + 1800,
-                }),
-                self._normalize({
-                    "id": "sched_check_git",
-                    "name": "🧪 定期工作目錄 Git 狀態巡檢",
-                    "prompt": "請在背景檢查目前工作目錄的 Git 狀態與未提交變更，提醒需留意的程式檔案。",
-                    "interval_minutes": 60,
-                    "enabled": False,
-                    "next_run": now + 3600,
-                }),
-            ]
-            self._save_all(default_tasks)
+            tasks = self._load_all()
+            kept = [t for t in tasks if not self._is_untouched_sample(t)]
+            if len(kept) != len(tasks):
+                self._save_all(kept)
+
+    @staticmethod
+    def _is_untouched_sample(t: Dict[str, Any]) -> bool:
+        """舊版自動放的兩個範例；使用者開過、跑過或改過名稱的就是他自己的，不能動。"""
+        samples = {"sched_check_code": "🔭 定時檢查寫程式視窗狀態", "sched_check_git": "🧪 定期工作目錄 Git 狀態巡檢"}
+        return (samples.get(t.get("id")) == t.get("name") and not t.get("enabled") and not t.get("last_run")
+                and not t.get("run_count") and not t.get("history"))
 
     @staticmethod
     def _normalize(t: Dict[str, Any]) -> Dict[str, Any]:

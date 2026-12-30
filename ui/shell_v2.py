@@ -56,6 +56,7 @@ _ICON_PATHS = {
     "close": '<path d="M6 6l12 12M18 6L6 18"/>',
     "focus": '<path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/>',
     "chev-left": '<path d="M15 6l-6 6 6 6"/>',
+    "chev-up": '<path d="M6 15l6-6 6 6"/>',
     "chev-right": '<path d="M9 6l6 6-6 6"/>',
     "chat": '<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.6A8 8 0 1 1 21 12z"/>',
     "folder": '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
@@ -71,16 +72,19 @@ _ICON_PATHS = {
 }
 
 
-_ICON_CACHE: Dict[Tuple[str, str, int], QIcon] = {}
+_ICON_CACHE: Dict[tuple, QIcon] = {}
 
 
 def make_icon(name: str, color: str = MUTED, size: int = 20) -> QIcon:
     """把線條路徑畫成 QIcon（2 倍解析度，高 DPI 不糊）；同樣的圖示只畫一次"""
     key = (name, color, size)
+    from ui.theme import manager
+    key = key + (manager().is_light(),)
     hit = _ICON_CACHE.get(key)
     if hit is not None:
         return hit
-    icon = _make_icon_uncached(name, color, size)
+    from ui.theme import themed_icon
+    icon = themed_icon(lambda c: _make_icon_uncached(name, c, size), color)
     _ICON_CACHE[key] = icon
     return icon
 
@@ -327,7 +331,7 @@ class AgentCard(QPushButton):
         self._close.setCursor(Qt.PointingHandCursor)
         self._close.setToolTip("關閉這個代理（6 秒內可復原）")
         self._close.setAccessibleName("關閉代理")
-        self._close.setStyleSheet(f"QPushButton {{ background: transparent; color: {MUTED}; border: none; border-radius: 10px;"
+        self._close.setStyleSheet(f"QPushButton {{ background: transparent; color: {TEXT2}; border: none; border-radius: 10px;"
                                   f" font-size: 11px; padding: 0; }}"
                                   f"QPushButton:hover {{ background: rgba(248,113,113,0.18); color: #f87171; }}")
         self._close.clicked.connect(self.closeRequested.emit)
