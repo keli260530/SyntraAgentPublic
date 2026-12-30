@@ -22,7 +22,7 @@ from ui.agent_canvas import AgentCanvas, CanvasGroupBar, CanvasModel
 from ui.agent_team_extras import AgentTeamExtrasMixin
 from ui.agent_terminal_widget import AgentTerminalWidget
 from ui.usage_bar import UsageBar, usage_text, usage_tooltip
-from ui.font_scaler import WordFontScaleMixin, current_app_scale, hook_text_browser_scaling, scale_css_font_sizes
+from ui.font_scaler import WordFontScaleMixin, chrome_scale, current_app_scale, hook_text_browser_scaling, scale_css_font_sizes
 
 _TAB_ACTIVE = ("background: #283044; color: #38bdf8; border: 1px solid #38bdf8; border-radius: 6px;"
                " font-weight: bold; padding: 2px 10px;")
@@ -745,7 +745,7 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
         row = QHBoxLayout()
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(2)
-        scale = current_app_scale()
+        scale = chrome_scale(current_app_scale())
         btn = QPushButton(label)
         btn.setMinimumHeight(max(24, int(round(24 * scale))))
         raw_tab_qss = _TAB_ACTIVE if aid == getattr(self, "active_agent_id", None) else (_TAB_SUB_IDLE if is_sub else _TAB_IDLE)

@@ -36,7 +36,7 @@ class DirtyTracker(QObject):
         self._apps_hooked = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
-        self._timer.setInterval(0)
+        self._timer.setInterval(120)      # 先讓勾選框馬上變，再算哪些還沒存；連點只算最後一次
         self._timer.timeout.connect(self.refresh_marks)
 
     # ------------------------------------------------------------ 哪些元件要追

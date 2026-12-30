@@ -515,10 +515,21 @@ def install(app, lang: str) -> Optional[Translator]:
     if info is None:
         return None
     _apply_locale(app, info)
-    _T = Translator(lang)
+    _T = _translator(lang)
     if _T.active:
         _patch_all(app)
     return _T
+
+
+_TRANSLATORS: Dict[str, Translator] = {}
+
+
+def _translator(lang: str) -> Translator:
+    """翻譯表讀一次就留著：換語言時不用每次重讀、重編上千條規則。"""
+    t = _TRANSLATORS.get(lang)
+    if t is None:
+        t = _TRANSLATORS[lang] = Translator(lang)
+    return t
 
 
 def switch(app, lang: str) -> Optional[Translator]:
@@ -528,7 +539,7 @@ def switch(app, lang: str) -> Optional[Translator]:
     if info is None:
         return None
     _apply_locale(app, info)
-    _T = Translator(lang)
+    _T = _translator(lang)
     if _T.active:
         _patch_all(app)
     from PySide6.QtWidgets import QWidget

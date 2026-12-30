@@ -364,6 +364,7 @@ class ThemeManager(QObject):
     def install(self, app: QApplication, mode: str = "system", save: Optional[Callable[[str], None]] = None) -> None:
         self._save = save
         self._dark_palette = QPalette(app.palette())
+        self._dark_palette.setColor(QPalette.ColorRole.Link, QColor("#60a5fa"))      # Qt 預設連結是深藍色，黑底上看不見
         if not self._installed:
             from ui import event_hub   # 共用單一過濾器，只收 Polish／StyleChange
             event_hub.subscribe(app, self, (QEvent.Type.Polish, QEvent.Type.StyleChange))
@@ -409,17 +410,29 @@ class ThemeManager(QObject):
         app = QApplication.instance()
         if app is None:
             return
-        self._apply_palette(app)
-        for w in app.allWidgets():
-            self._restyle(w)
-            if isinstance(w, QAbstractButton):
-                _swap_icon(w, eff == "light")
-            if w.isWindow():
-                for act in w.findChildren(QAction):
-                    _swap_icon(act, eff == "light")
-            w.update()   # 自己畫圖的元件（用 pc() 取色）重畫一次
-            if isinstance(w, QGraphicsView) and w.scene() is not None:
-                w.scene().update()
+        from ui import event_hub
+        # 重套期間先不重畫（做完一次畫好），也不讓幾萬個樣式事件逐一進 Python 檢查
+        frozen = [w for w in app.topLevelWidgets() if w.isVisible() and w.updatesEnabled()]
+        for w in frozen:
+            w.setUpdatesEnabled(False)
+        try:
+            with event_hub.quiet():
+                self._apply_palette(app)
+                for w in app.allWidgets():
+                    self._restyle(w)
+                    if isinstance(w, QAbstractButton):
+                        _swap_icon(w, eff == "light")
+                    if w.isWindow():
+                        for act in w.findChildren(QAction):
+                            _swap_icon(act, eff == "light")
+                    if isinstance(w, QGraphicsView) and w.scene() is not None:
+                        w.scene().update()
+        finally:
+            for w in frozen:
+                try:
+                    w.setUpdatesEnabled(True)      # 會連同底下所有元件重畫一次
+                except RuntimeError:
+                    pass
         self.changed.emit(eff)
 
     def _apply_palette(self, app: QApplication) -> None:

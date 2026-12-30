@@ -17,7 +17,7 @@ from typing import List, Optional, Tuple
 from PySide6.QtCore import QEvent, QObject, QSettings, Qt, QTimer, Signal
 from PySide6.QtGui import QFont, QKeySequence, QTextCursor
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMenu, QPlainTextEdit, QPushButton,
+    QApplication, QComboBox, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow, QMenu, QPlainTextEdit, QPushButton,
     QSlider, QTextBrowser, QTextEdit, QToolButton, QWidget
 )
 from PySide6.QtGui import QShortcut
@@ -139,7 +139,11 @@ def scale_css_font_sizes(text: str, scale: float) -> str:
             return f"{prefix}{int(scaled_val)}{unit}"
         return f"{prefix}{scaled_val:.1f}{unit}"
 
-    return _FONT_SIZE_RE.sub(_repl, text)
+    out = _FONT_SIZE_RE.sub(_repl, text)
+    if scale > 1.0 and "QGroupBox" in out:          # 群組標題畫在上邊距裡：字變大，上邊距要跟著變大，不然標題會被切掉
+        out = re.sub(r"(QGroupBox[^{}:]*\{[^}]*?margin-top\s*:\s*)(\d+)(px)",
+                     lambda m: f"{m.group(1)}{int(round(int(m.group(2)) * scale * 1.15))}{m.group(3)}", out)
+    return out
 
 
 def hook_text_browser_scaling(browser: QTextBrowser):
@@ -257,8 +261,50 @@ class FontScaleJob(QObject):
             done()
 
 
+def chrome_scale(scale: float) -> float:
+    """主視窗的按鈕、側欄、分頁最多放大到「整個視窗還放得進螢幕」為止；對話內容不受這個上限影響。
+    沒有上限的話，字放到 300% 時輸入框和按鈕會被擠到螢幕外面，什麼都點不到。"""
+    if scale <= 1.0:
+        return scale
+    scr = QApplication.primaryScreen()
+    for w in QApplication.topLevelWidgets():
+        if isinstance(w, QMainWindow) and w.isVisible():
+            scr = w.screen() or scr
+            break
+    if scr is None:
+        return scale
+    g = scr.availableGeometry()
+    return min(scale, max(1.35, min(g.width() / 900.0, g.height() / 600.0)))
+
+
+def scale_compact(root: QWidget, scale: float, limit: float = 2.0) -> None:
+    """字級工具列、縮放滑桿：整組等比例放大（最多 2 倍），字放很大時自己也要看得清楚、按得到。"""
+    s = max(1.0, min(limit, scale))
+    for w in root.findChildren(QWidget, options=Qt.FindDirectChildrenOnly):
+        base = w.property("_compact_base")
+        if base is None:
+            f = w.font()
+            base = [w.minimumWidth(), w.maximumWidth(), w.minimumHeight(), w.maximumHeight(),
+                    f.pointSizeF() if f.pointSizeF() > 0 else 9.0, w.property("_syntra_qss_src") or w.styleSheet()]
+            w.setProperty("_compact_base", base)
+        x0, x1, y0, y1, pt, qss = base
+        big = 16777215
+        w.setMinimumSize(int(x0 * s), int(y0 * s))
+        w.setMaximumSize(big if x1 >= big else int(x1 * s), big if y1 >= big else int(y1 * s))
+        f = QFont(w.font())
+        f.setPointSizeF(pt * s)
+        w.setFont(f)
+        if qss and "font-size" in qss:
+            w.setStyleSheet(scale_css_font_sizes(qss, s))
+
+
 def _scale_widget(w: QWidget, scale: float) -> None:
     """縮放單一元件：樣式表、標籤裡的 HTML、文字框字型、固定高度的按鈕"""
+    if isinstance(w.window(), QMainWindow) and not isinstance(w, QTextBrowser):
+        scale = chrome_scale(scale)
+    hook = getattr(w, "on_ui_scale", None)         # 自己有固定大小的元件（代理卡、縮放滑桿…）自己調
+    if hook is not None:
+        hook(scale)
     if w.property("_skip_font_scaler"):
         return
 
@@ -444,6 +490,9 @@ class WordFontSizeToolbarWidget(QWidget):
 
         self.set_font_pt(initial_pt)
 
+    def on_ui_scale(self, scale: float):
+        scale_compact(self, scale)
+
     def set_font_pt(self, pt: float):
         self._updating = True
         try:
@@ -603,6 +652,9 @@ class WordStatusZoomWidget(QWidget):
         self._pending_pt: float = initial_pt
         self._debounce_timer.timeout.connect(lambda: self.sig_font_pt_changed.emit(self._pending_pt))
         self.set_font_pt(initial_pt)
+
+    def on_ui_scale(self, scale: float):
+        scale_compact(self, scale)
 
     def set_font_pt(self, pt: float):
         self._updating = True
@@ -924,6 +976,7 @@ class WordFontScaleMixin:
 
     def _scale_bars(self, scale: float):
         top_bar = self.findChild(QFrame, "topBar")
+        scale = chrome_scale(scale)
         if top_bar is not None:
             top_bar.setMinimumHeight(max(46, int(round(46 * scale))))
         if getattr(self, "agent_bar_widget", None) is not None:

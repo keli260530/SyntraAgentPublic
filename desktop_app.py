@@ -841,7 +841,7 @@ class ApiManagerDialog(QDialog):
         self.form_scroll = QScrollArea()
         self.form_scroll.setWidgetResizable(True)
         self.form_scroll.setFrameShape(QFrame.NoFrame)
-        self.form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.form_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         self.form_scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
 
         form_body = QWidget()
@@ -4043,7 +4043,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         scroll_area.setMinimumHeight(150)
         scroll_area.setMaximumHeight(300)
         scroll_area.setWidgetResizable(True)
-        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         scroll_area.setStyleSheet("QScrollArea { background: transparent; border: none; }")
         self.window_cards_scroll = scroll_area
 
@@ -4257,8 +4257,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         # 服務快速開啟
         row_svc = QHBoxLayout()
-        for name, key in [("✉️ Gmail", "gmail"), ("📁 Drive", "drive"), ("📅 Calendar", "calendar"), ("📝 Docs", "docs"), ("📊 Sheets", "sheets")]:
+        from ui import google_icons
+        for name, key in [("Gmail", "gmail"), ("Google 雲端硬碟", "drive"), ("Google 日曆", "calendar"), ("Google 文件", "docs"), ("Google 試算表", "sheets")]:
             b = QPushButton(name)
+            google_icons.put(b, key, size=16)
             b.setStyleSheet("padding: 4px 6px; font-size: 11px;")
             b.clicked.connect(lambda chk, s=key: webbrowser.open(google_suite.get_service_url(s)))
             row_svc.addWidget(b)
@@ -7118,15 +7120,20 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_cloud_sync = menu.addAction("☁️ 同步雲端日曆與硬碟")
             act_cloud_sync.triggered.connect(self._main_sync_cloud_habits)
             menu.addSeparator()
-            act_gmail = menu.addAction("✉️ 開啟 Gmail")
+            act_gmail = menu.addAction("開啟 Gmail")
+            google_icons.put(act_gmail, "gmail")
             act_gmail.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("gmail")))
-            act_drive = menu.addAction("📁 開啟 Google Drive")
+            act_drive = menu.addAction("開啟 Google 雲端硬碟")
+            google_icons.put(act_drive, "drive")
             act_drive.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("drive")))
-            act_cal = menu.addAction("📅 開啟 Google Calendar")
+            act_cal = menu.addAction("開啟 Google 日曆")
+            google_icons.put(act_cal, "calendar")
             act_cal.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("calendar")))
-            act_docs = menu.addAction("📝 開啟 Google Docs")
+            act_docs = menu.addAction("開啟 Google 文件")
+            google_icons.put(act_docs, "docs")
             act_docs.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("docs")))
-            act_sheets = menu.addAction("📊 開啟 Google Sheets")
+            act_sheets = menu.addAction("開啟 Google 試算表")
+            google_icons.put(act_sheets, "sheets")
             act_sheets.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("sheets")))
             menu.addSeparator()
             act_cfg = menu.addAction("⚙️ Google 整合與習慣設定...")
@@ -7154,9 +7161,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             act_login = menu.addAction("🚀 升級雲端授權 (登入 Google OAuth)")
             act_login.triggered.connect(self._main_login_google)
             menu.addSeparator()
-            act_gmail = menu.addAction("✉️ 開啟 Gmail")
+            act_gmail = menu.addAction("開啟 Gmail")
+            google_icons.put(act_gmail, "gmail")
             act_gmail.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("gmail")))
-            act_drive = menu.addAction("📁 開啟 Google Drive")
+            act_drive = menu.addAction("開啟 Google 雲端硬碟")
+            google_icons.put(act_drive, "drive")
             act_drive.triggered.connect(lambda: webbrowser.open(google_suite.get_service_url("drive")))
             menu.addSeparator()
             act_cfg = menu.addAction("⚙️ Google 整合與習慣設定...")
@@ -7234,6 +7243,20 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             except Exception:
                 self._settings_dlg = None
 
+    @staticmethod
+    def _run_settings_window(dlg) -> int:
+        """等到設定視窗關掉才回來，但不鎖住主視窗：設定開著時對話、按鈕、輸入框照樣能用。"""
+        loop = QEventLoop()
+        dlg.setWindowModality(Qt.NonModal)
+        dlg.finished.connect(loop.quit)
+        try:
+            dlg.setResult(0)
+            dlg.show()
+            loop.exec()
+            return dlg.result()
+        finally:
+            dlg.finished.disconnect(loop.quit)
+
     def open_settings_dialog(self, initial_tab=0):
         if getattr(self, "_settings_dlg_busy", False):   # 已經開著：拉到前面就好
             dlg = getattr(self, "_settings_dlg", None)
@@ -7256,10 +7279,13 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         else:
             dlg.reopen(initial_tab)
         self._settings_dlg_busy = True
+        from ui import adjusting_pill
+        adjusting_pill.warm()                  # 換主題、語言時的「正在套用…」動畫先待命
         try:
-            accepted = dlg.exec()
+            accepted = self._run_settings_window(dlg)
         finally:
             self._settings_dlg_busy = False
+            adjusting_pill.cool()
         if accepted:
             self.reload_models_combo()
             self._rebuild_security_center_tab(initial=False)
@@ -7272,9 +7298,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def switch_language(self, lang_code: str):
         if lang_code not in SUPPORTED_LANGUAGES:
             return
-        i18n.set_language(lang_code, notify=True)
+        if i18n.get_language() != lang_code:
+            i18n.set_language(lang_code, notify=True)      # 會通知 _on_language_changed_global 重翻整個介面
         self.settings_manager.update_settings({"language": lang_code})
-        self._retranslate_ui()
 
     def _resume_paused_tasks(self) -> None:
         """設定存檔後：有任務之前因為設定沒開而停下、現在都打開了，就接著做。"""
@@ -9145,7 +9171,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         is_speaking = hasattr(self, "_speech_proc") and self._speech_proc and self._speech_proc.poll() is None
         act_speech = menu.addAction("⏹️  停止朗讀" if is_speaking else "🔊  朗讀")
         act_export_file = menu.addAction("📄  匯出至文件")
-        act_gmail = menu.addAction("✉️  在 Gmail 中建立草稿")
+        act_gmail = menu.addAction("在 Gmail 中建立草稿")
+        from ui import google_icons
+        google_icons.put(act_gmail, "gmail")
         act_colab = menu.addAction("🌐  匯出至 Colab")
         act_replit = menu.addAction("💻  匯出至 Replit")
         act_legal = menu.addAction("🚩  回報法律問題")
@@ -10457,7 +10485,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 sc_sb = QScrollArea()
                 sc_sb.setWidgetResizable(True)
                 sc_sb.setFrameShape(QFrame.NoFrame)
-                sc_sb.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+                sc_sb.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
                 sc_sb.setStyleSheet("QScrollArea { background: transparent; border: none; }")
                 sc_sb.setWidget(sandbox_grp)
                 rl.addWidget(sc_sb, stretch=1)
@@ -10486,7 +10514,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             sc = QScrollArea()
             sc.setWidgetResizable(True)
             sc.setFrameShape(QFrame.NoFrame)
-            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
             sc.setStyleSheet("QScrollArea { background: transparent; border: none; }")
             sc.setWidget(widget)
             return sc

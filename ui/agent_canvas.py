@@ -21,7 +21,7 @@ from PySide6.QtGui import (
     QBrush, QColor, QFont, QFontMetrics, QIcon, QPainter, QPainterPath, QPainterPathStroker, QPen, QPixmap
 )
 from PySide6.QtWidgets import (
-    QGraphicsItem, QGraphicsLineItem, QGraphicsObject, QGraphicsPathItem, QGraphicsScene, QGraphicsView,
+    QApplication, QGraphicsItem, QGraphicsLineItem, QGraphicsObject, QGraphicsPathItem, QGraphicsScene, QGraphicsView,
     QHBoxLayout, QMenu, QTabBar, QWidget
 )
 
@@ -35,6 +35,8 @@ MAX_CARD_W, MAX_CARD_H = 780.0, 640.0
 MODEL_CHIP = QRectF(10, 45, CARD_W - 20, 22)  # 卡片上的模型標籤（點一下選模型）
 TOOL_W, TOOL_H = 220.0, 124.0
 PORT_R = 6.5
+PORT_HIT_PX = 18       # 接點可以按的範圍（螢幕像素；畫布縮小時不會跟著變小）
+LINK_SNAP_PX = 60      # 拉線放開時，離卡片這麼近就算連到（螢幕像素）
 RESIZE_GRIP = 18.0
 RESIZE_EDGE = 5.0          # 滑鼠離邊框幾像素內算「在邊框上」，可以拖曳調整大小
 SIDES = ("left", "right", "top", "bottom")
@@ -192,6 +194,7 @@ class _Card(QGraphicsObject):
         self._resizing: bool = False
         self._resize_edges: str = ""
         self._resize_start_pos: QPointF = QPointF()
+        self._link_target = False
         self._resize_start_scene: QPointF = QPointF()
         self._resize_start_size: Tuple[float, float] = (self.w, self.h)
 
@@ -200,8 +203,23 @@ class _Card(QGraphicsObject):
         return self.data["id"]
 
     def boundingRect(self) -> QRectF:
-        m = PORT_R + 4
+        m = max(PORT_R + 5, min(self.w, self.h) / 4) + 2   # 接點外圍也要收得到滑鼠；用最大值，縮放時才不會變
         return QRectF(-m, -m, self.w + 2 * m, self.h + 2 * m)
+
+    def _port_reach(self) -> float:
+        """接點可以按的半徑（畫布座標）。縮小畫布時放大，但最多到卡片短邊的四分之一，中間還要能拖卡片。"""
+        tr = getattr(self.view, "transform", None)
+        z = max(0.05, tr().m11()) if tr is not None else 1.0
+        return max(PORT_R + 5, min(PORT_HIT_PX / z, min(self.w, self.h) / 4))
+
+    def shape(self) -> QPainterPath:
+        path = QPainterPath()
+        path.addRect(QRectF(-RESIZE_EDGE, -RESIZE_EDGE, self.w + 2 * RESIZE_EDGE, self.h + 2 * RESIZE_EDGE))
+        r = min(self._port_reach(), GAP_X / 2)        # 卡片外面最多到兩張卡中間，不會搶到隔壁卡的接點
+        path.setFillRule(Qt.WindingFill)
+        for side in SIDES:
+            path.addEllipse(self.port_local(side), r, r)
+        return path
 
     def port_local(self, side: str) -> QPointF:
         return {"left": QPointF(0, self.h / 2), "right": QPointF(self.w, self.h / 2),
@@ -211,10 +229,11 @@ class _Card(QGraphicsObject):
         return self.mapToScene(self.port_local(side))
 
     def side_at(self, local: QPointF) -> Optional[str]:
-        for side in SIDES:
-            if QLineF(local, self.port_local(side)).length() <= PORT_R + 5:
-                return side
-        return None
+        d, side = min((QLineF(local, self.port_local(x)).length(), x) for x in SIDES)
+        reach = self._port_reach()
+        if not QRectF(0, 0, self.w, self.h).contains(local):
+            reach = min(reach, GAP_X / 2)
+        return side if d <= reach else None
 
     def _in_resize_grip(self, local: QPointF) -> bool:
         return (self.w - RESIZE_GRIP <= local.x() <= self.w + 2) and (self.h - RESIZE_GRIP <= local.y() <= self.h + 2)
@@ -286,7 +305,12 @@ class _Card(QGraphicsObject):
         for side in SIDES:
             p.setPen(QPen(pc("#0b0d13", role="fg"), 2))
             p.setBrush(pc("#22d3ee", role="bg") if side == self._hover_side else pc(color, role="bg"))
-            p.drawEllipse(self.port_local(side), PORT_R, PORT_R)
+            r = PORT_R + (4 if side == self._hover_side else 0)        # 滑到附近就變大，看得出可以拉
+            p.drawEllipse(self.port_local(side), r, r)
+        if self._link_target:                                          # 拉線靠近時整張卡亮起來：放開就會連到它
+            p.setPen(QPen(pc("#22d3ee", role="fg"), 3))
+            p.setBrush(Qt.NoBrush)
+            p.drawRoundedRect(QRectF(0, 0, self.w, self.h), 10, 10)
 
     def _paint_resize_grip(self, p: QPainter):
         grip_col = pc("#38bdf8", role="fg") if (self._hover_resize or self._resizing) else pc(148, 163, 184, 130, role="fg")
@@ -1046,7 +1070,10 @@ class AgentCanvas(QGraphicsView):
         self._check_messy()
 
     def _grow_scene(self) -> None:
-        self.scene_.setSceneRect(self.scene_.itemsBoundingRect().adjusted(-300, -300, 600, 600))
+        rect = self.scene_.itemsBoundingRect().adjusted(-300, -300, 600, 600)
+        if QApplication.mouseButtons() != Qt.NoButton:      # 正在拖曳：不要把畫面推開
+            rect = rect.united(self.scene_.sceneRect())
+        self.scene_.setSceneRect(rect)
 
     def _fit_scale(self, rects: List[QRectF]) -> float:
         box = QRectF()
@@ -1231,8 +1258,13 @@ class AgentCanvas(QGraphicsView):
 
     def mouseMoveEvent(self, e):
         if self._drag_line is not None:
+            pt = self.mapToScene(e.position().toPoint())
+            target = self._link_target_at(pt)
+            self._mark_target(target)
             line = self._drag_line.line()
-            line.setP2(self.mapToScene(e.position().toPoint()))
+            if target is not None:                 # 靠近卡片：線直接吸到最近的接點
+                pt = min((target.port_scene(x) for x in SIDES), key=lambda q: QLineF(line.p1(), q).length())
+            line.setP2(pt)
             self._drag_line.setLine(line)
             return
         super().mouseMoveEvent(e)
@@ -1240,7 +1272,8 @@ class AgentCanvas(QGraphicsView):
     def mouseReleaseEvent(self, e):
         if self._drag_line is not None:
             pt = e.position().toPoint()  # Qt 6：QMouseEvent.pos() 已棄用
-            target = self._card_at(self.mapToScene(pt))
+            target = self._link_target_at(self.mapToScene(pt))
+            self._mark_target(None)
             src = self._drag_from
             self.scene_.removeItem(self._drag_line)
             self._drag_line, self._drag_from = None, None
@@ -1249,6 +1282,41 @@ class AgentCanvas(QGraphicsView):
                 self.model.connect(src.node_id, target.node_id, self.viewport().mapToGlobal(pt))
             return
         super().mouseReleaseEvent(e)
+
+    _target_card = None
+
+    def _mark_target(self, card: Optional[_Card]) -> None:
+        old = self._target_card
+        if old is card:
+            return
+        self._target_card = card
+        for c, on in ((old, False), (card, True)):
+            if c is not None:
+                try:
+                    c._link_target = on
+                    c.update()
+                except RuntimeError:               # 拉線途中卡片被刪掉
+                    pass
+
+    def _link_target_at(self, pt: QPointF) -> Optional[_Card]:
+        """拉線要連到誰：滑鼠底下的卡片優先，沒有就找附近最近的一張。"""
+        src = self._drag_from
+        hit = self._card_at(pt)
+        if hit is not None and hit is not src:
+            return hit
+        if hit is src:
+            return None
+        reach = LINK_SNAP_PX / max(0.05, self.transform().m11())
+        best, best_d = None, reach
+        for item in self.scene_.items(QRectF(pt.x() - reach, pt.y() - reach, 2 * reach, 2 * reach)):
+            if isinstance(item, _Card) and item.isVisible() and item is not src:
+                q = item.mapFromScene(pt)
+                dx = max(-q.x(), 0, q.x() - item.w)
+                dy = max(-q.y(), 0, q.y() - item.h)
+                d = (dx * dx + dy * dy) ** 0.5
+                if d <= best_d:
+                    best, best_d = item, d
+        return best
 
     def _card_at(self, scene_pt: QPointF) -> Optional[_Card]:
         for item in self.scene_.items(scene_pt):
@@ -1262,8 +1330,19 @@ class AgentCanvas(QGraphicsView):
         scale = self.transform().m11() * factor
         # 代理很多時「全部顯示」可能縮到 0.3 以下：仍要能放大回來，也允許再縮小一點（精簡顯示）
         if (factor > 1 and scale <= 2.5) or (factor < 1 and scale >= 0.08):
-            self.scale(factor, factor)
+            self._zoom_at(e.position().toPoint(), factor)
             self._sync_lod()
+
+    def _zoom_at(self, pt: QPoint, factor: float) -> None:
+        """以滑鼠位置為準縮放，滑鼠底下的東西一定留在滑鼠底下。
+        碰到畫布邊界時 Qt 會把畫面推開，按住卡片縮放的話，卡片就被甩到別的卡片上；所以先把畫布加大再對準。"""
+        keep = self.mapToScene(pt)
+        self.scale(factor, factor)
+        view = self.mapToScene(self.viewport().rect()).boundingRect()
+        center = view.center() + (keep - self.mapToScene(pt))
+        need = QRectF(center.x() - view.width() / 2, center.y() - view.height() / 2, view.width(), view.height())
+        self.scene_.setSceneRect(self.scene_.sceneRect().united(need.adjusted(-20, -20, 20, 20)))
+        self.centerOn(center)
 
     def contextMenuEvent(self, e):
         if self.itemAt(e.pos()) is not None:

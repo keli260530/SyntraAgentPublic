@@ -601,6 +601,7 @@ def _install_agent_strip(win) -> None:
 def _tick(win) -> None:
     """每秒：偵測代理跑完（背景的標成「有新回覆」）、更新卡片列／總覽／輪播（沒變就不重畫）"""
     active = getattr(win, "active_agent_id", None)
+    finished = []
     for aid, slot in list(win.agent_slots.items()):
         st = str(getattr(slot, "status", "IDLE")).upper()
         prev = win._prev_status.get(aid)
@@ -608,6 +609,8 @@ def _tick(win) -> None:
             if aid != active or win.agent_view_mode == "overview":
                 slot.needs_user = True
             slot.in_inbox = True
+            if st != "ERROR" and not getattr(slot, "pending_close", False):
+                finished.append(aid)
         if st == "RUNNING":
             slot.in_inbox = False          # 你回覆後它又開始跑：回到背景
             slot.needs_user = False
@@ -618,6 +621,13 @@ def _tick(win) -> None:
         win.agent_overview.refresh()
     if win.attention_carousel.isVisible():
         _refresh_carousel(win)
+    if finished:                               # 做完：對話框和上面頁籤的邊緣閃一圈彩色，只閃一次
+        from ui.done_flash import flash
+        for aid in finished:
+            slot = win.agent_slots.get(aid)
+            flash(getattr(win, "_shell_strip_cards", {}).get(aid))
+            flash(getattr(slot, "panel_widget", None) if win.agent_view_mode == "split"
+                  else getattr(slot, "container", None), 8.0)
 
 
 def _refresh_strip(win, force: bool = False) -> None:
@@ -924,11 +934,12 @@ def _install_undo_close(win) -> None:
 
 # ───────────── 空白對話的引導 ─────────────
 
+# 點一下就直接執行，所以每一張都要任何人點了都有用；需要補資料的由 AI 先問，不要寫死特定商品、網站或軟體
 _EXAMPLES = [
     ("整理桌面上的檔案", "幫我整理桌面上的檔案，依類型分資料夾，有個資的先問我"),
-    ("比較三個網站的價格", "幫我比較 PChome、momo、蝦皮上 AirPods Pro 的價格，含運費"),
+    ("比較網站價格", "幫我比較一個商品在不同網站的價格，含運費。先問我要比哪個商品，再開始查"),
     ("把這週的會議記錄寫成週報", "把文件資料夾裡這週的會議記錄整理成一份 Word 週報"),
-    ("教我使用一個軟體", "教我怎麼用 OBS 錄下螢幕，一步一步帶我做"),
+    ("教我使用一個軟體", "教我使用一個軟體。先問我是哪個軟體、想完成什麼事，再一步一步帶我做"),
 ]
 
 
