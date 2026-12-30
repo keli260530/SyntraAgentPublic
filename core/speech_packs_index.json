@@ -1,0 +1,74 @@
+{
+ "packs": {
+  "zh_TW": {
+   "version": "1.0.0",
+   "sha256": "c54ef3dcdec17c1d5cc92420c6dc9adbe0ce479491a5df74f80796b57d27d34c",
+   "size": 2217
+  },
+  "zh_CN": {
+   "version": "1.0.0",
+   "sha256": "f21b8b46679eb7c0279249095b6afff48dbe9cb6e9b84766d177816bd43f4049",
+   "size": 1885
+  },
+  "en": {
+   "version": "1.0.0",
+   "sha256": "a3f33454b83c44e34afd6bf53ea1025f95ecfb2c087ed7885a758dd90a8f1a0b",
+   "size": 1560
+  },
+  "en_GB": {
+   "version": "1.0.0",
+   "sha256": "0c7ad8da632933799e9e593cfbabd37cc299dad553558eb92ed86b5f40c58ae6",
+   "size": 1698
+  },
+  "en_AU": {
+   "version": "1.0.0",
+   "sha256": "b036d9d0e86ca63357f795ec21a524bfd840f3e07233d95e9d9f80fec794de63",
+   "size": 1738
+  },
+  "ja": {
+   "version": "1.0.0",
+   "sha256": "62209e7ffb5d91aa6a2abd941d77dbc287a0d2340960ca3e705c66bec1a41042",
+   "size": 2152
+  },
+  "ko": {
+   "version": "1.0.0",
+   "sha256": "5910fb4b2ee26082ce5aac0aa1a681f9ffc692fb62774bedc67e2faddab0caaf",
+   "size": 1915
+  },
+  "de": {
+   "version": "1.0.0",
+   "sha256": "50a0d972e5e6c3fd94d9e746708919dbfbca3b5b37bfc081ce4ed5d29ec0a7b8",
+   "size": 1634
+  },
+  "fr": {
+   "version": "1.0.0",
+   "sha256": "7175f1ed5e45b28870705e8daf8262f4ea5e8584d4779ffde9053ffaba8fa5c3",
+   "size": 1713
+  },
+  "es": {
+   "version": "1.0.0",
+   "sha256": "3879606c86c2e8d4d557e7da54fefa57da89de9e2b5152eb1fae7301022164b2",
+   "size": 1664
+  },
+  "pt": {
+   "version": "1.0.0",
+   "sha256": "65d71beaff5e1dc362d9e3e21cd05203e2620840cd9d427df379dc2225e51e18",
+   "size": 1569
+  },
+  "it": {
+   "version": "1.0.0",
+   "sha256": "0f092aaa1ff6e947a26b5afa64985e83191453f9ec575bee3580e5ff34c5cca9",
+   "size": 1556
+  },
+  "nl": {
+   "version": "1.0.0",
+   "sha256": "94dda7b3f548f9d33f35d539990cf90d690d01be9ff6c9de166ee4f73dc0cb71",
+   "size": 1543
+  },
+  "ru": {
+   "version": "1.0.0",
+   "sha256": "619cc1a98f1ce35cda7517e7c691fb9cae77e124a528885351b1684612f39ea4",
+   "size": 2162
+  }
+ }
+}
