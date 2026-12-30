@@ -62,6 +62,9 @@ EXCLUDE_FILES = {
     "scripts/remote_bench.py",   # 遠端 bot 實測（開發用）
     "scripts/train_tool_router.py", "scripts/eval_tool_calling.py",
     "scripts/totp_bind.py", "scripts/watchdog_immortal.py",
+    # 只有開發、維護網站時才用，使用者用不到
+    "scripts/crawl_ecosystem.py", "scripts/register_discord_ops_commands.py", "scripts/build_speech_packs.py",
+    "scripts/sync_legal_docs.py", "scripts/generate_icons.py",
     "assets/gemini_icon.ico", "assets/gemini_icon.png", "assets/custom_agent_icon_original.jpg",
     "core/cdr_engine.py", "core/self_defense_immortal.py", "core/antivirus_scanner.py",
     "core/active_network_guard.py", "core/hyper_antivirus_sentinel.py",

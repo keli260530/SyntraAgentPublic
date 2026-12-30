@@ -43,11 +43,11 @@
 
 ### 🚀 快速安裝與啟動
 
-- **方式 1（推薦，免安裝 Python）**：前往 [GitHub Releases](https://github.com/keli260530/SyntraAgentPoblic/releases) 或 [官方下載頁](https://syntraagent.keli260530.workers.dev/download.html) 下載 `Syntra_Setup.exe`，核對 SHA-256 後雙擊安裝。
+- **方式 1（推薦，免安裝 Python）**：前往 [GitHub Releases](https://github.com/keli260530/SyntraAgentPublic/releases) 或 [官方下載頁](https://syntraagent.keli260530.workers.dev/download.html) 下載 `Syntra_Setup.exe`，核對 SHA-256 後雙擊安裝。
 - **方式 2（原始碼一鍵部署）**：
   ```powershell
-  git clone https://github.com/keli260530/SyntraAgentPoblic.git
-  cd SyntraAgentPoblic
+  git clone https://github.com/keli260530/SyntraAgentPublic.git
+  cd SyntraAgentPublic
   # 雙擊「Install_Syntra.exe」或「Install_Syntra.bat」，或手動執行：
   pip install -r requirements.txt
   python desktop_app.py
@@ -86,11 +86,11 @@
 ### 🚀 Quick Start
 
 - **Option 1 — Windows One-Click Installer (Recommended, No Python Required)**:
-  Download `Syntra_Setup.exe` from [GitHub Releases](https://github.com/keli260530/SyntraAgentPoblic/releases) or the [Official Download Page](https://syntraagent.keli260530.workers.dev/download.html), optionally verify the official SHA-256 checksum, and run the installer.
+  Download `Syntra_Setup.exe` from [GitHub Releases](https://github.com/keli260530/SyntraAgentPublic/releases) or the [Official Download Page](https://syntraagent.keli260530.workers.dev/download.html), optionally verify the official SHA-256 checksum, and run the installer.
 - **Option 2 — Run from Source**:
   ```powershell
-  git clone https://github.com/keli260530/SyntraAgentPoblic.git
-  cd SyntraAgentPoblic
+  git clone https://github.com/keli260530/SyntraAgentPublic.git
+  cd SyntraAgentPublic
   # Double-click "Install_Syntra.exe" or "Install_Syntra.bat", or install manually:
   pip install -r requirements.txt
   python desktop_app.py

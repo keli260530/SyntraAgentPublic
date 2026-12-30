@@ -8,7 +8,7 @@ import httpx
 
 BROWSER_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/126.0.0.0 Safari/537.36"
 # 維基百科（Wikimedia）的機器人政策：假裝成瀏覽器的程式一律回 403，要用標明程式名稱與專案網址的 User-Agent
-WIKIMEDIA_UA = "Syntra/1.0 (https://github.com/keli260530/SyntraAgentPoblic; desktop assistant) python-httpx"
+WIKIMEDIA_UA = "Syntra/1.0 (https://github.com/keli260530/SyntraAgentPublic; desktop assistant) python-httpx"
 _WIKIMEDIA_HOST_RE = re.compile(
     r"(^|\.)(wikipedia|wikimedia|wiktionary|wikidata|wikiquote|wikibooks|wikisource|wikinews|wikiversity|wikivoyage|mediawiki)\.org$")
 
