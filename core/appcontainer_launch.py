@@ -17,6 +17,7 @@ AppContainer 是 Edge／UWP 用的同一套隔離：
 from __future__ import annotations
 
 import ctypes
+import os
 import subprocess
 import sys
 import threading
@@ -146,7 +147,7 @@ def grant_read(path: str, sid_str: str, timeout: float = 600.0) -> bool:
         return False
 
 
-SANDBOX_DESKTOP = "Default"
+SANDBOX_DESKTOP = f"SyntraSandbox-{os.getpid()}"      # 視窗站是共用的，桌面名稱要獨一無二
 _ui_ready: Dict[str, object] = {}
 # WINSTA_ENUMDESKTOPS|READATTRIBUTES|ACCESSGLOBALATOMS|EXITWINDOWS 以外的最小讀取權限 + READ_CONTROL
 _WINSTA_MASK = 0x0001 | 0x0002 | 0x0020 | 0x0100 | 0x00020000
@@ -155,6 +156,11 @@ _WINSTA_MASK = 0x0001 | 0x0002 | 0x0020 | 0x0100 | 0x00020000
 # （Chrome、VS Code、Antigravity、Discord…）的 GPU 子行程都會在沙箱內初始化 USER32 失敗
 # （0xC0000142）而閃退，直到重新開機。現在改成和 Chromium 一樣：給沙箱一個「專屬的非互動視窗站」
 # 和裡面的桌面，ACE 只加在這個專屬視窗站上，使用者的桌面完全不受影響、任何時候都能開軟體。
+#
+# 2026-12-30 再修：CreateWindowStation(None) 不是「產生唯一名稱」，同一次登入拿到的都是同一個
+# Service-0x0-<登入編號>$，Chromium 的聲音沙箱也用它。在上面加沙箱 SID 會讓之後新開的
+# Claude／Chrome／Antigravity 找不到任何麥克風和喇叭（聲音程序一啟動就當掉），而且那些程式會讓它一直存在，
+# 關掉 Syntra 也不會好。所以視窗站的權限一律不改：它本來就允許所有 AppContainer 使用。
 _winsta_lock = threading.Lock()
 
 
@@ -181,7 +187,7 @@ def _edit_window_object_ace(handle: int, sid_str: str, mask: int, add: bool) -> 
 
 
 def cleanup_stale_winsta_ace() -> bool:
-    """清掉舊版殘留在使用者 WinSta0 上的沙箱 ACE。Syntra 啟動時呼叫。
+    """清掉舊版殘留在使用者 WinSta0 和共用視窗站上的沙箱 ACE。Syntra 啟動時呼叫。
     只動 Syntra 自己的 AppContainer SID；沒有殘留時不做任何寫入。回傳是否有清掉東西。"""
     if sys.platform != "win32":
         return False
@@ -200,16 +206,39 @@ def cleanup_stale_winsta_ace() -> bool:
             if s:
                 _k32.LocalFree(s)
             _adv.FreeSid(sid)
-        return _edit_window_object_ace(int(win32service.GetProcessWindowStation()), sid_str,
-                                       _WINSTA_MASK, False)
+        done = _edit_window_object_ace(int(win32service.GetProcessWindowStation()), sid_str, _WINSTA_MASK, False)
     except Exception:
         return False
+    try:
+        for name in win32service.EnumWindowStations():
+            if not str(name).startswith("Service-0x0-"):
+                continue
+            try:
+                ws = win32service.OpenWindowStation(name, False, 0x00020000 | 0x00040000)   # READ_CONTROL | WRITE_DAC
+                done = _edit_window_object_ace(int(ws), sid_str, _WINSTA_MASK, False) or done
+            except Exception:
+                continue                          # 別的帳號的視窗站打不開，本來就不關我們的事
+    except Exception:
+        pass
+    return done
+
+
+def _allows_all_app_containers(handle: int, mask: int) -> bool:
+    """這個視窗站是不是本來就允許所有 AppContainer（ALL APPLICATION PACKAGES）使用。"""
+    import win32security
+    psid = win32security.ConvertStringSidToSid("S-1-15-2-1")
+    dacl = win32security.GetSecurityInfo(handle, win32security.SE_WINDOW_OBJECT,
+                                         win32security.DACL_SECURITY_INFORMATION).GetSecurityDescriptorDacl()
+    if dacl is None:
+        return True
+    aces = [dacl.GetAce(i) for i in range(dacl.GetAceCount())]
+    return any(a[2] == psid and a[0][0] == 0 and not a[0][1] & 0x08 and a[1] & mask == mask for a in aces)
 
 
 def _prepare_ui_objects(sid_str: str) -> Optional[str]:
     """AppContainer 行程初始化 user32 時需要能開啟視窗站與桌面，否則一啟動就 0xC0000142。
-    做法和 Chromium 的 alternate window station 一樣：建立一個沙箱專屬的「非互動視窗站」，
-    在裡面建桌面，只在這兩個專屬物件上授權沙箱 SID。使用者的 WinSta0 / Default 桌面一律不動。
+    做法和 Chromium 的 alternate window station 一樣：用這次登入的「非互動視窗站」（跟 Chromium 共用，權限絕不更改），
+    在裡面建 Syntra 自己的桌面，只在自己的桌面上授權沙箱 SID。使用者的 WinSta0 / Default 桌面一律不動。
     視窗站與桌面 handle 在 Syntra 存活期間保留重複使用，Syntra 結束時由系統自動回收。
     回傳 lpDesktop 字串（例如 "Service-0x0-1a2b3c$\\Default"），失敗回傳 None。"""
     global last_error
@@ -223,9 +252,11 @@ def _prepare_ui_objects(sid_str: str) -> Optional[str]:
             if cached:
                 return cached  # type: ignore[return-value]
             orig = win32service.GetProcessWindowStation()
-            # 名稱給 None 由系統產生唯一名稱；WINSTA_ALL_ACCESS | READ_CONTROL | WRITE_DAC
-            ws = win32service.CreateWindowStation(None, 0, 0x037F | 0x00020000 | 0x00040000, None)
-            _edit_window_object_ace(int(ws), sid_str, _WINSTA_MASK, True)
+            # 名稱給 None：拿到這次登入共用的那個視窗站；WINSTA_ALL_ACCESS | READ_CONTROL（不要求改權限）
+            ws = win32service.CreateWindowStation(None, 0, 0x037F | 0x00020000, None)
+            if not _allows_all_app_containers(int(ws), _WINSTA_MASK):
+                last_error = "這台電腦的視窗站不允許 AppContainer 使用"
+                return None                        # 寧可不用這種沙箱，也不改共用視窗站的權限
             # CreateDesktop 只能在「目前行程的視窗站」裡建，短暫切過去再立刻切回（已有視窗的執行緒不受影響）
             ws.SetProcessWindowStation()
             try:

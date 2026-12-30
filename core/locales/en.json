@@ -3462,5 +3462,21 @@
 "🔎 成果檢查": "🔎 Result checks",
 "同一份成果最多檢查幾次：": "Maximum checks per result:",
 "檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你": "If a check fails, the AI keeps fixing. Before the last check it tries a different approach; if that also fails, it stops and tells you",
-"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "The AI wants to change locked acceptance tests. Allow it?"
+"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "The AI wants to change locked acceptance tests. Allow it?",
+"「{0}」還沒恢復，要先改用「{1}」嗎？": "\"{0}\" is still offline. Switch to \"{1}\" for now?",
+"只有這次會改用，設定不會變。選「繼續等」的話，原本的麥克風恢復後會自動接回。": "This applies only this time; your settings stay the same. If you keep waiting, the original microphone reconnects automatically once it is back.",
+"改用這支": "Use this one",
+"繼續等": "Keep waiting",
+"麥克風斷線": "Microphone disconnected",
+"麥克風斷線太久，已經先停下來。請檢查接頭或換一個 USB 孔，再按一次就能繼續。": "The microphone was disconnected for too long, so listening has stopped. Check the plug or try another USB port, then press again to continue.",
+"麥克風斷線，等它恢復…": "microphone disconnected, waiting for it…",
+"🎙 「{0}」已恢復，請繼續說。": "🎙 \"{0}\" is back. Please go on.",
+"🎙 「{0}」斷線了，恢復後會自動繼續，不用重按。": "🎙 \"{0}\" disconnected. It will continue automatically when it is back; no need to press again.",
+"🎙 已改用「{0}」，請繼續說。": "🎙 Switched to \"{0}\". Please go on.",
+"🎙 麥克風斷線，等它恢復…": "🎙 Microphone disconnected, waiting for it…",
+"下載 3D 模型": "Download 3D model",
+"找現成的 3D 模型": "Find ready-made 3D models",
+"查圖表與報表的做法": "Look up how to make charts and reports",
+"畫圖": "Draw a figure",
+"這支麥克風目前打不開，請拔掉重插一次，或到「設定 → 語音」換一支。": "This microphone cannot be opened right now. Unplug it and plug it back in, or choose another one in Settings → Voice."
 }

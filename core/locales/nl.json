@@ -3462,5 +3462,21 @@
 "🔎 成果檢查": "🔎 Resultaatcontrole",
 "同一份成果最多檢查幾次：": "Maximaal aantal controles per resultaat:",
 "檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你": "Als een controle mislukt, blijft de AI verbeteren. Vóór de laatste controle probeert hij een andere aanpak; lukt dat ook niet, dan stopt hij en meldt hij het",
-"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "De AI wil vergrendelde acceptatietests wijzigen. Toestaan?"
+"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "De AI wil vergrendelde acceptatietests wijzigen. Toestaan?",
+"「{0}」還沒恢復，要先改用「{1}」嗎？": "\"{0}\" is nog niet terug. Voorlopig \"{1}\" gebruiken?",
+"只有這次會改用，設定不會變。選「繼續等」的話，原本的麥克風恢復後會自動接回。": "Dit geldt alleen deze keer; je instellingen blijven gelijk. Als je blijft wachten, maakt de oorspronkelijke microfoon automatisch weer verbinding zodra die terug is.",
+"改用這支": "Deze gebruiken",
+"繼續等": "Blijven wachten",
+"麥克風斷線": "Microfoon losgekoppeld",
+"麥克風斷線太久，已經先停下來。請檢查接頭或換一個 USB 孔，再按一次就能繼續。": "De microfoon was te lang losgekoppeld, dus het luisteren is gestopt. Controleer de stekker of probeer een andere USB-poort en druk opnieuw om door te gaan.",
+"麥克風斷線，等它恢復…": "microfoon losgekoppeld, even wachten…",
+"🎙 「{0}」已恢復，請繼續說。": "🎙 \"{0}\" is terug. Praat maar verder.",
+"🎙 「{0}」斷線了，恢復後會自動繼續，不用重按。": "🎙 \"{0}\" is losgekoppeld. Het gaat automatisch verder zodra die terug is; opnieuw drukken is niet nodig.",
+"🎙 已改用「{0}」，請繼續說。": "🎙 Overgeschakeld naar \"{0}\". Praat maar verder.",
+"🎙 麥克風斷線，等它恢復…": "🎙 Microfoon losgekoppeld, even wachten…",
+"下載 3D 模型": "3D-model downloaden",
+"找現成的 3D 模型": "Kant-en-klare 3D-modellen zoeken",
+"查圖表與報表的做法": "Opzoeken hoe je grafieken en rapporten maakt",
+"畫圖": "Figuur tekenen",
+"這支麥克風目前打不開，請拔掉重插一次，或到「設定 → 語音」換一支。": "Deze microfoon kan nu niet worden geopend. Haal hem eruit en sluit hem opnieuw aan, of kies een andere bij Instellingen → Spraak."
 }
