@@ -3462,5 +3462,21 @@
 "🔎 成果檢查": "🔎 Vérification des résultats",
 "同一份成果最多檢查幾次：": "Nombre maximal de vérifications par résultat :",
 "檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你": "Si une vérification échoue, l’IA continue de corriger. Avant la dernière, elle essaie une autre approche ; en cas de nouvel échec, elle s’arrête et vous prévient",
-"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "L’IA veut modifier des tests d’acceptation verrouillés. Autoriser ?"
+"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "L’IA veut modifier des tests d’acceptation verrouillés. Autoriser ?",
+"「{0}」還沒恢復，要先改用「{1}」嗎？": "« {0} » n’est pas encore revenu. Utiliser « {1} » en attendant ?",
+"只有這次會改用，設定不會變。選「繼續等」的話，原本的麥克風恢復後會自動接回。": "Cela ne vaut que pour cette fois ; vos réglages ne changent pas. Si vous continuez d’attendre, le micro d’origine se reconnectera automatiquement dès son retour.",
+"改用這支": "Utiliser celui-ci",
+"繼續等": "Continuer d’attendre",
+"麥克風斷線": "Micro déconnecté",
+"麥克風斷線太久，已經先停下來。請檢查接頭或換一個 USB 孔，再按一次就能繼續。": "Le micro est resté déconnecté trop longtemps, l’écoute s’est arrêtée. Vérifiez la prise ou essayez un autre port USB, puis appuyez de nouveau pour continuer.",
+"麥克風斷線，等它恢復…": "micro déconnecté, en attente…",
+"🎙 「{0}」已恢復，請繼續說。": "🎙 « {0} » est de retour. Continuez à parler.",
+"🎙 「{0}」斷線了，恢復後會自動繼續，不用重按。": "🎙 « {0} » s’est déconnecté. La reprise sera automatique à son retour ; inutile d’appuyer de nouveau.",
+"🎙 已改用「{0}」，請繼續說。": "🎙 Passage à « {0} ». Continuez à parler.",
+"🎙 麥克風斷線，等它恢復…": "🎙 Micro déconnecté, en attente…",
+"下載 3D 模型": "Télécharger un modèle 3D",
+"找現成的 3D 模型": "Chercher des modèles 3D existants",
+"查圖表與報表的做法": "Consulter comment faire graphiques et rapports",
+"畫圖": "Dessiner une figure",
+"這支麥克風目前打不開，請拔掉重插一次，或到「設定 → 語音」換一支。": "Ce micro ne peut pas être ouvert pour le moment. Débranchez-le puis rebranchez-le, ou choisissez-en un autre dans Paramètres → Voix."
 }
