@@ -41,6 +41,21 @@
    - 原生相容標準 MCP Server（`Documents\Syntra\data\mcp_servers.json`）與漸進式載入 `SKILL.md`（`Documents\Syntra\skills\`）。
    - 前往官網 [推薦 MCP 專區](https://syntraagent.keli260530.workers.dev/#mcp-hub) 與 [推薦 Skill 專區](https://syntraagent.keli260530.workers.dev/#skill-hub)，依 GitHub 星數與本機硬體相容度一鍵匯出 PowerShell 安裝腳本。
 
+### 🧩 哪些是內建、哪些是 DLC
+
+安裝 Syntra 只會裝主程式。**DLC 都不會預先安裝**，需要時才自己下載，再到「設定 → 可選配專業模組」啟用。
+
+| 項目 | 類型 | 費用 | 怎麼取得 |
+|---|---|---|---|
+| 主程式（多代理、文書、桌面操作、MCP、基本安全防護） | 內建，MIT 開源 | 免費 | 安裝就有 |
+| 語音輸入與即時通話 | 內建，MIT 開源 | 免費（使用你自己的模型金鑰） | 程式已包含，正式版推出前預設關閉 |
+| 辨識語言包（14 種語言） | 選用資料，不是模型 | 免費 | 需要時下載，**尚未開放下載** |
+| 學術文獻與引用管家 | DLC | 免費 | 需要時下載，**尚未開放下載** |
+| 個人財務與記帳管家 | DLC | 免費 | 需要時下載，**尚未開放下載** |
+| 健康與習慣打卡教練 | DLC | 免費 | 需要時下載，**尚未開放下載** |
+| Security Shield 進階安全防護 | DLC，閉源 | 付費，一次買斷 | [官方 DLC 頁](https://syntraagent.keli260530.workers.dev/dlc-official.html) |
+| Guardian 行為式防毒 | DLC，閉源 | 與 Security Shield 共用授權 | 需要時下載，**尚未開放下載** |
+
 ### 🚀 快速安裝與啟動
 
 - **方式 1（推薦，免安裝 Python）**：前往 [GitHub Releases](https://github.com/keli260530/SyntraAgentPublic/releases) 或 [官方下載頁](https://syntraagent.keli260530.workers.dev/download.html) 下載 `Syntra_Setup.exe`，核對 SHA-256 後雙擊安裝。
@@ -82,6 +97,21 @@
 5. **Open MCP & `SKILL.md` Ecosystem** (`core/mcp_client.py`, `core/mcp_skill_manager.py`)
    - Natively supports standard MCP Servers (`Documents\Syntra\data\mcp_servers.json`) and progressive-disclosure `SKILL.md` packages (`Documents\Syntra\skills\`).
    - Browse the [Recommended Open-Source MCP Hub](https://syntraagent.keli260530.workers.dev/#mcp-hub) and [Recommended Open-Source Skill Hub](https://syntraagent.keli260530.workers.dev/#skill-hub) with GitHub star rankings, hardware compatibility checks, and one-click PowerShell setup scripts.
+
+### 🧩 What Is Built In and What Is a DLC
+
+The installer contains only the main application. **No DLC is preinstalled**: download one when you need it, then enable it under Settings → optional modules.
+
+| Item | Type | Price | How to get it |
+|---|---|---|---|
+| Main application (multi-agent, documents, desktop control, MCP, basic protection) | Built in, MIT | Free | Included |
+| Voice input and live calls | Built in, MIT | Free (uses your own model keys) | Included, off by default until the formal release |
+| Speech recognition packs (14 languages) | Optional data, not a model | Free | On demand, **not available for download yet** |
+| Academic research and citations | DLC | Free | On demand, **not available for download yet** |
+| Personal finance and bookkeeping | DLC | Free | On demand, **not available for download yet** |
+| Health and habit coach | DLC | Free | On demand, **not available for download yet** |
+| Security Shield | DLC, closed source | Paid, one-time | [Official DLC page](https://syntraagent.keli260530.workers.dev/dlc-official.html) |
+| Guardian behavioral antimalware | DLC, closed source | Shares the Security Shield license | On demand, **not available for download yet** |
 
 ### 🚀 Quick Start
 
