@@ -7,8 +7,11 @@
 1. 組長（畫布團隊的組長，或開了子代理的主代理）這一輪交出成品 → 系統自動把「原始任務＋組長的回報」
    交給另一位成員審查（盡量挑和組長不同家的模型）；組長的回覆最後標註「已交給誰審查」。
 2. 審查員這一輪結束 → 系統自動把審查結果送回組長（不靠審查員記得回傳）。
-3. 不通過 → 組長修正；修正後再審一次。最多 MAX_ROUNDS 輪，結果一律在回覆最後標清楚：
-   ✅ 審查通過，或 ⚠️ 哪裡還沒通過。
+3. 不通過 → 組長修正後再審。總共最多 max_checks() 次（設定 → 一般 可以改，預設 3）：
+   - 第 2 次起只看上次之後改了什麼、上次沒過的有沒有修好；要判定通過前才把原始要求全部快速核對一遍。
+   - 最後一次之前，請組長先退一步、換個做法，不要在原本的寫法上一直補。
+   - 原本就有、和這次任務無關的舊問題標 🕘，只列給使用者看，不算不通過；會害這次成果出錯或有安全風險的照樣算。
+   結果一律在回覆最後標清楚：✅ 審查通過，或 ⚠️ 哪裡還沒通過。
 
 只在多代理協作時啟動（單一代理不多花模型呼叫）；「多代理協作」對話框排好的接力任務不套用（那邊有自己的交接）。
 """
@@ -18,10 +21,12 @@ import re
 import time
 from typing import Any, Dict, List, Optional
 
+from . import acceptance_lock as _lock
+
 REVIEW_REQ = "[審查請求]"
 REVIEW_RES = "[審查結果]"
 REVIEW_REDO = "[審查請求補驗證]"
-MAX_ROUNDS = 2
+OLD_ISSUE = "🕘"
 
 # 會產出成品（改檔、寫文件、做表格、跑程式）的工具
 DELIVERABLE_TOOLS = frozenset({
@@ -31,6 +36,10 @@ DELIVERABLE_TOOLS = frozenset({
 
 _state: Dict[str, Dict[str, Any]] = {}       # 組長 agent_id -> {task, round, reviewer, verdict}
 _reviewing: Dict[str, str] = {}              # 審查員 agent_id -> 組長 agent_id
+
+
+def _max_rounds(brain: Any) -> int:
+    return _lock.max_checks(brain)
 
 
 def reset():
@@ -208,18 +217,75 @@ def _pick_reviewer(brain: Any, team: Any, aid: str, kind: str, model_used: str, 
     return (res.get("agent_id"), True) if res.get("ok") else (None, False)
 
 
-def _request_text(lead_name: str, task: str, report: str, rnd: int) -> str:
+def _changes(team: Any, aid: str, tool_steps: List[Dict[str, Any]], since: float) -> str:
+    """上次審查之後改了哪些地方（由程式記錄，不靠組長自己說）。"""
+    group = set(team.peer_team(aid) or []) | set(team.children(aid)) | {aid}
+    if hasattr(team, "acting_team"):
+        group |= set(team.acting_team(aid))
+    lines: List[str] = []
+    seen = set()
+    for e in list(getattr(team, "_edit_journal", []) or []):
+        if e.get("agent_id") in group and float(e.get("epoch") or 0) >= since and e.get("path"):
+            lines.append(f"- {e['path']} {e.get('lines', '')} {e.get('delta', '')}：{e.get('summary', '')}")
+            seen.add(str(e["path"]).lower())
+    for s in tool_steps:
+        if s.get("tool") not in DELIVERABLE_TOOLS or s.get("denied"):
+            continue
+        a = s.get("args") or {}
+        path = str(a.get("path") or a.get("file_path") or "")
+        if path.lower() in seen:
+            continue
+        what = path or str(a.get("command") or "")[:160]
+        if what:
+            lines.append(f"- {what}（{s['tool']}）")
+    return "\n".join(dict.fromkeys(lines[-30:]))
+
+
+def _old_issues(text: str) -> List[str]:
+    """審查員標成舊問題的項目。"""
+    return [ln.strip().lstrip("-*• ").strip() for ln in (text or "").splitlines()
+            if ln.strip().lstrip("-*• ").startswith(OLD_ISSUE) and len(ln.strip()) > 4]
+
+
+def _old_note(st: Dict[str, Any]) -> str:
+    old = st.get("old") or []
+    if not old:
+        return ""
+    return ("\n\n🕘 審查時看到的舊問題（原本就有，不是這次造成的，沒有改）：\n"
+            + "\n".join("- " + o.replace(OLD_ISSUE, "").strip() for o in old[:10]))
+
+
+_FOLLOWUP = (
+    "這是**接續審查**，不要整份重新審：\n"
+    "1. 先逐條確認上次的 ❌ 有沒有真的修好（實際執行或讀回檔案）。\n"
+    "2. 再看這次改動的地方有沒有改壞別的功能；沒改到的地方不要重新挑毛病。\n"
+    "3. 準備判定「審查通過」之前，把原始任務的每一條要求快速核對一遍，確定沒有漏掉。\n"
+)
+
+
+def _request_text(lead_name: str, task: str, report: str, rnd: int, limit: int = 3,
+                  last_review: str = "", changes: str = "") -> str:
+    follow = ""
+    if rnd > 1:
+        follow = (f"【上次的審查意見】\n{last_review.strip()[:3000]}\n\n"
+                  f"【上次審查之後改了哪些地方（系統記錄）】\n{changes[:3000] or '（系統沒有記錄到，請看組長的回報）'}\n\n"
+                  + _FOLLOWUP + "\n")
     return (
-        f"{REVIEW_REQ}（第 {rnd} 輪，組長「{lead_name}」交來的成果）\n"
+        f"{REVIEW_REQ}（第 {rnd} 輪，最多 {limit} 輪，組長「{lead_name}」交來的成果）\n"
         "你是審查員：檢查下面這份成果是否「完全」符合原始任務，不是重做一遍。\n\n"
         f"【原始任務】\n{task.strip()[:4000]}\n\n"
         f"【組長的回報】\n{report.strip()[:4000]}\n\n"
+        + follow +
         "審查方式：\n"
         "1. 讀實際的檔案／成品，不要只相信回報。\n"
         "2. 把任務裡的每一條規格、驗收條件列出來，逐條實際驗證（跑程式或測試、讀回文件）。"
         "要執行自己寫的檢查程式時用 team_verify_code：不需要批准，任務檔案會複製進隔離沙箱，直接 import 模組就能測。\n"
         "3. 一定要試邊界情況：非英文字元（中文、é 等）、空值、0、負數、極大值、重複值、格式與單位。\n"
-        "4. 小問題可以直接用 team_edit_file 修好，並寫明改了什麼。\n\n"
+        "4. 小問題可以直接用 team_edit_file 修好，並寫明改了什麼。\n"
+        "5. 分清楚新舊：這次任務造成的、或任務要求做到卻沒做到的標 ❌。"
+        f"原本就存在、和這次任務無關的舊問題，另外用「{OLD_ISSUE} 項目：說明」列出，不算不通過，也不要去改。"
+        "但舊問題會讓這次的成果出錯、或有安全風險（資料外洩、資料遺失、權限漏洞），一樣標 ❌。"
+        "分不清楚是新是舊時標 ❌ 並說明。\n\n"
         "回覆格式：**第一行只寫「審查通過」或「審查不通過」**；接著逐條寫「✅／❌ 項目：依據（怎麼驗證的）」。"
         "系統會把你的回覆自動交給組長，不必另外傳訊。"
     )
@@ -252,13 +318,24 @@ def after_turn(brain: Any, session_id: str, user_message: str, tool_steps: List[
                            "再重新判定。第一行一樣只寫「審查通過」或「審查不通過」。")
             return text
         _reviewing.pop(aid, None)
+        limit = _max_rounds(brain)
         if st is not None:
-            st["verdict"] = verdict
+            st["verdict"], st["last_review"], st["reviewed_at"] = verdict, text, time.time()
+            for o in _old_issues(text):
+                if o not in st.setdefault("old", []):
+                    st["old"].append(o)
         name = team.members[aid].name if aid in team.members else aid
         head = "審查通過" if verdict == "pass" else "審查不通過"
-        follow = ("請整合最終成果，向使用者做最後回報（說明已經過交叉審查）。" if verdict == "pass" else
-                  "請逐條修正 ❌ 的項目（實際改檔並重新驗證），修完簡短回報修了什麼；"
-                  "如果你確定某條審查意見不成立，說明理由與你的驗證方式。")
+        rnd = int((st or {}).get("round") or 1)
+        if verdict == "pass":
+            follow = "請整合最終成果，向使用者做最後回報（說明已經過交叉審查）。"
+        elif rnd >= limit:
+            follow = (f"已經審查 {rnd} 次，達到上限，不要再改檔案了。請向使用者照實回報：哪些已經完成、"
+                      "哪幾項還沒通過、試過哪些做法、建議下一步怎麼做，讓使用者決定。")
+        else:
+            follow = ((_lock.RETHINK if rnd == limit - 1 else "請逐條修正 ❌ 的項目（實際改檔並重新驗證）")
+                      + f"\n修完簡短回報改了什麼。標 {OLD_ISSUE} 的是舊問題，不用改。"
+                      "如果你確定某條審查意見不成立，說明理由與你的驗證方式。")
         team._ask(lead, f"{REVIEW_RES}（審查員「{name}」：{head}）\n{text.strip()[:6000]}\n\n{follow}")
         return text
 
@@ -275,13 +352,15 @@ def after_turn(brain: Any, session_id: str, user_message: str, tool_steps: List[
             return text
         if st.get("verdict") == "pass":
             _state.pop(aid, None)
-            return text + f"\n\n✅ 這份成果已經由「{st.get('reviewer_name', '隊友')}」交叉審查通過。"
-        if st["round"] >= MAX_ROUNDS:
+            return text + f"\n\n✅ 這份成果已經由「{st.get('reviewer_name', '隊友')}」交叉審查通過。" + _old_note(st)
+        if st["round"] >= _max_rounds(brain):
             _state.pop(aid, None)
-            return text + f"\n\n⚠️ 已交叉審查 {MAX_ROUNDS} 輪，仍有審查員認為沒通過的項目（見上方審查意見），請你確認。"
+            return (text + f"\n\n⚠️ 已交叉審查 {st['round']} 輪，仍有審查員認為沒通過的項目（見上方審查意見），請你確認。"
+                    + ("最後一次審查之後又改過檔案，那部分沒有再審。" if _produced(team, aid, tool_steps, since) else "")
+                    + _old_note(st))
         if not _produced(team, aid, tool_steps, since):
             _state.pop(aid, None)
-            return text + "\n\n⚠️ 審查員認為有項目沒通過，組長沒有修改（理由見上方），請你確認。"
+            return text + "\n\n⚠️ 審查員認為有項目沒通過，組長沒有修改（理由見上方），請你確認。" + _old_note(st)
     else:
         if not _produced(team, aid, tool_steps, since):
             return text
@@ -292,7 +371,9 @@ def after_turn(brain: Any, session_id: str, user_message: str, tool_steps: List[
                 task = e["task"]
         st = _state[aid] = {"task": task, "round": 0, "reviewer": None}
 
-    req = _request_text(lead_name, st["task"], text, st["round"] + 1)
+    changed_since = min(float(st.get("reviewed_at") or since), since)
+    req = _request_text(lead_name, st["task"], text, st["round"] + 1, _max_rounds(brain),
+                        st.get("last_review") or "", _changes(team, aid, tool_steps, changed_since) if st["round"] else "")
     st["req"], st["kind"], st["model"] = req, kind, model_used
     st.setdefault("since", since)
     st["code"] = st.get("code") or _is_code_task(team, aid, tool_steps, since)

@@ -3458,5 +3458,9 @@
 "預設關閉。打開後，遊戲會像一般軟體一樣在你離開電腦時學習。\n有反作弊的遊戲要另外同意；你正在玩的遊戲不會碰。": "Desativado por padrão. Quando ativado, os jogos são aprendidos como outros programas enquanto você está fora.\nJogos com antitrapaça exigem consentimento separado; um jogo em andamento nunca é tocado.",
 "預設關閉。要同時打開「允許學習遊戲」才有效。\nAI 的操作可能被當成外掛，帳號有被停權的風險。": "Desativado por padrão. Só funciona se \"Permitir aprender jogos\" também estiver ativado.\nAs ações da IA podem ser vistas como trapaça e sua conta pode ser banida.",
 "預設關閉。這類程式打開就可能改動電腦。\n打開後仍會在每一步之前先問你。": "Desativado por padrão. Só abrir esses programas já pode alterar o PC.\nMesmo ativado, você é consultado antes de cada etapa.",
-"預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類要另外同意。\n不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。": "Desativado por padrão: o Syntra não abre em segundo plano programas que alteram o sistema para aprendê-los.\nQuando ativado, são aprendidos em repouso como os demais apps; programas de instalar / desinstalar / reparar / redefinir exigem consentimento separado.\nCom isto ativado ou não, quando a IA precisar usar esses programas, ela pedirá sua aprovação antes, fará apenas os passos necessários à tarefa e explicará como fazer."
+"預設關閉：會動到系統的程式，Syntra 不會在背景自己打開學習。\n打開後才會像一般軟體一樣在閒置時學習；安裝／解除安裝／修復／重置類要另外同意。\n不論這裡開不開，AI 做事時要用到這類程式，都會先請你批准，並只做任務需要的步驟、做完告訴你怎麼做。": "Desativado por padrão: o Syntra não abre em segundo plano programas que alteram o sistema para aprendê-los.\nQuando ativado, são aprendidos em repouso como os demais apps; programas de instalar / desinstalar / reparar / redefinir exigem consentimento separado.\nCom isto ativado ou não, quando a IA precisar usar esses programas, ela pedirá sua aprovação antes, fará apenas os passos necessários à tarefa e explicará como fazer.",
+"🔎 成果檢查": "🔎 Verificação de resultados",
+"同一份成果最多檢查幾次：": "Máximo de verificações por resultado:",
+"檢查沒過會繼續改；最後一次檢查之前會換個做法重做，還是沒過就停下來告訴你": "Se uma verificação falhar, a IA continua corrigindo. Antes da última, ela tenta outra abordagem; se ainda falhar, para e avisa você",
+"AI 想修改已經上鎖的驗收測試，要讓它改嗎？": "A IA quer alterar testes de aceitação bloqueados. Permitir?"
 }

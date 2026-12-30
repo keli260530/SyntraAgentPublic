@@ -23,6 +23,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from . import turn_cancel as _turn_cancel
+from . import acceptance_lock as _acc_lock
 from . import content_guard as _cguard
 from . import tool_router
 from .permissions import APP_TOOLS as _APP_TOOLS, COMMAND_TOOLS as _COMMAND_TOOLS
@@ -1176,6 +1177,7 @@ SPLIT_DECISION_GUIDE = (
     "系統有檔案鎖與區塊認領，同時改不會互相覆蓋。\n"
     "  · 有先後依賴的部分不要同時派給不同人；先做前面那份，或交給同一個子代理。\n"
     "- 不能（很小、只有一步、或環環相扣）→ 自己做，不要為了拆而拆。\n"
+    "要寫程式而且對錯可以測試時：動手或派工之前先寫好驗收測試，用 task_segments 的 lock_tests 上鎖，任何成員都不能改它。\n"
 )
 
 # 多代理協作中整檔覆寫既有文字檔：改走 team_edit_file（有檔案鎖、不會蓋掉隊友剛改的段落）
@@ -1286,6 +1288,8 @@ def _finalize_reply_notes(text: str, turn_state: Optional[Dict[str, Any]], tool_
                    (describe_tool_call(s.get("tool", ""), s.get("args") or {}) for s in denied)]
         text = (text.rstrip() + "\n\n---\n⚠️ 這一輪有 " + str(len(ops)) + " 個操作沒有獲得批准、沒有執行："
                 + "；".join(ops[:5]) + "。上面若有依賴這些操作的資料或結果，都不是實際執行得到的。")
+    if (turn_state or {}).get("lock_note"):
+        text = text.rstrip() + "\n\n" + turn_state["lock_note"]
     guard_note = _cguard.user_note(turn_state)
     if guard_note:
         text = text.rstrip() + "\n\n" + guard_note
@@ -1898,6 +1902,8 @@ async def run_turn(
                                   "reason": str(getattr(task_plan, "long_reason", "") or "產生或處理圖片／影片等長時間工作")}
     # 這一輪開始前使用者就開著的檔案視窗（例如「poem.txt - 記事本」）：之後打字不可以打進去（見 _user_doc_block）
     turn_state["user_message"] = user_message
+    if not str(user_message or "").startswith(_TEAM_RELAYED_PREFIXES):
+        _acc_lock.new_request(session_id)      # 使用者說了新的話：驗收次數重新算
     turn_state["drain_input"] = drain_queued_input
     if getattr(brain, "enable_local_tools", True) and getattr(brain, "desktop", None) is not None:
         try:
@@ -2565,7 +2571,8 @@ async def run_turn(
                     history.append({"role": "user", "content": _oc_report})
                     _round += 1
                     continue
-                _vn = _verify_nudge(turn_state) or _file_warning_nudge(turn_state) or _image_gap_nudge(turn_state)
+                _vn = _verify_nudge(turn_state) or _file_warning_nudge(turn_state) or _image_gap_nudge(turn_state) \
+                    or await _acc_lock.finish_check(brain, session_id, turn_state)
                 if _vn:
                     history.append({"role": "user", "content": _vn})
                     _round += 1
@@ -2703,7 +2710,8 @@ async def run_turn(
                 history.append({"role": "user", "content": _oc_report})
                 _round += 1
                 continue
-            _vn = _verify_nudge(turn_state) or _file_warning_nudge(turn_state) or _image_gap_nudge(turn_state)
+            _vn = _verify_nudge(turn_state) or _file_warning_nudge(turn_state) or _image_gap_nudge(turn_state) \
+                    or await _acc_lock.finish_check(brain, session_id, turn_state)
             if _vn:
                 history.append({"role": "user", "content": _vn})
                 _round += 1
@@ -3147,6 +3155,13 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
                     blocked = await enforce(c["name"], c["args"])
                 except Exception:
                     blocked = None
+        # 上鎖的驗收測試：不能改；用指令繞過去改的，做完這一步立刻還原
+        lock_intact: Dict[str, bool] = {}
+        if not blocked:
+            try:
+                blocked, lock_intact = await asyncio.to_thread(_acc_lock.before_tool, c["name"], c.get("args") or {})
+            except Exception:
+                lock_intact = {}
         # 逐步確認：畫面上的下一步開始前，上一步要先確認達成；沒達成就請模型先回頭完成
         gate_action = bool(watching and c["name"] in (_DESKTOP_MUTATING_TOOLS | _BACKGROUND_FIRST_TOOLS))
         if not blocked and gate_action and turn_state is not None:
@@ -3207,6 +3222,8 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
             elif c["name"] == "ask_phone_ai":     # 交給使用者的 Grok Bot／Muse
                 from . import ai_bridge as _bridge
                 out, img = json.dumps(await _bridge.run_tool(c["args"]), ensure_ascii=False), None
+            elif c["name"] == "task_segments" and c["args"].get("action") in _acc_lock.ACTIONS:
+                out, img = await _acc_lock.run_action(c["args"], session_id, brain), None
             elif c["name"] == "task_segments":
                 from . import task_segments as _seg
                 out, img = await asyncio.to_thread(_seg.run, c["args"], session_id, turn_state), None
@@ -3333,6 +3350,13 @@ async def _run_tool_batch(brain, calls, step_callback, tool_steps, step_base, ta
         limit = tool_output_limit(model_full_id)
         if len(out) > limit:
             out = out[:limit] + f"\n…（輸出太長，已截斷，只保留前 {limit} 字；需要更多請縮小查詢範圍）"
+        if lock_intact and not read_only(c["name"]):
+            try:
+                lock_msg = await asyncio.to_thread(_acc_lock.after_tool, lock_intact)
+                if lock_msg:
+                    out = out + "\n\n" + lock_msg
+            except Exception:
+                pass
         if live_note:                         # 放在截斷之後：模型一定看得到「畫面有沒有變」
             out = out + "\n\n" + live_note
         out = _search_streak_hint(turn_state, c["name"], out)

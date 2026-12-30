@@ -142,19 +142,23 @@ def _copyable(p: Path) -> bool:
             and p.is_file() and p.stat().st_size <= MAX_FILE_BYTES)
 
 
+def common_root(roots: List[Path]) -> Optional[Path]:
+    """這些資料夾的共同上層；太大（桌面、磁碟根目錄）就回傳 None。"""
+    if not roots:
+        return None
+    try:
+        root = Path(os.path.commonpath([str(r) for r in roots]))
+    except ValueError:                      # 不同磁碟
+        root = roots[0]
+    return None if _too_broad(root) else root
+
+
 def collect_files(roots: List[Path], extra: List[str]) -> Tuple[Dict[str, bytes], List[str]]:
     """把任務資料夾裡的程式／資料檔讀出來（相對路徑 → 內容）。回傳 (檔案, 略過的說明)。"""
     files: Dict[str, bytes] = {}
     notes: List[str] = []
     total = 0
-    root = None
-    if roots:
-        try:
-            root = Path(os.path.commonpath([str(r) for r in roots]))
-        except ValueError:                      # 不同磁碟
-            root = roots[0]
-        if _too_broad(root):
-            root = None
+    root = common_root(roots)
 
     def add(p: Path, rel: str) -> None:
         nonlocal total
@@ -220,6 +224,16 @@ async def run(team: Any, aid: str, args: Dict[str, Any]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         timeout = DEFAULT_TIMEOUT
     timeout = max(5, min(MAX_TIMEOUT, timeout))
+    extra = args.get("files") or []
+    if isinstance(extra, str):
+        extra = [extra]
+    out = await run_in_sandbox(code, _task_roots(team, aid), list(extra), timeout)
+    out.pop("raw_output", None)
+    return out
+
+
+async def run_in_sandbox(code: str, roots: List[Path], extra: List[str], timeout: int, prepare: Any = None) -> Dict[str, Any]:
+    """把任務檔案複製進隔離沙箱執行 code。prepare(files, 共同資料夾)：執行前調整複製進去的檔案，回傳要執行的程式碼。"""
     if sys.platform != "win32":
         return {"ok": False, "error": "沙箱檢查只支援 Windows"}
     exe, base = find_python()
@@ -236,10 +250,9 @@ async def run(team: Any, aid: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if granted:
         _record_grant(sid_str, str(base))
 
-    extra = args.get("files") or []
-    if isinstance(extra, str):
-        extra = [extra]
-    files, notes = await asyncio.to_thread(collect_files, _task_roots(team, aid), list(extra))
+    files, notes = await asyncio.to_thread(collect_files, roots, extra)
+    if prepare is not None:
+        code = prepare(files, common_root(roots))
     files[CHECK_SCRIPT] = code.encode("utf-8")
     exe_q = str(exe).replace("'", "''")
     command = f"& '{exe_q}' -E -s -B -X utf8 {CHECK_SCRIPT}; exit $LASTEXITCODE"
@@ -251,10 +264,12 @@ async def run(team: Any, aid: str, args: Dict[str, Any]) -> Dict[str, Any]:
     if len(output) > MAX_OUTPUT_CHARS:
         output = output[:MAX_OUTPUT_CHARS] + "\n…（輸出太長，已截斷）"
     isolated = res.get("isolation") == "appcontainer"
+    raw_output = str(res.get("output") or "")
     out: Dict[str, Any] = {
         "ok": bool(res.get("ok")),
         "exit_code": res.get("exit_code"),
         "output": output,
+        "raw_output": raw_output,
         "ran": isolated and res.get("exit_code") not in (-2, -3),
         "copied_files": sorted(k for k in files if k != CHECK_SCRIPT)[:50],
         "sandbox": "AppContainer（不能連網、改不到原檔）" if isolated else "沒有建立隔離，未執行",

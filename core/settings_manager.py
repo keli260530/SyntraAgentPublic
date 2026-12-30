@@ -87,6 +87,7 @@ class SettingsManager:
                 "poll_interval_seconds": 5.0,
                 "auto_send_feedback": True,
             },
+            "review": {"max_checks": 3},      # 成果最多檢查幾次（多代理審查、上鎖的驗收測試共用）
             "autostart_enabled": True,
             "onboarding_completed": False,
             "permissions": default_permissions(),
@@ -277,6 +278,9 @@ class SettingsManager:
 
         if "supervisor" in payload and isinstance(payload["supervisor"], dict):
             self._settings["supervisor"].update(payload["supervisor"])
+        if "review" in payload and isinstance(payload["review"], dict) and "max_checks" in payload["review"]:
+            from core import acceptance_lock
+            self._settings.setdefault("review", {})["max_checks"] = acceptance_lock.clamp(payload["review"]["max_checks"])
         if "voice" in payload and isinstance(payload["voice"], dict):   # 語音輸入
             v_in, v_out = payload["voice"], self._settings.setdefault("voice", {})
             if v_in.get("engine") in ("auto", "local", "cloud"):
