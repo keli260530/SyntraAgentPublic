@@ -83,32 +83,25 @@ def _reflow_wide_rows(lay, limit: int) -> None:
     """把太寬的橫排改成格子：文字標籤佔一整行，其他元件兩個一排（兩個放不下就一個一排）。
     視窗大小改變後會再算一次：變窄就改成一個一排，變寬再改回兩個一排。"""
     from PySide6.QtWidgets import QBoxLayout, QGridLayout, QHBoxLayout, QLabel as _L
-    i = 0
-    while i < lay.count():
-        it = lay.itemAt(i)
-        sub = it.layout() if it is not None else None
-        if sub is None:
-            i += 1
-            continue
-        done = bool(sub.property("_syntra_reflowed"))
+    from ui.layout_tools import empty_row, sub_layouts, widgets_in
+    for sub in sub_layouts(lay):
+        marked = bool(sub.property("_syntra_reflowed"))
+        done = marked and isinstance(sub, QGridLayout)
+        if marked and not done:
+            continue            # 標了記號的橫排（字級、縮放工具列）本來就排好了，不要拆
         if isinstance(lay, QBoxLayout) and (done or isinstance(sub, QHBoxLayout) and sub.minimumSize().width() > limit):
-            ws = []
-            for k in range(sub.count()):
-                w = sub.itemAt(k).widget()
-                if w is not None:
-                    ws.append(w)
-                elif sub.itemAt(k).layout() is not None:
-                    ws = None          # 裡面還有巢狀排版就不動，避免拆壞
-                    break
+            ws = widgets_in(sub) if not sub_layouts(sub) else []   # 裡面還有巢狀排版就不動，避免拆壞
             cols = _grid_cols(ws, limit) if ws else 0
-            if ws and len(ws) >= 2 and not (done and sub.property("_syntra_cols") == cols):
-                while sub.count():
-                    sub.takeAt(0)
-                grid = QGridLayout()
-                grid.setProperty("_syntra_reflowed", True)
+            if len(ws) >= 2 and not (done and sub.property("_syntra_cols") == cols):
+                empty_row(sub)
+                if done:
+                    grid = sub               # 已經是格子：同一個格子重排，不另外建
+                else:
+                    grid = QGridLayout()
+                    grid.setProperty("_syntra_reflowed", True)
+                    grid.setHorizontalSpacing(8)
+                    grid.setVerticalSpacing(6)
                 grid.setProperty("_syntra_cols", cols)
-                grid.setHorizontalSpacing(8)
-                grid.setVerticalSpacing(6)
                 row = col = 0
                 for w in ws:
                     if isinstance(w, _L):
@@ -122,15 +115,12 @@ def _reflow_wide_rows(lay, limit: int) -> None:
                     col += 1
                     if col >= cols:
                         row, col = row + 1, 0
-                for c in range(cols):
-                    grid.setColumnStretch(c, 1)
-                lay.takeAt(i)
-                lay.insertLayout(i, grid)
-                sub.deleteLater()
-                i += 1
+                for c in range(2):
+                    grid.setColumnStretch(c, 1 if c < cols else 0)
+                if not done:
+                    lay.insertLayout(lay.indexOf(sub) + 1, grid)
                 continue
         _reflow_wide_rows(sub, limit)
-        i += 1
 
 
 def _split_lines(text: str, width: int) -> str:
@@ -3406,7 +3396,8 @@ class SettingsDialog(QDialog):
             pass
 
         # 確保語言切換並發送信號
-        i18n.set_language(selected_lang, notify=True)
+        # （沒改語言就不要通知：整個介面重翻一次又慢又沒必要）
+        i18n.set_language(selected_lang, notify=selected_lang != i18n.get_language())
         self.sig_settings_saved.emit(payload)
 
         QMessageBox.information(

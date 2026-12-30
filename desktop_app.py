@@ -1293,7 +1293,7 @@ class ApiManagerDialog(QDialog):
                 need_h = max(sizes[-1], body_h + 92)
                 top_h = max(210, total - need_h)
                 self.v_splitter.setSizes([top_h, *mid, total - top_h])
-                QTimer.singleShot(0, lambda: self.form_scroll.ensureWidgetVisible(self.adv_frame))
+                QTimer.singleShot(0, self, lambda: self.form_scroll.ensureWidgetVisible(self.adv_frame))
             else:
                 top_h = min(total - 390, max(255, int(total * 0.37)))
                 self.v_splitter.setSizes([top_h, *mid, total - top_h])
@@ -1797,7 +1797,7 @@ class ApiManagerDialog(QDialog):
         self._usage_timer = QTimer(self)
         self._usage_timer.timeout.connect(lambda: self.refresh_usage_panel(force=False))
         self._usage_timer.start(60_000)  # 本機統計每分鐘更新；帳戶餘額最多每 10 分鐘查一次
-        QTimer.singleShot(300, lambda: self.refresh_usage_panel(force=False))
+        QTimer.singleShot(300, self, lambda: self.refresh_usage_panel(force=False))   # 視窗先關掉就不要再執行
 
     def _on_usage_html(self, html: str):
         self._usage_last_html = html
@@ -4357,8 +4357,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return btn
         hv_btn = _collapsible(grp_habit, [self.txt_main_habit_view], "▾ 收起同步到的內容", "▸ 查看同步到的內容")
         habit_layout.insertWidget(habit_layout.indexOf(self.txt_main_habit_view), hv_btn)
-        assist_items = [assist_layout.itemAt(i).widget() for i in range(assist_layout.count())]
-        assist_items = [w for w in assist_items if w is not None]
+        from ui.layout_tools import widgets_in
+        assist_items = widgets_in(assist_layout)
         as_btn = _collapsible(grp_assist, assist_items, "▾ 收起", "▸ 展開（活動時間軸、快速輸入、複製提示、錄製操作）")
         assist_layout.insertWidget(0, as_btn)
         layout.addStretch(1)
@@ -7293,7 +7293,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
     def _on_settings_saved(self, payload: Dict[str, Any]):
         QTimer.singleShot(1000, self._resume_paused_tasks)
-        if "language" in payload:
+        if payload.get("language") and payload["language"] != i18n.get_language():
             self.switch_language(payload["language"])
         self.reload_models_combo()
         self._rebuild_security_center_tab(initial=False)
@@ -10381,22 +10381,17 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         # 橫列 → 輸入框獨立一行，按鈕改成會折行的排版
         if lay is None:
             return
-        i = 0
-        while i < lay.count():
-            item = lay.itemAt(i)
-            sub = item.layout() if item is not None else None
+        from ui.layout_tools import empty_row, sub_layouts, widgets_in
+        for sub in sub_layouts(lay):
             if not isinstance(sub, QHBoxLayout) or sub.count() == 0:
-                i += 1
                 continue
-            widgets = [sub.itemAt(j).widget() for j in range(sub.count())]
-            if any(w is None for w in widgets):
-                i += 1
+            widgets = widgets_in(sub)
+            if len(widgets) != sub.count():     # 有間隔或巢狀排版的不動
                 continue
             inputs = [w for w in widgets if not isinstance(w, QPushButton)]
             buttons = [w for w in widgets if isinstance(w, QPushButton)]
-            for w in widgets:
-                sub.removeWidget(w)
-            lay.takeAt(i)
+            empty_row(sub)                      # 空的舊排留在原地，不拆不刪（見 ui/layout_tools.py）
+            i = lay.indexOf(sub) + 1
             for w in inputs:
                 lay.insertWidget(i, w)
                 i += 1

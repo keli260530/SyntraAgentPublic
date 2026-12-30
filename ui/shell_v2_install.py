@@ -128,12 +128,10 @@ def _install_rail(win) -> None:
             w.hide()
     try:  # 品牌列（第一個 layout item）
         sb_lay = getattr(win, "_sidebar_page", win.sidebar_widget).layout()
-        first = sb_lay.itemAt(0)
-        if first is not None and first.layout() is not None:
-            for j in range(first.layout().count()):
-                w = first.layout().itemAt(j).widget()
-                if w is not None:
-                    w.hide()
+        from ui.layout_tools import sub_layouts, widgets_in
+        first = next((x for x in sub_layouts(sb_lay) if sb_lay.indexOf(x) == 0), None)
+        for w in (widgets_in(first) if first is not None else []):
+            w.hide()
     except Exception:
         pass
     _install_panel_header(win)
@@ -314,9 +312,9 @@ def _install_conversation_list(win) -> None:
 
     # 舊的「永久／暫存」兩區：收起來，用切換鈕叫出（拖曳到永久區要在這個檢視）
     old_widgets = []
-    for i in range(lay.count()):
-        w = lay.itemAt(i).widget()
-        if w is not None and w is not search:
+    from ui.layout_tools import widgets_in
+    for w in widgets_in(lay):
+        if w is not search:
             old_widgets.append(w)
     toggle = QPushButton("依保存區顯示")
     toggle.setCheckable(True)
@@ -938,13 +936,11 @@ def _install_empty_state(win) -> None:
     av_layout = win.agent_stack.parentWidget().layout()
 
     def pick(prompt):
-        card = getattr(win, "chat_input_card", None)
-        if card is not None:
-            card.set_text(prompt)
-            try:
-                card.text_edit.setFocus()
-            except Exception:
-                pass
+        # 點一下就直接開始做（不用再按發送）。輸入框裡打到一半的字先留著，送出後放回去
+        draft = win.input_text.toPlainText()
+        win.send_current_prompt(prompt_text=prompt)
+        if draft.strip() and not win.input_text.toPlainText().strip():
+            win.input_text.setPlainText(draft)
     win.empty_state = sv.EmptyState(_EXAMPLES, pick)
     win.empty_state.hide()
     av_layout.insertWidget(av_layout.indexOf(win.agent_stack) + 1, win.empty_state, 1)

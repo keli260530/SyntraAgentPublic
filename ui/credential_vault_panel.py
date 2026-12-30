@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional
 
 from PySide6.QtCore import Qt
+from ui.layout_tools import widgets_in
 from PySide6.QtWidgets import (
     QAbstractItemView, QComboBox, QDialog, QDialogButtonBox, QFormLayout, QGridLayout, QHBoxLayout,
     QHeaderView, QLabel, QLineEdit, QMessageBox, QPushButton, QTableWidget, QTableWidgetItem, QToolButton,
@@ -143,7 +144,7 @@ class CredentialEditDialog(QDialog):
             g.addWidget(toggle, row, 0, 1, 4, alignment=Qt.AlignLeft)
             first_more = g.count()
             _place(more_items, row + 1)
-            more_widgets = [g.itemAt(i).widget() for i in range(first_more, g.count())]
+            more_widgets = [w for w in widgets_in(g) if g.indexOf(w) >= first_more]
             names = "、".join(lbl.split("（")[0] for lbl, _w in more_items[:4])
 
             def _set(on, t=toggle, ws=more_widgets, n=names, cnt=len(more_items)):
