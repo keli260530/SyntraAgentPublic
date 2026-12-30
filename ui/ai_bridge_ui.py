@@ -162,6 +162,11 @@ class AiBridgeDialog(QDialog):
         top.addWidget(self.btn_withdraw)
         lay.addLayout(top)
 
+        self.lbl_need = QLabel("要先按「開啟連線」並同意，下面的金鑰、連線教學和撤銷才能用。")
+        self.lbl_need.setWordWrap(True)
+        self.lbl_need.setStyleSheet("color: #fbbf24; font-weight: 600;")
+        lay.addWidget(self.lbl_need)
+
         self.grp_in = QGroupBox("讓它們使用 Syntra")
         form = QFormLayout(self.grp_in)
         self.input_url = QLineEdit(str(bridge.cfg().get("public_url") or ""))
@@ -225,14 +230,11 @@ class AiBridgeDialog(QDialog):
         self.lbl_state.setText(STATE_TEXT[b.status["state"]] if on or b.status["state"] == "need_consent" else STATE_TEXT["off"])
         self.btn_power.setText("關閉連線" if on else "開啟連線")
         self.btn_withdraw.setVisible(b.consented())
-        self.grp_in.setEnabled(on)
-        self.grp_out.setEnabled(on)
+        self.lbl_need.setVisible(not on)
         have = b.cfg().get("clients") or {}
         for cid, (state, make, how, drop) in self.rows.items():
             state.setText("已有金鑰" if cid in have else "還沒連線")
             make.setText("換新金鑰" if cid in have else "產生金鑰")
-            drop.setEnabled(cid in have)
-            how.setEnabled(cid in have)
         self.input_key.setPlaceholderText("已設定（要換才需要填）" if b.cfg().get("grok_key") else "Routine 裡顯示的 Key")
 
     def _apply(self) -> None:
@@ -241,6 +243,24 @@ class AiBridgeDialog(QDialog):
         self.refresh()
 
     # ── 動作 ──
+    def _need_on(self) -> bool:
+        """還沒開啟連線就按了其他按鈕：說明原因，並直接帶去開啟。回傳現在能不能繼續。"""
+        if self.bridge.allowed():
+            return True
+        if QMessageBox.question(self, "要先開啟連線", "AI 連線還沒開啟，所以這個按鈕現在沒有作用。\n要現在開啟嗎？"
+                                ) == QMessageBox.Yes:
+            self._power()
+        return self.bridge.allowed()
+
+    def _need_key(self, cid: str) -> bool:
+        """連線教學、撤銷要先有金鑰。"""
+        if not self._need_on():
+            return False
+        if cid in (self.bridge.cfg().get("clients") or {}):
+            return True
+        QMessageBox.information(self, "還沒有金鑰", "這個 AI 還沒有金鑰。請先按「產生金鑰」，產生後會直接打開連線教學。")
+        return False
+
     def _power(self) -> None:
         if self.bridge.allowed():
             self.bridge._save(enabled=False)
@@ -259,6 +279,8 @@ class AiBridgeDialog(QDialog):
         self._apply()
 
     def _make_key(self, cid: str) -> None:
+        if not self._need_on():
+            return
         if cid in (self.bridge.cfg().get("clients") or {}) and QMessageBox.question(
                 self, "換新金鑰", "舊金鑰會立刻失效，要到那個 AI 更新。確定嗎？") != QMessageBox.Yes:
             return
@@ -267,10 +289,16 @@ class AiBridgeDialog(QDialog):
         ConnectDialog(self.bridge, cid, key, self).exec()
 
     def _revoke(self, cid: str) -> None:
+        if not self._need_key(cid):
+            return
+        if QMessageBox.question(self, "撤銷金鑰", "撤銷後，那個 AI 會立刻連不上這台電腦。確定嗎？") != QMessageBox.Yes:
+            return
         self.bridge.revoke(cid)
         self._apply()
 
     def _howto(self, cid: str) -> None:
+        if not self._need_key(cid):
+            return
         ConnectDialog(self.bridge, cid, "", self).exec()
 
     def _save_url(self) -> None:
@@ -280,6 +308,8 @@ class AiBridgeDialog(QDialog):
             self._apply()
 
     def _save_hook(self) -> None:
+        if not self._need_on():
+            return
         url, key = self.input_hook.text().strip(), self.input_key.text().strip()
         if url and not ai_bridge._https_public(url):
             QMessageBox.warning(self, "Webhook 網址", "網址要用 https:// 開頭。")

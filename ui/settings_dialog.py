@@ -146,7 +146,7 @@ class SettingsDialog(QDialog):
     頁籤包含：
     1. 🌐 常規與語言 (General & Language) - 繁體中文、簡體中文、英文、日語、韓文
     2. 🔑 API Key 接入管理 (API Providers)
-    3. 🤖 Discord Bot 雙向串接 (Discord Integration)
+    3. 📡 遠端連線（Discord、Telegram、Webhook、AI 連線）
     4. 🛡️ 資安與交易 PIN (Security PIN & Transaction Guard)
     5. 🔕 免打擾與自啟動 (DND & Startup)
     """
@@ -201,6 +201,9 @@ class SettingsDialog(QDialog):
             QDialog {
                 background-color: #12141c;
                 color: #f1f5f9;
+            }
+            QLabel, QRadioButton, QListWidget, QTreeWidget, QTableWidget, QToolButton {
+                font-size: 13px;
             }
             QLabel {
                 color: #e2e8f0;
@@ -289,6 +292,7 @@ class SettingsDialog(QDialog):
             QCheckBox {
                 font-size: 13px;
                 color: #e2e8f0;
+                background: transparent;
                 spacing: 8px;
             }
             QCheckBox::indicator {
@@ -412,17 +416,17 @@ class SettingsDialog(QDialog):
         """將分頁包進透明 QScrollArea，避免長表單把整個設定視窗的 minimumSizeHint 撐爆。"""
         scroll = QScrollArea()
         scroll.setWidgetResizable(True)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)   # 只上下捲；寬度跟著視窗、文字自動換行
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)   # 平常寬度跟著視窗、文字自動換行；字放很大真的放不下才左右捲
         scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
         scroll.setWidget(widget)
         return scroll
 
     def _fit_page_width(self, *_):
-        """讓每一頁都塞得進視窗寬度：不左右捲、長文字自動換行（不然右邊會被切掉看不到）。"""
+        """讓每一頁盡量塞進視窗寬度、長文字自動換行；字放到很大、真的放不下時才出現左右捲軸。"""
         from PySide6.QtWidgets import QAbstractScrollArea, QLabel as _QLabel
         for sc in self.findChildren(QScrollArea):
-            if sc.widgetResizable() and sc.horizontalScrollBarPolicy() != Qt.ScrollBarAlwaysOff:
-                sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+            if sc.widgetResizable() and sc.horizontalScrollBarPolicy() != Qt.ScrollBarAsNeeded:
+                sc.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
         for lbl in self.findChildren(_QLabel):
             if lbl.wordWrap() or lbl.pixmap() is not None and not lbl.pixmap().isNull():
                 continue
@@ -440,18 +444,32 @@ class SettingsDialog(QDialog):
         for cb in self.findChildren(_QCB) + self.findChildren(_QRB):
             # 勾選框的文字不會自動換行：太長就手動分行（優先在「—」「（」斷開）
             txt = cb.text() or ""
+            if txt and txt == cb.property("_syntra_wrapped"):
+                txt = cb.property("_syntra_full") or txt     # 上次是我們斷的行：用原文照現在的寬度重算
             try:   # 介面換成別的語言時，依「畫面上的譯文」決定怎麼斷行
                 from ui.ui_translate import tr as _tr
                 txt = _tr(txt)
             except Exception:
                 pass
-            import re as _re
-            width = 30 if _re.search(r"[\u3040-\u9fff\uac00-\ud7af]", txt) else 56
-            if "\n" in txt or len(txt) <= width:
+            if "\n" in txt:
                 continue
-            if not cb.toolTip():
+            # 依「這一格實際放得下幾個字」斷行：有空間就排成一行，不要提早換行
+            page = cb.parentWidget()
+            while page is not None and not (isinstance(page.parentWidget(), QWidget)
+                                            and isinstance(page.parentWidget().parentWidget(), QScrollArea)):
+                page = page.parentWidget()
+            view = page.parentWidget().width() if page is not None else self.width() - 60
+            left = cb.mapTo(page, cb.rect().topLeft()).x() if page is not None and cb.isVisible() else 40
+            room = max(240, view - max(0, left) - 70)
+            need = cb.fontMetrics().horizontalAdvance(txt)
+            width = len(txt) if need <= room else max(10, int(len(txt) * room / need) - 1)
+            new = _split_lines(txt, width) if need > room else txt
+            if new != txt and not cb.toolTip():
                 cb.setToolTip(txt)
-            cb.setText(_split_lines(txt, width))
+            if cb.text() != new:
+                cb.setText(new)
+            cb.setProperty("_syntra_full", txt)
+            cb.setProperty("_syntra_wrapped", cb.text())
         for box in self.findChildren(QGroupBox):
             # 群組標題不會換行，太長會把整頁撐寬、右邊被切掉：放不下就截短，完整標題放提示
             full = box.property("_syntra_full_title")
@@ -595,11 +613,14 @@ class SettingsDialog(QDialog):
         mode = self.combo_theme.currentData()
         if not mode:
             return
-        try:
-            from ui import theme as _theme
-            _theme.manager().set_mode(mode)
-        except Exception as e:  # noqa: BLE001
-            print(f"[Theme] 切換失敗：{e}")
+        def work():
+            try:
+                from ui import theme as _theme
+                _theme.manager().set_mode(mode)
+            except Exception as e:  # noqa: BLE001
+                print(f"[Theme] 切換失敗：{e}")
+        from ui import adjusting_pill
+        adjusting_pill.run(self, "theme", work)
 
     def _open_ai_bridge(self) -> None:
         from core import ai_bridge
@@ -1379,12 +1400,18 @@ class SettingsDialog(QDialog):
         g_layout.addWidget(lbl_quick_open)
 
         btn_row_services = QHBoxLayout()
-        for svc_name, svc_key in [("✉️ Gmail", "gmail"), ("📁 Drive 雲端硬碟", "drive"), ("📅 Calendar 日曆", "calendar"), ("📝 Docs 文件", "docs"), ("📊 Sheets 試算表", "sheets")]:
+        from ui import google_icons
+        for svc_name, svc_key in [("Gmail", "gmail"), ("Google 雲端硬碟", "drive"), ("Google 日曆", "calendar"), ("Google 文件", "docs"), ("Google 試算表", "sheets")]:
             btn_svc = QPushButton(svc_name)
+            google_icons.put(btn_svc, svc_key)
             btn_svc.setObjectName("secondaryBtn")
             btn_svc.clicked.connect(lambda checked, s=svc_key: webbrowser.open(google_suite.get_service_url(s)))
             btn_row_services.addWidget(btn_svc)
         g_layout.addLayout(btn_row_services)
+        lbl_legal = QLabel(google_icons.LEGAL)
+        lbl_legal.setWordWrap(True)
+        lbl_legal.setStyleSheet("color: #94a3b8; font-size: 11px;")
+        g_layout.addWidget(lbl_legal)
 
         layout.addWidget(grp_google)
 
@@ -3226,10 +3253,12 @@ class SettingsDialog(QDialog):
         lang_code = self.combo_lang.currentData()
         if not lang_code:
             return
-        # 切換語言並發出通知
-        i18n.set_language(lang_code, notify=True)
-        self.sig_language_changed.emit(lang_code)
-        self.retranslate_ui()
+        def work():
+            i18n.set_language(lang_code, notify=True)
+            self.sig_language_changed.emit(lang_code)
+            self.retranslate_ui()
+        from ui import adjusting_pill
+        adjusting_pill.run(self, "language", work)
 
     def _sync_section_combo(self):
         """下拉選單的項目跟分頁名稱保持一致（換語言後也會更新）。"""

@@ -349,7 +349,17 @@ class AgentCard(QPushButton):
             w.setMinimumWidth(0)
             w.setMaximumWidth(width - 44)        # 留位置給右上角的 ✕
         self._shown = None
+        self._base_w = width
         self.update_card(name, state, detail, active)
+
+    def on_ui_scale(self, s: float) -> None:
+        """字放大時整張卡一起變大，名稱和狀態才不會被切掉"""
+        w, h = int(self._base_w * s), int(58 * s)
+        if self.width() != w or self.height() != h:
+            self.setFixedSize(w, h)
+            self._close.move(w - 24, 4)
+            for lb in (self._name_lbl, self._sub_lbl):
+                lb.setMaximumWidth(w - 44)
 
     def update_card(self, name: str, state: str, detail: str, active: bool) -> None:
         """只改有變的部分（切換代理時不用整排卡片拆掉重建）"""
@@ -374,6 +384,9 @@ class AgentCard(QPushButton):
         self._sub_lbl.setText(label if state in ("err", "quota", "wait", "done", "idle") else (detail or label))
         self._close.setVisible(active or self.underMouse())
         self._close.raise_()
+        from ui.font_scaler import apply_scale_to_widget_tree, chrome_scale, current_app_scale
+        if current_app_scale() != 1.0:                  # 上面剛寫回原本字級，重新套目前的大小
+            apply_scale_to_widget_tree(self, chrome_scale(current_app_scale()))
 
     def enterEvent(self, ev) -> None:  # noqa: N802
         super().enterEvent(ev)
@@ -1195,6 +1208,7 @@ class EmptyState(QWidget):
         s.setWordWrap(True)
         s.setAlignment(Qt.AlignCenter)
         s.setMaximumWidth(560)
+        self._sub = s
         s.setStyleSheet(f"color: {MUTED}; font-size: 13px; background: transparent;")
         lay.addWidget(s, 0, Qt.AlignHCenter)
         grid = QGridLayout()
@@ -1211,10 +1225,16 @@ class EmptyState(QWidget):
             grid.addWidget(b, i // 2, i % 2)
         box = QWidget()
         box.setMaximumWidth(620)
+        self._box = box
         box.setLayout(grid)
         lay.addSpacing(8)
         lay.addWidget(box, 0, Qt.AlignHCenter)
         lay.addStretch(2)
+
+
+    def on_ui_scale(self, s: float) -> None:
+        self._sub.setMaximumWidth(int(560 * max(1.0, s)))
+        self._box.setMaximumWidth(int(620 * max(1.0, s)))
 
 
 # ───────────── 第一次使用的導覽 ─────────────

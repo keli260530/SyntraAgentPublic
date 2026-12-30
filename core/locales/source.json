@@ -1190,6 +1190,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"AI 連線還沒開啟，所以這個按鈕現在沒有作用。\n要現在開啟嗎？": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "AI 連線（Grok Bot、Muse）": {
 "fmt": false,
 "files": [
@@ -1382,6 +1388,12 @@
 "core/help_dialog.py"
 ]
 },
+"Gmail、Google 雲端硬碟、Google 日曆、Google 文件與 Google 試算表是 Google LLC 的商標。Syntra 不是 Google 的產品，也沒有經過 Google 背書。": {
+"fmt": false,
+"files": [
+"ui/google_icons.py"
+]
+},
 "Gmail：寄送郵件": {
 "fmt": false,
 "files": [
@@ -1407,10 +1419,24 @@
 "ui/google_page_simple.py"
 ]
 },
+"Google 文件": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/settings_dialog.py"
+]
+},
 "Google 文件：建立與編輯": {
 "fmt": false,
 "files": [
 "core/permissions.py"
+]
+},
+"Google 日曆": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/settings_dialog.py"
 ]
 },
 "Google 日曆：查看與建立活動": {
@@ -1431,10 +1457,24 @@
 "ui/shell_v2_install.py"
 ]
 },
+"Google 試算表": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/settings_dialog.py"
+]
+},
 "Google 試算表：讀取與編輯": {
 "fmt": false,
 "files": [
 "core/permissions.py"
+]
+},
+"Google 雲端硬碟": {
+"fmt": false,
+"files": [
+"desktop_app.py",
+"ui/settings_dialog.py"
 ]
 },
 "Google、OpenAI、Grok、千問、智譜、階躍、豆包語音的金鑰可以用。通話期間的聲音會即時傳給服務商；取消勾選就改用一般通話。": {
@@ -4138,18 +4178,6 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
-]
-},
-"✉️  在 Gmail 中建立草稿": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"✉️ 開啟 Gmail": {
-"fmt": false,
-"files": [
-"desktop_app.py"
 ]
 },
 "✏️ 正在編輯 <b>{0}</b>（點右側「顯示」可查看完整 Key；點下方「清空／新增模式」可改新增其他金鑰）。": {
@@ -7356,6 +7384,12 @@
 "desktop_app.py"
 ]
 },
+"在 Gmail 中建立草稿": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "在 Linux 環境執行指令：{0}": {
 "fmt": true,
 "files": [
@@ -9003,7 +9037,7 @@
 "ui/onboarding_wizard.py"
 ]
 },
-"幫我比較 PChome、momo、蝦皮上 AirPods Pro 的價格，含運費": {
+"幫我比較一個商品在不同網站的價格，含運費。先問我要比哪個商品，再開始查": {
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
@@ -10137,6 +10171,18 @@
 "ui/ai_bridge_ui.py"
 ]
 },
+"撤銷後，那個 AI 會立刻連不上這台電腦。確定嗎？": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"撤銷金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "擅長：": {
 "fmt": false,
 "files": [
@@ -10319,7 +10365,7 @@
 "ui/shell_v2_install.py"
 ]
 },
-"教我怎麼用 OBS 錄下螢幕，一步一步帶我做": {
+"教我使用一個軟體。先問我是哪個軟體、想完成什麼事，再一步一步帶我做": {
 "fmt": false,
 "files": [
 "ui/shell_v2_install.py"
@@ -11655,6 +11701,12 @@
 "desktop_app.py"
 ]
 },
+"正在套用…": {
+"fmt": false,
+"files": [
+"ui/adjusting_pill.py"
+]
+},
 "正在安裝：{0}（{1}/{2}）": {
 "fmt": true,
 "files": [
@@ -11937,16 +11989,16 @@
 "desktop_app.py"
 ]
 },
-"比較三個網站的價格": {
-"fmt": false,
-"files": [
-"ui/shell_v2_install.py"
-]
-},
 "比較準（中英夾雜、專有名詞、有雜音時差很多），但錄音會傳給 {0} 辨識，辨識完 Syntra 不會留下錄音。\n\n選「只用這台電腦」：聲音不會離開電腦，改用 Windows 內建辨識（比較不準）。之後可以在「設定 → 語音」改。": {
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
+]
+},
+"比較網站價格": {
+"fmt": false,
+"files": [
+"ui/shell_v2_install.py"
 ]
 },
 "永久保存": {
@@ -13996,7 +14048,19 @@
 "desktop_app.py"
 ]
 },
+"要先按「開啟連線」並同意，下面的金鑰、連線教學和撤銷才能用。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "要先看過說明並同意，才會啟動": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
+"要先開啟連線": {
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
@@ -15135,6 +15199,12 @@
 "desktop_app.py"
 ]
 },
+"這個 AI 還沒有金鑰。請先按「產生金鑰」，產生後會直接打開連線教學。": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "這個代理還沒呼叫過模型": {
 "fmt": false,
 "files": [
@@ -15711,6 +15781,12 @@
 "ui/ai_activity_panel.py"
 ]
 },
+"還沒有金鑰": {
+"fmt": false,
+"files": [
+"ui/ai_bridge_ui.py"
+]
+},
 "還沒連線": {
 "fmt": false,
 "files": [
@@ -15940,10 +16016,40 @@
 "ui/ai_bridge_ui.py"
 ]
 },
+"開啟 Gmail": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "開啟 Google Cloud Console": {
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"開啟 Google 文件": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"開啟 Google 日曆": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"開啟 Google 試算表": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"開啟 Google 雲端硬碟": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "開啟 Syntra 的解除安裝程式（會先請你確認）": {
@@ -18241,12 +18347,6 @@
 "desktop_app.py"
 ]
 },
-"📁 Drive 雲端硬碟": {
-"fmt": false,
-"files": [
-"ui/settings_dialog.py"
-]
-},
 "📁 在此目錄新增資料夾 (New Folder)": {
 "fmt": false,
 "files": [
@@ -18291,12 +18391,6 @@
 ]
 },
 "📁 選目錄": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"📁 開啟 Google Drive": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -18422,12 +18516,6 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
-"📅 Calendar 日曆": {
-"fmt": false,
-"files": [
-"ui/settings_dialog.py"
-]
-},
 "📅 行程提醒": {
 "fmt": false,
 "files": [
@@ -18438,18 +18526,6 @@
 "fmt": true,
 "files": [
 "desktop_app.py"
-]
-},
-"📅 開啟 Google Calendar": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"📊 Sheets 試算表": {
-"fmt": false,
-"files": [
-"ui/settings_dialog.py"
 ]
 },
 "📊 【近 12 小時電腦用機統計】總活躍：{0} 分鐘": {
@@ -18477,12 +18553,6 @@
 ]
 },
 "📊 總覽（一鍵健檢）": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
-"📊 開啟 Google Sheets": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -18699,22 +18769,10 @@
 "core/i18n.py"
 ]
 },
-"📝 Docs 文件": {
-"fmt": false,
-"files": [
-"ui/settings_dialog.py"
-]
-},
 "📝 便利貼": {
 "fmt": false,
 "files": [
 "ui/agent_canvas.py"
-]
-},
-"📝 開啟 Google Docs": {
-"fmt": false,
-"files": [
-"desktop_app.py"
 ]
 },
 "📞 已結束語音通話": {
@@ -18733,6 +18791,12 @@
 "fmt": false,
 "files": [
 "ui/voice_ui.py"
+]
+},
+"📡 遠端連線": {
+"fmt": false,
+"files": [
+"core/i18n.py"
 ]
 },
 "📥 下載 (Downloads)": {
