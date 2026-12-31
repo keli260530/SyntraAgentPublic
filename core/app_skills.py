@@ -1114,8 +1114,10 @@ async def _type_in_app(brain, args: Dict[str, Any]) -> Dict[str, Any]:
         # Word 背景寫入只用在「新文件」：寫進 ActiveDocument 的 Selection 會落在使用者正在打字的那份文件、他的游標上
         if app_key_bg == "word" and new_doc_bg:
             from . import office_render as _orender_bg
-            await asyncio.to_thread(_office_new_document, "word")
-            rendered_bg = await asyncio.to_thread(_orender_bg.render_into_word_active, text, at_end_bg)
+            # 沒有真的開出新文件就不能寫：否則會寫進使用者正在編輯的那一份
+            made_bg = await asyncio.to_thread(_office_new_document, "word")
+            rendered_bg = (await asyncio.to_thread(_orender_bg.render_into_word_active, text, at_end_bg)
+                           if made_bg else None)
             if rendered_bg is not None:
                 return {
                     "ok": True, "app": disp, "window": str((win or {}).get("title") or disp),
