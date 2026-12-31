@@ -3530,5 +3530,6 @@
 "✅ 清洗完成，已另存乾淨的檔案：\n{0}\n\n處理了這些內容：\n{1}\n\n原檔 SHA-256：{2}\n新檔 SHA-256：{3}": "✅ Cleaning finished. A clean copy was saved:\n{0}\n\nWhat was handled:\n{1}\n\nOriginal SHA-256: {2}\nNew file SHA-256: {3}",
 "❌ 無法清洗：{0}": "❌ Could not clean the file: {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Removing dangerous content from the file (the original is not changed)…",
-"🧼 檔案清洗與沙箱": "🧼 File cleaning & sandbox"
+"🧼 檔案清洗與沙箱": "🧼 File cleaning & sandbox",
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Less than 2 GB of disk space left. Recording stopped automatically and was saved."
 }

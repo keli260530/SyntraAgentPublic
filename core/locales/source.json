@@ -12975,6 +12975,12 @@
 "core/help_dialog.py"
 ]
 },
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "硬體與模型推薦": {
 "fmt": false,
 "files": [

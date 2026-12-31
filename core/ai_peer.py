@@ -109,7 +109,7 @@ def cli_available(tool_hint: str, which: Callable[[str], Optional[str]] = shutil
 
 
 def ask_via_cli(tool_hint: str, prompt_text: str, workspace_dir: str, allow_edits: bool = False,
-                timeout: float = DEFAULT_MAX_WAIT, runner=subprocess.run,
+                timeout: float = DEFAULT_MAX_WAIT, runner=None,
                 which: Callable[[str], Optional[str]] = shutil.which) -> Dict[str, Any]:
     exe = cli_available(tool_hint, which)
     if not exe:
@@ -117,6 +117,8 @@ def ask_via_cli(tool_hint: str, prompt_text: str, workspace_dir: str, allow_edit
     spec = CLI_TOOLS[tool_hint.strip().lower()]
     args = [exe, *(spec["edit"] if allow_edits else spec["read"]), prompt_text]
     t0 = time.monotonic()
+    if runner is None:
+        from core.process_utils import run_capped as runner
     try:
         cp = runner(args, cwd=workspace_dir or None, capture_output=True, text=True,
                     encoding="utf-8", errors="replace", timeout=timeout,

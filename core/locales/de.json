@@ -3530,5 +3530,6 @@
 "✅ 清洗完成，已另存乾淨的檔案：\n{0}\n\n處理了這些內容：\n{1}\n\n原檔 SHA-256：{2}\n新檔 SHA-256：{3}": "✅ Bereinigung fertig. Eine saubere Kopie wurde gespeichert:\n{0}\n\nBehandelte Inhalte:\n{1}\n\nSHA-256 des Originals: {2}\nSHA-256 der neuen Datei: {3}",
 "❌ 無法清洗：{0}": "❌ Datei konnte nicht bereinigt werden: {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Gefährliche Inhalte werden entfernt (das Original bleibt unverändert)…",
-"🧼 檔案清洗與沙箱": "🧼 Dateibereinigung & Sandbox"
+"🧼 檔案清洗與沙箱": "🧼 Dateibereinigung & Sandbox",
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Weniger als 2 GB Speicherplatz frei. Die Aufnahme wurde automatisch beendet und gespeichert."
 }

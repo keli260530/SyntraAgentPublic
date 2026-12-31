@@ -3530,5 +3530,6 @@
 "✅ 清洗完成，已另存乾淨的檔案：\n{0}\n\n處理了這些內容：\n{1}\n\n原檔 SHA-256：{2}\n新檔 SHA-256：{3}": "✅ Opschonen voltooid. Er is een schone kopie opgeslagen:\n{0}\n\nBehandelde inhoud:\n{1}\n\nOorspronkelijke SHA-256: {2}\nSHA-256 van het nieuwe bestand: {3}",
 "❌ 無法清洗：{0}": "❌ Bestand kon niet worden opgeschoond: {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Gevaarlijke inhoud wordt uit het bestand verwijderd (het origineel blijft ongewijzigd)…",
-"🧼 檔案清洗與沙箱": "🧼 Bestandsopschoning en sandbox"
+"🧼 檔案清洗與沙箱": "🧼 Bestandsopschoning en sandbox",
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Minder dan 2 GB schijfruimte over. De opname is automatisch gestopt en opgeslagen."
 }

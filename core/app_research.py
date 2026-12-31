@@ -79,8 +79,9 @@ def _run_help_cmd(argv: List[str]) -> Tuple[bool, str]:
     if not cmd:
         return False, f"找不到指令 {argv[0]}"
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=HELP_TIMEOUT,
-                           creationflags=0x08000000 if os.name == "nt" else 0)
+        from core.process_utils import run_capped
+        p = run_capped(cmd, timeout=HELP_TIMEOUT,
+                       creationflags=0x08000000 if os.name == "nt" else 0)
     except Exception as e:  # noqa: BLE001
         return False, str(e)
     raw = (p.stdout or b"") + b"\n" + (p.stderr or b"")
