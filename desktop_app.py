@@ -7093,6 +7093,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if not hasattr(self, "btn_google_login") or not self.btn_google_login:
             return
 
+        from ui import google_icons
+
         is_auth = google_suite.is_authenticated()
         has_synced = os.path.exists(habit_sync_engine.profile_path)
 
