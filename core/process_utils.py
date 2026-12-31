@@ -9,6 +9,8 @@ Process Utilities for Silent Background Execution
 import os
 import subprocess
 import sys
+import threading
+import time
 from typing import Any, Dict, List, Optional, Union
 
 
@@ -62,6 +64,157 @@ def silent_run(
         kwargs["startupinfo"] = s_info
 
     return subprocess.run(cmd, **kwargs)
+
+
+KEEP_HEAD = 1_000_000      # 輸出太多時，開頭與結尾各保留這麼多（位元組），中間丟掉
+KEEP_TAIL = 1_000_000
+
+
+class _CappedReader(threading.Thread):
+    """把一條輸出管線讀到底，但記憶體有上限：指令一直狂印東西也不會把電腦的記憶體吃光。"""
+
+    def __init__(self, stream, head: int = KEEP_HEAD, tail: int = KEEP_TAIL):
+        super().__init__(daemon=True, name="capped-reader")
+        self._stream = getattr(stream, "buffer", stream)     # 文字模式的管線改讀底下的位元組
+        self._head_max, self._tail_max = head, tail
+        self._head, self._tail = bytearray(), bytearray()
+        self._lock = threading.Lock()
+        self.total = 0
+        self.start()
+
+    def run(self) -> None:
+        read = getattr(self._stream, "read1", None) or self._stream.read
+        try:
+            while True:
+                chunk = read(65536)
+                if not chunk:
+                    break
+                with self._lock:
+                    self.total += len(chunk)
+                    room = self._head_max - len(self._head)
+                    if room > 0:
+                        self._head += chunk[:room]
+                        chunk = chunk[room:]
+                    if chunk:
+                        self._tail += chunk
+                        if len(self._tail) > self._tail_max * 2:      # 滿兩倍才搬一次，不用每次都複製
+                            del self._tail[:-self._tail_max]
+        except (OSError, ValueError):
+            pass
+        finally:
+            try:
+                self._stream.close()
+            except Exception:
+                pass
+
+    def data(self) -> bytes:
+        with self._lock:
+            tail = bytes(self._tail[-self._tail_max:])
+            cut = self.total - len(self._head) - len(tail)
+            mid = f"\n…（輸出太多，中間省略 {cut:,} 位元組）…\n".encode("utf-8") if cut > 0 else b""
+            return bytes(self._head) + mid + tail
+
+
+def kill_tree(pid: int) -> None:
+    """終止行程與它開出來的所有子行程（powershell 底下跑的 python / node 等）。"""
+    import psutil
+    try:
+        parent = psutil.Process(pid)
+        procs = parent.children(recursive=True) + [parent]
+    except psutil.Error:
+        return
+    for p in procs:
+        try:
+            p.kill()
+        except psutil.Error:
+            pass
+    psutil.wait_procs(procs, timeout=3)
+
+
+class DieWithMe:
+    """指令還在跑的時候，本程式一結束（正常關閉、被強制關閉、當掉都算）Windows 就把它連同子程式一起停掉，
+    不會留在背景一直吃 CPU。指令正常跑完就 release()：它替使用者開好的東西（伺服器、軟體）照樣留著。"""
+
+    def __init__(self, popen: subprocess.Popen):
+        self._job = None
+        try:
+            import win32job
+            job = win32job.CreateJobObject(None, "")
+            win32job.AssignProcessToJobObject(job, int(popen._handle))
+            self._job = job
+            self.arm()
+        except Exception:       # 不是 Windows、或這台電腦不允許：指令照跑，只是少這層保護
+            self._job = None
+
+    def _set(self, on: bool) -> None:
+        if self._job is None:
+            return
+        try:
+            import win32job
+            kind = win32job.JobObjectExtendedLimitInformation
+            info = win32job.QueryInformationJobObject(self._job, kind)
+            flag = win32job.JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            limits = info["BasicLimitInformation"]
+            limits["LimitFlags"] = (limits["LimitFlags"] | flag) if on else (limits["LimitFlags"] & ~flag)
+            win32job.SetInformationJobObject(self._job, kind, info)
+        except Exception:
+            pass
+
+    def arm(self) -> None:
+        self._set(True)
+
+    def disarm(self) -> None:
+        self._set(False)
+
+    def release(self) -> None:
+        self.disarm()
+        self._job = None        # 控制代碼跟著關閉
+
+
+def communicate_capped(popen: subprocess.Popen, timeout: Optional[float] = None) -> tuple[bytes, bytes]:
+    """取代 Popen.communicate()，解決它會拖垮電腦或永遠卡住的兩種情況：
+    1. 指令狂印輸出：communicate 全部留在記憶體；這裡只留開頭與結尾。
+    2. 指令結束了、但留下還在跑的子程式（例如開伺服器）：communicate 會等子程式也結束，連逾時後都醒不來；
+       這裡主程式一結束就回來。
+    逾時會連子行程一起停掉，再丟 subprocess.TimeoutExpired。"""
+    guard = DieWithMe(popen)
+    readers = [_CappedReader(s) if s is not None else None for s in (popen.stdout, popen.stderr)]
+    try:
+        popen.wait(timeout)
+    except BaseException:
+        kill_tree(popen.pid)
+        raise
+    finally:
+        guard.release()
+    # 主程式結束了：把剩下的輸出讀完；1 秒內沒有新的東西就不等了（管線還被留下的子程式握著）
+    live = [r for r in readers if r is not None]
+    end, seen, quiet = time.monotonic() + 10, -1, time.monotonic()
+    while any(r.is_alive() for r in live) and time.monotonic() < end:
+        total = sum(r.total for r in live)
+        if total != seen:
+            seen, quiet = total, time.monotonic()
+        elif time.monotonic() - quiet > 1.0:
+            break
+        time.sleep(0.02)
+    out, err = (r.data() if r is not None else b"" for r in readers)
+    return out, err
+
+
+def decode_output(data: bytes, encoding: str = "utf-8") -> str:
+    return data.decode(encoding, "replace").replace("\r\n", "\n")
+
+
+def run_capped(cmd: Union[str, List[str]], timeout: Optional[float] = None, text: bool = False,
+               **popen_kw: Any) -> subprocess.CompletedProcess:
+    """subprocess.run(capture_output=True) 的安全版：輸出有上限、逾時連子行程一起停、不會被留下的子程式卡住。"""
+    for k in ("capture_output", "encoding", "errors"):
+        popen_kw.pop(k, None)
+    popen_kw.setdefault("stdin", subprocess.DEVNULL)
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **popen_kw)
+    out, err = communicate_capped(p, timeout)
+    if text:
+        return subprocess.CompletedProcess(cmd, p.returncode, decode_output(out), decode_output(err))
+    return subprocess.CompletedProcess(cmd, p.returncode, out, err)
 
 
 def silent_popen(

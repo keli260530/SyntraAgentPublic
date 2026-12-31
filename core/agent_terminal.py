@@ -54,6 +54,7 @@ class TerminalSession:
         self._state_lock = threading.Lock()
         self._lines: "queue.Queue[Optional[str]]" = queue.Queue()
         self._reader: Optional[threading.Thread] = None
+        self._guard = None              # 指令跑到一半 Syntra 不見了，就一起停掉
         self.busy_by = ""
 
     # ---------------------------------------------------------------- 監聽
@@ -85,6 +86,9 @@ class TerminalSession:
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
             cwd=self.cwd if Path(self.cwd).is_dir() else None, env=_clean_env(), creationflags=flags,
         )
+        from core.process_utils import DieWithMe
+        self._guard = DieWithMe(self.proc)
+        self._guard.disarm()        # 只有指令在跑的時候才上鎖（見 run）
         self._lines = queue.Queue()
         self._reader = threading.Thread(target=self._read_loop, args=(self.proc, self._lines), daemon=True,
                                         name=f"term-{self.session_id}")
@@ -189,12 +193,17 @@ class TerminalSession:
             except Exception:
                 ai_activity, _act = None, 0
             res = {"ok": False, "exit_code": -1, "output": "", "cwd": self.cwd}
+            guard = self._guard
             try:
+                if guard is not None:
+                    guard.arm()
                 res = self._exec_raw(command, timeout=timeout, by=by)
             except Exception as e:
                 self.kill()
                 res = {"ok": False, "exit_code": -1, "output": f"終端錯誤：{type(e).__name__}: {e}", "cwd": self.cwd}
             finally:
+                if guard is not None:
+                    guard.disarm()
                 self.busy_by = ""
                 if ai_activity is not None:
                     ai_activity.command_finished(_act, res.get("exit_code"))
@@ -292,8 +301,12 @@ class TerminalManager:
 
     def remove_agent(self, agent_id: str):
         with self._lock:
+            mates = [a for a in self.group_of(agent_id) if a != agent_id]
             self._links = {p for p in self._links if agent_id not in p}
             s = self._own.pop(agent_id, None)
+            if s is not None and mates and mates[0] not in self._own:
+                self._own[mates[0]] = s         # 還有代理共用這個終端：交給它，不要把它正在跑的指令停掉
+                s = None
             self._order.pop(agent_id, None)
         if s is not None:
             s.kill()

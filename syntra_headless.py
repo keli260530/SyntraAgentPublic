@@ -25,6 +25,7 @@ from pathlib import Path
 
 BASE_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(BASE_DIR))
+import core.light_numpy  # noqa: E402,F401  要在任何會用到 numpy 的模組之前
 
 for _s in (sys.stdout, sys.stderr):
     try:

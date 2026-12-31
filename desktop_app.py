@@ -24,6 +24,7 @@ if __name__ == "__main__":
     _syntra_show_splash()
     del _syntra_show_splash
 
+import core.light_numpy  # noqa: F401  要在任何會用到 numpy 的模組之前：少預留 500 MB 以上記憶體
 import asyncio
 import base64
 import datetime
@@ -4630,6 +4631,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.async_worker.submit(mcp_manager.shutdown()).result(timeout=5)
         except Exception:
             pass
+        try:
+            self.desktop_controller.kill_running_commands()     # 還在跑的指令一起停，不留在背景
+        except Exception:
+            pass
         self._team_shutdown()
         if getattr(self, "ai_bridge", None) is not None:
             try:
@@ -5064,10 +5069,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.lbl_record_status.setText(f"🔴 錄影中: 0.0s -> {filepath.name}")
         else:
             res = self.streamer.stop_recording()
-            self.btn_record.setText("🔴 錄影")
-            self.btn_record.setObjectName("")
-            self.btn_record.setStyle(self.btn_record.style())
-            self.lbl_record_status.hide()
+            self._show_not_recording()
             if res:
                 QMessageBox.information(
                     self,
@@ -5075,7 +5077,19 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     f"✅ 視窗/螢幕錄影完成！\n\n時長：{res['duration_seconds']} 秒 ({res['frame_count']} 影格)\n儲存路徑：\n{res['path']}",
                 )
 
+    def _show_not_recording(self):
+        self.btn_record.setText("🔴 錄影")
+        self.btn_record.setObjectName("")
+        self.btn_record.setStyle(self.btn_record.style())
+        self.lbl_record_status.hide()
+
     def _on_recording_tick(self, elapsed: float, frames: int):
+        if not self.streamer.recorder.is_recording:      # 硬碟快滿自動停了，或停止前最後一次通知
+            if self.streamer.recorder.low_disk:
+                self.streamer.recorder.low_disk = False
+                self._show_not_recording()
+                self.statusBar().showMessage("硬碟剩不到 2 GB，已自動停止錄影並存檔。", 15000)
+            return
         self.lbl_record_status.setText(f"🔴 錄影中: {elapsed:.1f}s ({frames} frames)")
 
     # ================= Skills & MCP 管理邏輯 =================
@@ -5334,6 +5348,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             )
             if ans != QMessageBox.Yes:
                 return False
+        self._stop_agent_turn(agent_id)      # 關掉的代理不可以在看不見的地方繼續做事、繼續花額度
         slot = self.agent_slots.pop(agent_id, None)
         self._work.pop(agent_id, None)
         self._stream_start.pop(agent_id, None)
@@ -5345,6 +5360,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             if slot.panel_widget:
                 slot.panel_widget.setParent(None)
                 slot.panel_widget.deleteLater()
+            # 從分頁堆疊拿掉不等於刪除：以前每關一個代理，整頁對話都還留在記憶體裡
+            page = slot.container or slot.chat_browser
+            if page is not None:
+                page.setParent(None)
+                page.deleteLater()
         self._team_on_slot_closed(agent_id)
         if getattr(self, "_main_agent_id", None) == agent_id:
             self._main_agent_id = next(iter(self.agent_slots.keys()))
@@ -5572,12 +5592,22 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return self._append_console_block(here, label, f"已停止 {target.name} 這一輪" if stopped else f"{target.name} 目前沒有在執行")
 
     def _stop_agent_turn(self, agent_id: str) -> bool:
+        """只停這一個代理：它的模型呼叫、執行緒裡的動作、它開的指令；別的代理照常。"""
         fut = self._turn_by_agent.pop(agent_id, None)
+        stop = self._turn_stop.pop(agent_id, None)
+        for q in self._quick_futs.pop(agent_id, set()):
+            q.cancel()
+        if stop is not None:
+            stop.set()
         if fut is None or fut.done():
             return False
         fut.cancel()
+        self._running_turns.discard(fut)
         try:
-            self.desktop_controller.kill_running_commands()
+            if stop is not None:
+                self.desktop_controller.kill_running_commands(turn=stop)
+            elif not self._turn_by_agent:
+                self.desktop_controller.kill_running_commands()
         except Exception:
             pass
         return True
@@ -11827,11 +11857,23 @@ WINDOW_TITLE = "Syntra 星樞 · 桌面全能 Agent 與研發監督中心"
 IPC_SERVER_NAME = "SyntraHub_SingleInstance_IPC_Server"
 
 
+def trim_log(path: Path, limit: int = 1_000_000) -> None:
+    """記錄檔只加不減，用久了會越來越大：超過上限就只留最後一半。"""
+    try:
+        if path.stat().st_size > limit:
+            tail = path.read_bytes()[-limit // 2:]
+            path.write_bytes(tail[tail.find(b"\n") + 1:])
+    except OSError:
+        pass
+
+
 def main():
     import datetime
     log_file = Path(os.environ.get("APPDATA", "")) / "SyntraHub" / "boot.log"
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
+        for _old in (log_file, log_file.with_name("crash_trace.log"), log_file.with_name("launcher_err.log")):
+            trim_log(_old)
         with log_file.open("a", encoding="utf-8") as f:
             f.write(f"\n--- Booting Syntra Hub at {datetime.datetime.now()} ---\n")
             f.flush()

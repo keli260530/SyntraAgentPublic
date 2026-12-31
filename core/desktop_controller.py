@@ -61,20 +61,7 @@ async def invoke_without_hanging(fn, *args, label: str = "") -> Dict[str, Any]:
         }
 
 
-def _kill_tree(pid: int) -> None:
-    """終止行程與它開出來的所有子行程（powershell 底下跑的 python / node 等）。"""
-    import psutil
-    try:
-        parent = psutil.Process(pid)
-    except psutil.NoSuchProcess:
-        return
-    procs = parent.children(recursive=True) + [parent]
-    for p in procs:
-        try:
-            p.kill()
-        except psutil.NoSuchProcess:
-            pass
-    psutil.wait_procs(procs, timeout=3)
+from core.process_utils import communicate_capped, decode_output, kill_tree as _kill_tree  # noqa: E402
 
 
 class DesktopController:
@@ -1174,9 +1161,6 @@ class DesktopController:
                 env=clean_env,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.PIPE,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
                 creationflags=creationflags,
                 startupinfo=startupinfo,
             )
@@ -1192,11 +1176,8 @@ class DesktopController:
             except Exception:
                 ai_activity, _act = None, 0
             try:
-                stdout, stderr = popen.communicate(timeout=timeout)
-            except subprocess.TimeoutExpired:
-                _kill_tree(popen.pid)
-                popen.communicate()
-                raise
+                # 輸出有上限、不會被指令留下的子程式卡住；逾時連子行程一起停
+                stdout, stderr = map(decode_output, communicate_capped(popen, timeout))
             finally:
                 self._running_procs.discard(popen)
                 if ai_activity is not None:
