@@ -27,6 +27,22 @@ def _opt_import(mod_path: str, *names: str):
         return tuple(None for _ in names)
 
 
+class _LazyCDR:
+    """第一次清洗檔案時才載入 CDR 引擎。"""
+
+    _engine = None
+
+    def disarm_and_reconstruct(self, file_path, custom_name=None):
+        if self._engine is None:
+            cls = CDREngine
+            if cls is _UNLOADED:
+                (cls,) = _opt_import("core.cdr_engine", "CDREngine")
+            if cls is None:
+                return {"ok": False, "error": "檔案清洗元件載入失敗，請重新安裝 Syntra。"}
+            self._engine = cls()
+        return self._engine.disarm_and_reconstruct(file_path, custom_name)
+
+
 class _NullSecurityAddon:
     """公開版不含資安防毒 DLC 時的安全降級佔位物件，防止 AttributeError 並提示須安裝 DLC。"""
     SUSPICIOUS_OUTBOUND_PROCESSES = set()
@@ -262,10 +278,14 @@ class SecurityGuard:
                 self.disabled_features.append(f"{parent}.{child}")
             return enabled
 
+        # 檔案清洗（CDR）是主程式內建的免費功能，不看資安 DLC；要用時才載入，不增加啟動時間
+        self.cdr_engine = _LazyCDR()
+        if not feature_enabled(_cfg, "antivirus", "cdr"):
+            self.disabled_features.append("antivirus.cdr")
+
         # 未啟用資安 DLC 時直接降級為 _NullSecurityAddon，完全不載入任何 DLC 哨兵模組（零啟動負擔）
         if not self.guardian_dlc_enabled:
             self.totp_guard = _null
-            self.cdr_engine = _null
             self.antivirus_scanner = _null
             self.network_guard = _null
             self.hyper_sentinel = _null
@@ -285,7 +305,6 @@ class SecurityGuard:
             self.symbiotic_guardian = _null
             # 紀錄所有子功能為未啟用（保持既有行為一致）
             for _p, _c in (
-                ("antivirus", "cdr"),
                 ("antivirus", "ransomware_canary"),
                 ("antivirus", "realtime_sentinel"),
                 ("antivirus", "storm_shield"),
@@ -299,15 +318,6 @@ class SecurityGuard:
         # 僅在 DLC 確認解鎖且啟用後，動態載入各資安引擎模組
         (totp_guard_inst,) = _opt_import("core.totp_authenticator_guard", "totp_guard")
         self.totp_guard = totp_guard_inst or _null
-
-        if _on("antivirus", "cdr"):
-            if CDREngine is _UNLOADED:
-                (_cdr_cls,) = _opt_import("core.cdr_engine", "CDREngine")
-            else:
-                _cdr_cls = CDREngine
-            self.cdr_engine = _cdr_cls() if _cdr_cls is not None else _null
-        else:
-            self.cdr_engine = _null
 
         (AntivirusScanner,) = _opt_import("core.antivirus_scanner", "AntivirusScanner")
         self.antivirus_scanner = AntivirusScanner() if AntivirusScanner is not None else _null
@@ -1118,6 +1128,8 @@ class SecurityGuard:
 
     def cdr_disarm_file(self, file_path: str, custom_name: Optional[str] = None) -> Dict[str, Any]:
         """呼叫 CDR 引擎，中和剝離不可信檔案中的惡意載荷並重構"""
+        if not feature_enabled(self.settings_manager.get_raw(), "antivirus", "cdr"):   # 每次都看目前設定，改了馬上生效
+            return {"ok": False, "error": "「檔案消毒（CDR）」已在 設定 → 權限與功能 中關閉。"}
         res = self.cdr_engine.disarm_and_reconstruct(file_path, custom_name)
         self.settings_manager.append_audit_log(
             "SECURITY_CDR_RECONSTRUCT",

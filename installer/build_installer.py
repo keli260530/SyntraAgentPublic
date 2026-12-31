@@ -66,7 +66,7 @@ EXCLUDE_FILES = {
     "scripts/crawl_ecosystem.py", "scripts/register_discord_ops_commands.py", "scripts/build_speech_packs.py",
     "scripts/sync_legal_docs.py", "scripts/generate_icons.py",
     "assets/gemini_icon.ico", "assets/gemini_icon.png", "assets/custom_agent_icon_original.jpg",
-    "core/cdr_engine.py", "core/self_defense_immortal.py", "core/antivirus_scanner.py",
+    "core/self_defense_immortal.py", "core/antivirus_scanner.py",
     "core/active_network_guard.py", "core/hyper_antivirus_sentinel.py",
     "core/file_integrity_guard.py", "core/kernel_driver_bridge.py",
     "core/mass_malware_storm_shield.py", "core/anti_takeover_guard.py",

@@ -53,7 +53,7 @@ EXCLUDE_FILES = [
     "train_tool_router.py", "eval_tool_calling.py", "totp_bind.py", "watchdog_immortal.py",
     "apply_custom_icon.py", "訓練_工具選擇器.bat", "開啟_Gemini_Agent.bat", "self_defense_immortal.py", "*wfx-docs*", "*dependency*audit*",
     "gemini_icon.ico", "gemini_icon.png", "custom_agent_icon_original.jpg",
-    "harden-defender.ps1", "anti_tamper_minifilter.c", "cdr_engine.py",
+    "harden-defender.ps1", "anti_tamper_minifilter.c",
     "antivirus_scanner.py", "active_network_guard.py", "hyper_antivirus_sentinel.py",
     "file_integrity_guard.py", "kernel_driver_bridge.py", "mass_malware_storm_shield.py",
     "anti_takeover_guard.py", "memory_injection_sentinel.py", "predictive_immune_engine.py",
