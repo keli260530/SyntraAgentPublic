@@ -18,6 +18,7 @@ import ctypes
 import os
 import threading
 import time
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 import re
