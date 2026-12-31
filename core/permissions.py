@@ -579,7 +579,6 @@ ANTIVIRUS_DLC_TOOLS: Tuple[str, ...] = (
     "scan_antivirus",
     "scan_byovd_and_early_boot",
     "scan_memory_injections",
-    "cdr_sanitize_file",
     "audit_system_security",
     "kill_threat_process",
     "block_malicious_ip",

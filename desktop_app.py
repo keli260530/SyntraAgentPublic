@@ -6928,7 +6928,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         guardian_on = _amm_sec.is_guardian_enabled(self.settings_manager)
         sec_idx = getattr(self, "_security_tab_index", 3)
         if hasattr(self, "tabs") and 0 <= sec_idx < self.tabs.count():
-            self.tabs.setTabText(sec_idx, t("tab_security") if guardian_on else "📦 沙箱執行（基礎安全）")
+            self.tabs.setTabText(sec_idx, t("tab_security") if guardian_on else "🧼 檔案清洗與沙箱")
 
     def _on_dlc_configuration_changed(self):
         # 當 DLC 模組或子功能開關更新時，立即同步重新註冊 Agent 工具、重載防護引擎並重繪右側資安分頁
@@ -7092,6 +7092,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def _update_google_login_button(self):
         if not hasattr(self, "btn_google_login") or not self.btn_google_login:
             return
+
+        from ui import google_icons
 
         is_auth = google_suite.is_authenticated()
         has_synced = os.path.exists(habit_sync_engine.profile_path)
@@ -7407,7 +7409,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.tabs.setTabText(1, t("tab_mcp"))
             self.tabs.setTabText(2, t("tab_web"))
             _g_on = _amm_rt.is_guardian_enabled(self.settings_manager)
-            self.tabs.setTabText(3, t("tab_security") if _g_on else "📦 沙箱執行（基礎安全）")
+            self.tabs.setTabText(3, t("tab_security") if _g_on else "🧼 檔案清洗與沙箱")
 
         # 5. 聊天輸入卡片
         if hasattr(self, "chat_input_card") and hasattr(self.chat_input_card, "retranslate_ui"):
@@ -9775,6 +9777,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         cdr_lay.addLayout(cdr_file_row)
 
         btn_cdr_exec = QPushButton("🧹 清除檔案裡的危險內容")
+        self.btn_cdr_exec = btn_cdr_exec
         btn_cdr_exec.setStyleSheet("background-color: #2563eb; color: white; font-weight: bold;")
         btn_cdr_exec.clicked.connect(self._run_cdr_disarm)
         cdr_lay.addWidget(btn_cdr_exec)
@@ -10470,24 +10473,30 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self.combo_security_page = combo
 
         if not guardian_on:
-            # 資安 DLC 未啟用／未授權：主程式僅保留內建「📦 沙箱執行指令」(idx=3)，其餘 14 項防毒／主動防禦全部收歸資安 DLC 不顯示
+            # 資安 DLC 未啟用／未授權：只顯示主程式內建的「🧼 檔案清洗」(idx=0) 與「📦 沙箱執行指令」(idx=3)，其餘 13 項屬於資安 DLC
             combo.hide()
             stack.hide()
-            sandbox_grp = None
+            free_groups = []
             for idx, grp in enumerate(pages):
-                if idx == 3:
+                if idx == 3 or (idx == 0 and _perm_feat_on(raw_cfg, "antivirus", "cdr")):
                     self._tidy_security_page(grp, idx)
-                    sandbox_grp = grp
+                    free_groups.append(grp)
                 else:
                     grp.hide()
 
-            if sandbox_grp is not None:
+            if free_groups:
+                free_box = QWidget()
+                free_lay = QVBoxLayout(free_box)
+                free_lay.setContentsMargins(0, 0, 0, 0)
+                for grp in free_groups:
+                    free_lay.addWidget(grp)
+                free_lay.addStretch(1)
                 sc_sb = QScrollArea()
                 sc_sb.setWidgetResizable(True)
                 sc_sb.setFrameShape(QFrame.NoFrame)
                 sc_sb.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
                 sc_sb.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-                sc_sb.setWidget(sandbox_grp)
+                sc_sb.setWidget(free_box)
                 rl.addWidget(sc_sb, stretch=1)
 
             banner = QFrame()
@@ -10498,8 +10507,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             lbl_off = QLabel(
                 "<b style='color:#93c5fd;'>🔒 其餘進階防毒與主動防禦歸屬選配資安 DLC（目前未啟用）</b><br>"
                 "<span style='color:#94a3b8;'>"
-                "主程式僅內建上方「受限沙箱隔離執行」與 Agent 操作安全護欄（交易 PIN 攔截、敏感視窗遮罩、指令審查）。"
-                "掃毒、CDR 檔案清洗、勒索防護、記憶體防禦與共生守護等 14 項功能皆在資安 DLC 底下，未啟用時完全關閉零常駐。</span>"
+                "主程式免費內建上方的檔案清洗、安全預覽、沙箱，以及 AI 操作的安全保護。"
+                "掃毒、勒索防護、記憶體防護等 13 項功能在資安 DLC 裡，沒啟用時完全不會執行。</span>"
             )
             lbl_off.setWordWrap(True)
             bl.addWidget(lbl_off)
@@ -10522,9 +10531,9 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         enabled_pages = []
         for idx, (grp, name) in enumerate(zip(pages, self._SEC_PAGE_NAMES)):
             self._tidy_security_page(grp, idx)
-            # idx == 3 (📦 沙箱執行指令) 為主程式內建基礎功能，依權限樹開關決定，不受資安 DLC 子開關限制
-            if idx == 3:
-                if not _perm_feat_on(raw_cfg, "antivirus", "sandbox"):
+            # 檔案清洗 (0) 與沙箱 (3) 是主程式內建功能，依權限設定決定，不受資安 DLC 子開關限制
+            if idx in (0, 3):
+                if not _perm_feat_on(raw_cfg, "antivirus", "cdr" if idx == 0 else "sandbox"):
                     grp.hide()
                     continue
                 enabled_pages.append((idx, grp, name))
@@ -10883,24 +10892,42 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         QTimer.singleShot(300, show)
 
     def _run_cdr_disarm(self):
+        """在背景清洗檔案（大檔案要一點時間，不能卡住畫面），原檔不會被改動。"""
         target = self.txt_cdr_path.text().strip()
         if not target:
-            QMessageBox.warning(self, "提示", "請先選擇要重構的檔案！")
+            QMessageBox.warning(self, "提示", "請先選擇要清洗的檔案！")
             return
-        self.txt_cdr_output.setPlainText("正在執行 CDR 深度無害化分解與安全重構中...")
-        res = self.security_guard.cdr_disarm_file(target)
-        if res.get("ok"):
-            acts = "\n".join(f"• {a}" for a in res.get("disarmed_actions", []))
-            msg = (
-                f"✅ CDR 重構成功！\n"
-                f"來源 SHA256: {res.get('original_sha256')}\n"
-                f"重構 SHA256: {res.get('reconstructed_sha256')}\n"
-                f"安全新檔路徑: {res.get('clean_file_path')}\n\n"
-                f"【消除之安全威脅與動作】：\n{acts}"
-            )
-        else:
-            msg = f"❌ CDR 重構失敗：{res.get('error')}"
-        self.txt_cdr_output.setPlainText(msg)
+        from ui import busy
+        busy.start(self.btn_cdr_exec, None)
+        busy.start(self.txt_cdr_output, "正在清除檔案裡的危險內容（原檔不會被改動）…")
+        state = {"res": None}
+
+        def work():
+            try:
+                state["res"] = self.security_guard.cdr_disarm_file(target)
+            except Exception as e:
+                state["res"] = {"ok": False, "error": str(e)}
+
+        def show():
+            res = state["res"]
+            if res is None:
+                QTimer.singleShot(200, show)
+                return
+            from ui import busy
+            busy.stop(self.btn_cdr_exec)
+            busy.stop(self.txt_cdr_output)
+            if res.get("ok"):
+                acts = "\n".join(f"• {a}" for a in res.get("disarmed_actions", []))
+                msg = (f"✅ 清洗完成，已另存乾淨的檔案：\n{res.get('clean_file_path')}\n\n"
+                       f"處理了這些內容：\n{acts}\n\n"
+                       f"原檔 SHA-256：{res.get('original_sha256')}\n"
+                       f"新檔 SHA-256：{res.get('reconstructed_sha256')}")
+            else:
+                msg = f"❌ 無法清洗：{res.get('error')}"
+            self.txt_cdr_output.setPlainText(msg)
+
+        threading.Thread(target=work, daemon=True, name="SyntraCDR").start()
+        QTimer.singleShot(200, show)
 
     def _browse_av_file(self):
         path, _ = QFileDialog.getOpenFileName(self, "選擇欲掃描之檔案")
