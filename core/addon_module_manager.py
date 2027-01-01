@@ -248,8 +248,8 @@ class AddonModuleManager:
                 for parent_k, parent_name, _pdesc, children in FEATURE_TREE:
                     for child_k, child_name, child_desc, _tools in children:
                         # sandbox 屬於隨主程式內建之基礎隔離環境，不歸入資安 DLC 子功能清單；
-                        # safe_preview（安全預覽）建在同一個內建沙箱上、不需要 DLC，也一樣排除
-                        if child_k in ("sandbox", "safe_preview"):
+                        # safe_preview（安全預覽）、cdr（檔案清洗）也是主程式內建、不需要 DLC，一樣排除
+                        if child_k in ("sandbox", "safe_preview", "cdr"):
                             continue
                         fkey = f"{parent_k}.{child_k}"
                         cur = bool(merged_subs[fkey]) if fkey in merged_subs else bool(feature_enabled(cfg, parent_k, child_k))

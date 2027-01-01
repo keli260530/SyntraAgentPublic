@@ -606,7 +606,7 @@
 "desktop_app.py"
 ]
 },
-"<b style='color:#93c5fd;'>🔒 其餘進階防毒與主動防禦歸屬選配資安 DLC（目前未啟用）</b><br><span style='color:#94a3b8;'>主程式僅內建上方「受限沙箱隔離執行」與 Agent 操作安全護欄（交易 PIN 攔截、敏感視窗遮罩、指令審查）。掃毒、CDR 檔案清洗、勒索防護、記憶體防禦與共生守護等 14 項功能皆在資安 DLC 底下，未啟用時完全關閉零常駐。</span>": {
+"<b style='color:#93c5fd;'>🔒 其餘進階防毒與主動防禦歸屬選配資安 DLC（目前未啟用）</b><br><span style='color:#94a3b8;'>主程式免費內建上方的檔案清洗、安全預覽、沙箱，以及 AI 操作的安全保護。掃毒、勒索防護、記憶體防護等 13 項功能在資安 DLC 裡，沒啟用時完全不會執行。</span>": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -3843,12 +3843,6 @@
 "desktop_app.py"
 ]
 },
-"✅ CDR 重構成功！\n來源 SHA256: {0}\n重構 SHA256: {1}\n安全新檔路徑: {2}\n\n【消除之安全威脅與動作】：\n{3}": {
-"fmt": true,
-"files": [
-"desktop_app.py"
-]
-},
 "✅ TOTP 身分驗證通過！已解除所有核心防刪鎖 (FILE_SHARE_READ / NTFS DACL)、清除三處共生基因膠囊並停止無限復活看門狗，您現在可以自由刪除、搬移或關閉本軟體！": {
 "fmt": false,
 "files": [
@@ -4090,6 +4084,12 @@
 "desktop_app.py"
 ]
 },
+"✅ 清洗完成，已另存乾淨的檔案：\n{0}\n\n處理了這些內容：\n{1}\n\n原檔 SHA-256：{2}\n新檔 SHA-256：{3}": {
+"fmt": true,
+"files": [
+"desktop_app.py"
+]
+},
 "✅ 目前已是最新版本（v{0}）！\n檢查狀態：{1}\n\n🔑 官方公鑰指紋：{2}...\n\n【本機 DLC 擴充模組數位簽章校驗】：\n": {
 "fmt": true,
 "files": [
@@ -4256,12 +4256,6 @@
 "desktop_app.py"
 ]
 },
-"❌ CDR 重構失敗：{0}": {
-"fmt": true,
-"files": [
-"desktop_app.py"
-]
-},
 "❌ 安全預覽失敗：{0}": {
 "fmt": true,
 "files": [
@@ -4308,6 +4302,12 @@
 "fmt": false,
 "files": [
 "ui/syntra_evolution_hub.py"
+]
+},
+"❌ 無法清洗：{0}": {
+"fmt": true,
+"files": [
+"desktop_app.py"
 ]
 },
 "❌ 結束 Syntra 星樞": {
@@ -11695,12 +11695,6 @@
 "desktop_app.py"
 ]
 },
-"正在執行 CDR 深度無害化分解與安全重構中...": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "正在套用…": {
 "fmt": false,
 "files": [
@@ -11768,6 +11762,12 @@
 ]
 },
 "正在沙箱裡執行（限制記憶體 512MB、不帶敏感環境變數）…": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"正在清除檔案裡的危險內容（原檔不會被改動）…": {
 "fmt": false,
 "files": [
 "desktop_app.py"
@@ -12973,6 +12973,12 @@
 "fmt": false,
 "files": [
 "core/help_dialog.py"
+]
+},
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "硬體與模型推薦": {
@@ -18871,12 +18877,6 @@
 "desktop_app.py"
 ]
 },
-"📦 沙箱執行（基礎安全）": {
-"fmt": false,
-"files": [
-"desktop_app.py"
-]
-},
 "📱 TOTP 驗證器（掃碼 / 測試）": {
 "fmt": false,
 "files": [
@@ -21059,6 +21059,12 @@
 ]
 },
 "🧹 清除檔案裡的危險內容": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
+"🧼 檔案清洗與沙箱": {
 "fmt": false,
 "files": [
 "desktop_app.py"

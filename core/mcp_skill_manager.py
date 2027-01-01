@@ -351,26 +351,16 @@ description: {description}
 
         try:
             creationflags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-                cwd=work_dir,
-                creationflags=creationflags,
-            )
-            stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60.0)
+            from core.process_utils import decode_output, run_capped
+            proc = await asyncio.to_thread(run_capped, cmd, 60.0, cwd=work_dir, creationflags=creationflags)
             return {
                 "ok": proc.returncode == 0,
                 "returncode": proc.returncode,
-                "stdout": stdout.decode("utf-8", errors="replace"),
-                "stderr": stderr.decode("utf-8", errors="replace"),
+                "stdout": decode_output(proc.stdout),
+                "stderr": decode_output(proc.stderr),
                 "command": " ".join(cmd),
             }
-        except asyncio.TimeoutError:
-            try:
-                proc.kill()
-            except Exception:
-                pass
+        except subprocess.TimeoutExpired:
             return {"ok": False, "error": "腳本執行逾時 (超時 60 秒)"}
         except Exception as e:
             return {"ok": False, "error": f"執行腳本失敗: {str(e)}"}

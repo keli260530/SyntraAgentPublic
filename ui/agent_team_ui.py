@@ -559,6 +559,8 @@ class AgentTeamMixin(AgentTeamExtrasMixin, WordFontScaleMixin):
 
     def _team_on_slot_closed(self, agent_id: str):
         self.stop_agent_chat(agent_id)
+        # 代理關了，它的終端（PowerShell）也要收掉；結束程式可能要幾秒，不在介面執行緒做
+        threading.Thread(target=terminal_manager.remove_agent, args=(agent_id,), daemon=True).start()
         self.agent_canvas.positions.pop(agent_id, None)
         self._team_schedule_save()
         self._team_pending.pop(agent_id, None)

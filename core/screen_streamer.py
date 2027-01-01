@@ -2,6 +2,7 @@
 import datetime
 import os
 from pathlib import Path
+import shutil
 import sys
 import threading
 import time
@@ -15,6 +16,9 @@ from PySide6.QtGui import QImage, QPixmap
 def _runtime_base_dir() -> Path:
     from core import runtime_paths as _rp
     return _rp.runtime_base_dir()
+
+
+MIN_FREE_BYTES = 2 * 1024 ** 3     # 剩不到這麼多空間就自動停止錄影
 
 
 class ScreenRecorder:
@@ -34,6 +38,7 @@ class ScreenRecorder:
         self.output_dir.mkdir(parents=True, exist_ok=True)
 
         self.is_recording = False
+        self.low_disk = False
         self.writer: Optional[Any] = None  # cv2.VideoWriter（錄影時才載入 OpenCV）
         self.current_filepath: Optional[Path] = None
         self.start_time: float = 0.0
@@ -62,6 +67,7 @@ class ScreenRecorder:
                 self.frame_size,
             )
             self.is_recording = True
+            self.low_disk = False
             self.start_time = time.time()
             self.frame_count = 0
         return self.current_filepath
@@ -83,6 +89,12 @@ class ScreenRecorder:
                 if self.is_recording and self.writer is writer:
                     self.writer.write(frame_bgr)
                     self.frame_count += 1
+                    n = self.frame_count
+                else:
+                    n = 1
+            if n % 100 == 0 and shutil.disk_usage(self.output_dir).free < MIN_FREE_BYTES:
+                self.low_disk = True      # 硬碟快滿：把錄影收好，不要把系統碟塞爆
+                self.stop()
         except Exception:
             pass
 

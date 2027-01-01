@@ -37,6 +37,7 @@
 4. **透明可控的本機安全防線**（`core/security_guard.py`, `core/sandbox_executor.py`, `core/command_policy.py`）
    - 高風險指令與交易付款操作強制攔截審批（支援桌面與 Discord PIN 碼核准），截圖前自動塗黑密碼管理器與網銀視窗。
    - 內建 Windows Job Object 資源隔離沙箱（記憶體／子行程上限＋環境變數脫敏）與全域緊急中止熱鍵 `Ctrl + Alt + Q`。
+   - 免費內建檔案清洗（CDR，`core/cdr_engine.py`）：把 Office 巨集、PDF 腳本等危險內容拿掉，另存一份乾淨的檔案，原檔不會被改動；不能安全處理的檔案會直接拒絕。
 5. **開放 MCP 與 `SKILL.md` 技能生態**（`core/mcp_client.py`, `core/mcp_skill_manager.py`）
    - 原生相容標準 MCP Server（`Documents\Syntra\data\mcp_servers.json`）與漸進式載入 `SKILL.md`（`Documents\Syntra\skills\`）。
    - 前往官網 [推薦 MCP 專區](https://syntraagent.keli260530.workers.dev/#mcp-hub) 與 [推薦 Skill 專區](https://syntraagent.keli260530.workers.dev/#skill-hub)，依 GitHub 星數與本機硬體相容度一鍵匯出 PowerShell 安裝腳本。
@@ -96,6 +97,7 @@
 4. **Transparent Local Security & Sandboxed Execution** (`core/security_guard.py`, `core/sandbox_executor.py`, `core/command_policy.py`)
    - Blocks high-risk commands and financial/checkout actions behind explicit approval gates (desktop & Discord PIN verification) and automatically masks password managers and banking windows before capture.
    - Executes untrusted scripts inside a Windows Job Object resource sandbox (memory/process caps + environment secret scrubbing) with a global emergency kill switch (`Ctrl + Alt + Q`).
+   - Free built-in file cleaning (CDR, `core/cdr_engine.py`): removes Office macros, PDF scripts and other active content and saves a clean copy without changing the original; files that cannot be handled safely are refused.
 5. **Open MCP & `SKILL.md` Ecosystem** (`core/mcp_client.py`, `core/mcp_skill_manager.py`)
    - Natively supports standard MCP Servers (`Documents\Syntra\data\mcp_servers.json`) and progressive-disclosure `SKILL.md` packages (`Documents\Syntra\skills\`).
    - Browse the [Recommended Open-Source MCP Hub](https://syntraagent.keli260530.workers.dev/#mcp-hub) and [Recommended Open-Source Skill Hub](https://syntraagent.keli260530.workers.dev/#skill-hub) with GitHub star rankings, hardware compatibility checks, and one-click PowerShell setup scripts.

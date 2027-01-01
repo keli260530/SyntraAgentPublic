@@ -157,15 +157,6 @@ MODULES: Tuple[Module, ...] = (
         paths=("tests",),
         size_mb=15,
     ),
-    Module(
-        id="drivers",
-        name="核心驅動原始碼（進階）",
-        summary="Minifilter 防篡改驅動 C 原始碼，需 WDK 編譯與驅動簽章",
-        paths=("drivers",),
-        platforms=WIN,
-        manual=True,
-        notes=("需安裝 Windows Driver Kit (WDK) 並自行編譯、簽章；安裝程式不會自動載入驅動。",),
-    ),
 )
 
 
