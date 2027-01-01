@@ -91,11 +91,12 @@ def _run(args: List[str], cwd: str, timeout: int = _TIMEOUT) -> Tuple[int, str]:
     env.update({"GIT_TERMINAL_PROMPT": "0", "GCM_INTERACTIVE": "never", "GIT_PAGER": "cat", "PAGER": "cat",
                 "LC_ALL": "C.UTF-8", "LANG": "C.UTF-8"})
     flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    from core.process_utils import run_capped
     try:
         # core.fsmonitor=false：不讓版本庫設定的監看程式在 git status 時被執行；protocol.ext 關閉任意指令型遠端
-        p = subprocess.run([exe, "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false",
+        p = run_capped([exe, "-c", "core.quotepath=false", "-c", "color.ui=false", "-c", "core.fsmonitor=false",
                             "-c", "protocol.ext.allow=never", *args], cwd=cwd, env=env,
-                           capture_output=True, timeout=timeout, creationflags=flags, stdin=subprocess.DEVNULL)
+                           timeout=timeout, creationflags=flags)
     except subprocess.TimeoutExpired:
         return 124, f"git 執行超過 {timeout} 秒沒有結束（可能在等帳號登入或網路很慢）"
     except OSError as e:

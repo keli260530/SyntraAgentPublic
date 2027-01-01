@@ -175,11 +175,12 @@ def _clean_env() -> Dict[str, str]:
 
 
 def _execute(command: str, cwd: Optional[str] = None) -> Dict[str, Any]:
+    from core.process_utils import run_capped
     argv = ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command",
             f"[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; {command}"]
     try:
-        p = subprocess.run(argv, cwd=cwd or None, env=_clean_env(), capture_output=True, timeout=_TIMEOUT,
-                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.DEVNULL)
+        p = run_capped(argv, cwd=cwd or None, env=_clean_env(), timeout=_TIMEOUT,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0), stdin=subprocess.DEVNULL)
     except subprocess.TimeoutExpired:
         return {"ok": False, "exit_code": -1, "output": f"執行超過 {_TIMEOUT} 秒，已停止"}
     except OSError as e:
