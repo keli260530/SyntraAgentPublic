@@ -21,7 +21,7 @@
 
 **Syntra** 是一套以 **MIT License** 開源的 Windows 10 / 11 (x64) 桌面多代理協作與研發輔助工作台，結合多代理畫布、不搶焦點背景監督、Windows UI Automation、本機隔離沙箱，以及開放的 **MCP Server** 與 **`SKILL.md`** 技能生態。
 
-> **BYOM / BYOK（自帶模型與金鑰）**：本倉庫僅提供開源桌面主程式與工具鏈，**不包含任何 AI 模型權重、推論引擎或 API Key**。可搭配本機 [Ollama](https://ollama.com/) 100% 離線執行，或自行於「API Key 接入管理」填入 Gemini / OpenAI / Anthropic / DeepSeek / OpenRouter 等相容端點（以 Windows DPAPI 本機加密儲存，零遙測上傳）。
+> **BYOM / BYOK（自帶模型與金鑰）**：本倉庫僅提供開源桌面主程式與工具鏈，**不包含任何 AI 模型權重、推論引擎或 API Key**。可搭配本機 [Ollama](https://ollama.com/) 100% 離線執行，或自行於「API Key 接入管理」填入 Gemini / OpenAI / Anthropic / DeepSeek / OpenRouter 等相容端點（以 Windows DPAPI 本機加密儲存，錯誤回報由你決定是否開啟）。
 >
 > **授權邊界**：主程式核心採 **MIT License** 開源（詳見 [`LICENSE`](./LICENSE) 與 [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)）。官方獨立選配之進階安全防護套件（如 Security Shield DLC）屬閉源商業授權，不包含於本公開倉庫。
 
@@ -81,7 +81,7 @@
 
 **Syntra** is a local-first, **MIT-licensed** Windows 10 / 11 (x64) multi-agent desktop workspace built for developers and power users. It combines a multi-agent collaboration canvas, non-intrusive background IDE supervision, Windows UI Automation, local sandbox isolation, and open **MCP Server** & **`SKILL.md`** extensibility.
 
-> **BYOM / BYOK (Bring Your Own Model & Keys)**: This repository ships only the open-source desktop application and toolchain—**no bundled AI model weights, inference engines, or API keys**. Run 100% offline with local [Ollama](https://ollama.com/), or connect your own Gemini / OpenAI / Anthropic / DeepSeek / OpenRouter compatible endpoints (stored locally via Windows DPAPI encryption with zero telemetry).
+> **BYOM / BYOK (Bring Your Own Model & Keys)**: This repository ships only the open-source desktop application and toolchain—**no bundled AI model weights, inference engines, or API keys**. Run 100% offline with local [Ollama](https://ollama.com/), or connect your own Gemini / OpenAI / Anthropic / DeepSeek / OpenRouter compatible endpoints (stored locally via Windows DPAPI encryption; you decide whether to send error reports).
 >
 > **License Boundary**: The core Syntra application is open-sourced under the [MIT License](./LICENSE) (see [`THIRD_PARTY_NOTICES.md`](./THIRD_PARTY_NOTICES.md)). Optional first-party commercial extensions (such as the Security Shield DLC) are distributed separately under proprietary licenses and are excluded from this public repository.
 

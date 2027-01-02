@@ -625,6 +625,16 @@ class ModelRouter:
         - 使用者指定模型：嚴格鎖定只用那一個（不偷換）。
         - 自動模式：依「難度分工 → 任務類型吻合 → 戰績微調」排序；冷卻中的排後面；最多 max_candidates 個，
           避免全部失敗時一路試幾百個模型。"""
+        from . import error_reports as _er
+        with _er.timed("選擇模型", 難度=difficulty, 類型=task_type) as note:
+            out = self._resolve_candidates(task_type, has_image, preferred, difficulty, level, category,
+                                           max_candidates, soft_preferred)
+            note["候選數"] = len(out)
+            note["模型"] = out[0]["item"]["full_id"] if out else "（沒有可用的模型）"
+            return out
+
+    def _resolve_candidates(self, task_type, has_image, preferred, difficulty, level, category,
+                            max_candidates, soft_preferred) -> List[Dict[str, Any]]:
         catalog = self.api_manager.get_models_catalog()
         lv = level_from_difficulty(difficulty, level)
         task_type = "vision" if has_image else (task_type if task_type in TASK_TYPES else "general")
