@@ -3531,5 +3531,8 @@
 "❌ 無法清洗：{0}": "❌ Bestand kon niet worden opgeschoond: {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Gevaarlijke inhoud wordt uit het bestand verwijderd (het origineel blijft ongewijzigd)…",
 "🧼 檔案清洗與沙箱": "🧼 Bestandsopschoning en sandbox",
-"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Minder dan 2 GB schijfruimte over. De opname is automatisch gestopt en opgeslagen."
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Minder dan 2 GB schijfruimte over. De opname is automatisch gestopt en opgeslagen.",
+"還沒接上 AI 模型": "Nog geen AI-model verbonden",
+"去接模型": "Model verbinden",
+"要先接上一個 AI 模型，Syntra 才能做事。\n\n到設定貼上任一家的 API 金鑰，或接上本機模型就可以了。你打的內容會留在輸入框。": "Syntra heeft eerst een AI-model nodig.\n\nPlak in de instellingen een API-sleutel van een aanbieder naar keuze of verbind een lokaal model. Je tekst blijft in het invoerveld staan."
 }

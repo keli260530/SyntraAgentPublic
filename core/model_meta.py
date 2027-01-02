@@ -23,6 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 from urllib.parse import urlparse
+from core import safe_io
 
 _LOCK = threading.Lock()
 _rev = {"n": 0}
@@ -308,7 +309,7 @@ def record(base_url: str, metas: Dict[str, Dict[str, Any]], data_dir: Optional[P
         try:
             p.parent.mkdir(parents=True, exist_ok=True)
             tmp = p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
+            safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=0), encoding="utf-8")
             tmp.replace(p)
         except Exception:
             pass

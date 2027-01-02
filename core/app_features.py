@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from core import runtime_paths as _rp
+from core import safe_io
 
 FEATURE_KINDS = {"button", "split_button", "menu", "toggle", "combo", "link"}
 MAX_FEATURES = 3000
@@ -58,7 +59,7 @@ def save(cat: Dict[str, Any], data_dir: Optional[Path] = None) -> Path:
     p = _path(cat.get("process") or "unknown", data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(cat, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp, p)
     return p
 

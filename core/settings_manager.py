@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core.permissions import default_permissions
+from core import safe_io
 
 # 智慧路由「最後手段」：每個可用模型都失敗、也沒有快恢復的，才在餘額只付得起較短回覆的模型上縮短上限試一次
 SHORT_BUDGET_MIN, SHORT_BUDGET_MAX = 1024, 16384
@@ -98,23 +99,18 @@ class SettingsManager:
 
     def _load(self) -> Dict[str, Any]:
         defaults = self._default_settings()
-        if self.settings_file.exists():
-            try:
-                loaded = json.loads(self.settings_file.read_text(encoding="utf-8"))
-                if isinstance(loaded, dict):
-                    for k, v in loaded.items():
-                        if isinstance(v, dict) and isinstance(defaults.get(k), dict):
-                            defaults[k].update(v)
-                        else:
-                            defaults[k] = v
-            except Exception:
-                pass
+        # 寫到一半被強制關閉而壞掉時用備份救回；檔案只是暫時被占用時會往外丟錯，絕不拿預設值蓋掉使用者的設定
+        loaded = safe_io.load_json(self.settings_file, lambda d: isinstance(d, dict))
+        for k, v in (loaded or {}).items():
+            if isinstance(v, dict) and isinstance(defaults.get(k), dict):
+                defaults[k].update(v)
+            else:
+                defaults[k] = v
         self._save_dict(defaults)
         return defaults
 
     def _save_dict(self, data: Dict[str, Any]):
-        self.settings_file.write_text(
-            json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8"
+        safe_io.write_text(self.settings_file, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8", backup=True
         )
 
     def save(self):

@@ -18,6 +18,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 _LOCK = threading.Lock()
 _MIN_SAMPLES = 3
@@ -46,7 +47,7 @@ def _save(stats: Dict[str, Any], data_dir: Optional[Path] = None) -> None:
     p = _stats_path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(stats, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(p)
 
 

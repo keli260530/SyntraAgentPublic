@@ -52,6 +52,7 @@ CREATE_UNICODE_ENVIRONMENT = 0x00000400
 BELOW_NORMAL_PRIORITY_CLASS = 0x00004000
 STARTF_USESTDHANDLES = 0x00000100
 PROC_THREAD_ATTRIBUTE_HANDLE_LIST = 0x00020002
+PROC_THREAD_ATTRIBUTE_JOB_LIST = 0x0002000D
 PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES = 0x00020009
 HANDLE_FLAG_INHERIT = 0x00000001
 WAIT_TIMEOUT = 0x00000102
@@ -352,9 +353,9 @@ def _spawn_and_wait(cmdline: str, cwd: str, env: Dict[str, str], timeout: float,
         inherit_list = [out_w, err_w] + ([nul] if nul else [])
         inherit = (wintypes.HANDLE * len(inherit_list))(*inherit_list)
         size = ctypes.c_size_t()
-        _k32.InitializeProcThreadAttributeList(None, 2, 0, ctypes.byref(size))
+        _k32.InitializeProcThreadAttributeList(None, 3, 0, ctypes.byref(size))
         attr_buf = ctypes.create_string_buffer(size.value)
-        if not _k32.InitializeProcThreadAttributeList(attr_buf, 2, 0, ctypes.byref(size)):
+        if not _k32.InitializeProcThreadAttributeList(attr_buf, 3, 0, ctypes.byref(size)):
             return None
         try:
             _k32.UpdateProcThreadAttribute.argtypes = [ctypes.c_void_p, wintypes.DWORD, ctypes.c_size_t,
@@ -366,6 +367,10 @@ def _spawn_and_wait(cmdline: str, cwd: str, env: Dict[str, str], timeout: float,
             if not _k32.UpdateProcThreadAttribute(attr_buf, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
                                                   inherit, ctypes.sizeof(inherit), None, None):
                 return None
+            # 一建立就在 Job 裡：Syntra 剛好在這一瞬間被強制關閉，也不會留下卡住的沙箱程式
+            jobs = (wintypes.HANDLE * 1)(int(job_handle) if job_handle else 0)
+            in_job = bool(job_handle) and bool(_k32.UpdateProcThreadAttribute(
+                attr_buf, 0, PROC_THREAD_ATTRIBUTE_JOB_LIST, jobs, ctypes.sizeof(jobs), None, None))
 
             si = _STARTUPINFOEXW()
             si.StartupInfo.cb = ctypes.sizeof(_STARTUPINFOEXW)
@@ -398,7 +403,7 @@ def _spawn_and_wait(cmdline: str, cwd: str, env: Dict[str, str], timeout: float,
             _k32.CloseHandle(wintypes.HANDLE(nul))
 
     try:
-        if job_handle:
+        if job_handle and not in_job:
             if not _k32.AssignProcessToJobObject(wintypes.HANDLE(int(job_handle)), pi.hProcess):
                 _k32.TerminateProcess(pi.hProcess, 1)
                 return None

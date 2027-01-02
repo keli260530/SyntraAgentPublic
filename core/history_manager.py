@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import time
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 
 class HistoryManager:
@@ -61,7 +62,7 @@ class HistoryManager:
                         if not isinstance(data, dict):
                             continue
                         data["legacy_import"] = True
-                        target.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                        safe_io.write_text(target, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
                         copied += 1
                     except Exception:
                         continue
@@ -149,10 +150,7 @@ class HistoryManager:
         }
 
         # 安全寫入
-        temp_path = p.with_suffix(".tmp")
-        with temp_path.open("w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-        temp_path.replace(p)
+        safe_io.write_json(p, data)
         return data
 
     def get_session(self, session_id: str) -> Optional[Dict[str, Any]]:
@@ -207,10 +205,7 @@ class HistoryManager:
                 data = json.load(f)
             data["is_pinned"] = not data.get("is_pinned", False)
             data["updated_at"] = time.time()
-            temp_path = p.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            temp_path.replace(p)
+            safe_io.write_json(p, data)
             return True
         except Exception:
             return False
@@ -244,10 +239,7 @@ class HistoryManager:
                 data = json.load(f)
             data["category"] = target_category
             data["updated_at"] = time.time()
-            temp_path = p.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            temp_path.replace(p)
+            safe_io.write_json(p, data)
             return True
         except Exception:
             return False
@@ -260,10 +252,7 @@ class HistoryManager:
             with p.open("r", encoding="utf-8") as f:
                 data = json.load(f)
             data["title"] = new_title.strip()
-            temp_path = p.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as f:
-                json.dump(data, f, ensure_ascii=False, indent=2)
-            temp_path.replace(p)
+            safe_io.write_json(p, data)
             return True
         except Exception:
             return False

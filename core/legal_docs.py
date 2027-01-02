@@ -5,12 +5,14 @@
 """
 from __future__ import annotations
 
+import functools
 import json
 import re
 import threading
 import time
 from pathlib import Path
 from typing import Callable, Dict, Optional
+from core import safe_io
 
 SITE = "https://syntraagent.keli260530.workers.dev"
 DOCS = {"privacy": "隱私權政策", "terms": "服務條款", "refund": "退款政策"}
@@ -83,6 +85,16 @@ def _due(doc: str) -> bool:
         return True
 
 
+_ssl_lock = threading.Lock()
+
+
+@functools.lru_cache(maxsize=1)
+def _ssl_context():
+    """憑證清單讀一次要好幾十萬次小讀取；三份文件共用同一份，不要各讀各的。"""
+    import httpx
+    return httpx.create_ssl_context()
+
+
 def fetch(doc: str) -> Optional[bool]:
     """抓官網最新版；內容有變才寫入。回傳 True＝更新了、False＝已是最新、None＝連不上。（在背景執行緒呼叫）"""
     import httpx
@@ -90,7 +102,9 @@ def fetch(doc: str) -> Optional[bool]:
     u = url(doc)
     if not eg.check_url(u, tool="legal_docs").allowed:
         return None
-    with httpx.Client(timeout=15, follow_redirects=False) as cl:
+    with _ssl_lock:            # 三份文件同時查時，只有第一個真的去讀
+        ctx = _ssl_context()
+    with httpx.Client(timeout=15, follow_redirects=False, verify=ctx) as cl:
         r = cl.get(u)
     meta_p = _cache_dir() / f"{doc}.json"
     meta = {"checked": time.time(), "fetched_at": time.strftime("%Y-%m-%d %H:%M")}
@@ -101,7 +115,7 @@ def fetch(doc: str) -> Optional[bool]:
         except Exception:
             pass
         old["checked"] = time.time()
-        meta_p.write_text(json.dumps(old), encoding="utf-8")
+        safe_io.write_text(meta_p, json.dumps(old), encoding="utf-8")
         return None
     art = extract_article(r.text)
     if not art or len(art) < 200:
@@ -110,7 +124,7 @@ def fetch(doc: str) -> Optional[bool]:
     changed = not p.exists() or p.read_text(encoding="utf-8") != art
     if changed:
         p.write_text(art, encoding="utf-8")
-    meta_p.write_text(json.dumps(meta), encoding="utf-8")
+    safe_io.write_text(meta_p, json.dumps(meta), encoding="utf-8")
     return changed
 
 

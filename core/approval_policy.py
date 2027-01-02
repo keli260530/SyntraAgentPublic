@@ -27,6 +27,7 @@ import time
 import urllib.parse
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+from core import safe_io
 
 LOW, MEDIUM, HIGH, CRITICAL = "LOW", "MEDIUM", "HIGH", "CRITICAL"
 LEVELS = (LOW, MEDIUM, HIGH, CRITICAL)
@@ -227,7 +228,7 @@ def _save(data: Dict[str, Dict[str, Any]], data_dir: Optional[Path] = None) -> N
     p = _path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     tmp.replace(p)
 
 

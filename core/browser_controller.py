@@ -324,6 +324,9 @@ class BrowserController:
                     stderr=subprocess.DEVNULL,
                     creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
                 )
+                if self.headless:      # 看不見的瀏覽器：Syntra 被強制關閉時一起關，不留在背景吃記憶體
+                    from core.process_utils import DieWithMe
+                    self._browser_guard = DieWithMe(self.browser_proc)
             except Exception as e:
                 logger.error(f"啟動瀏覽器失敗: {e}")
                 self._last_start_fail = time.time()

@@ -39,6 +39,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from core import runtime_paths as _rp
+from core import safe_io
 
 logger = logging.getLogger(__name__)
 
@@ -106,7 +107,7 @@ def _save_atlas(process_name: str, atlas: Dict[str, Any], data_dir: Optional[Pat
     p.parent.mkdir(parents=True, exist_ok=True)
     atlas["controls"] = list(atlas.get("controls") or [])[-2000:]
     atlas["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
-    p.write_text(json.dumps(atlas, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(atlas, ensure_ascii=False, indent=1), encoding="utf-8")
     return p
 
 

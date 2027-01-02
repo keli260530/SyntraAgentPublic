@@ -105,9 +105,11 @@ class LLMClient:
             async def call(*a):
                 return await self._openai(*a, max_tokens=max_tokens)
 
-        res = await call(base_url, api_key, model_id,
-                         messages if use_tools else flatten_tool_messages(messages),
-                         tools if use_tools else None, temperature, on_text)
+        from . import local_model_release as _release
+        async with _release.using(base_url, model_id):      # 記住叫起了哪個本機模型，開始玩遊戲時才能釋放
+            res = await call(base_url, api_key, model_id,
+                             messages if use_tools else flatten_tool_messages(messages),
+                             tools if use_tools else None, temperature, on_text)
         if use_tools and not res["ok"] and not res.get("streamed") and _looks_like_tools_unsupported(res):
             self.no_native_tools.add(full_id)
             use_tools = False

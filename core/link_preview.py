@@ -12,6 +12,7 @@ import time
 from pathlib import Path
 from typing import Callable, Dict, Optional
 from urllib.parse import urljoin, urlparse
+from core import safe_io
 
 MAX_HTML = 600_000
 MAX_IMAGE = 4_000_000
@@ -140,7 +141,7 @@ def fetch(url: str) -> dict:
     except Exception as e:  # noqa: BLE001
         out["error"] = str(e)[:200]
     try:
-        (_cache_dir() / (_key(url) + ".json")).write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(_cache_dir() / (_key(url) + ".json"), json.dumps(out, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
     with _lock:

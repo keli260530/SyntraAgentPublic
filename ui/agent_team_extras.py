@@ -491,7 +491,7 @@ class AgentTeamExtrasMixin:
         cur = getattr(slot, "model_id", None)
         api_mgr = getattr(self, "api_manager", None)
         if api_mgr is not None and hasattr(api_mgr, "get_models_catalog"):
-            catalog = api_mgr.get_models_catalog()
+            catalog = [m for m in api_mgr.get_models_catalog() if m.get("has_key", True)]
         else:
             catalog = []
             for full, text in self._team_models():

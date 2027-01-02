@@ -3057,10 +3057,18 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._idle_app_test_timer.timeout.connect(self._tick_idle_app_test)
         self._idle_app_test_timer.start(120_000)
         QTimer.singleShot(60_000, self._tick_idle_app_test)
+        self._yield_timer = QTimer(self)
+        self._yield_timer.timeout.connect(self._tick_yield_resources)
+        self._yield_timer.start(5000)
         try:
             QApplication.instance().commitDataRequest.connect(self._on_session_ending)
         except Exception:
             pass
+
+    def _tick_yield_resources(self):
+        """使用者優先：電腦吃緊或在玩遊戲時，Syntra 讓出 CPU 和記憶體。"""
+        from core import yield_resources
+        yield_resources.tick(bool(self._turn_by_agent))
 
     def _tick_idle_app_test(self):
         try:
@@ -3309,8 +3317,17 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         def _prewarm_app_scan():
             import threading
             from core.app_discovery_and_launcher import scan_all_local_apps
+            from core.process_event_hub import process_hub
+            if process_hub.is_gaming():      # 遊戲中先不掃，打開設定時自然會掃
+                return
             threading.Thread(target=lambda: scan_all_local_apps(False), name="prewarm-app-scan", daemon=True).start()
         QTimer.singleShot(6000, _prewarm_app_scan)
+
+        def _sweep_after_forced_close():      # 上次被強制關閉時留下的暫存檔
+            from core import runtime_paths, safe_io
+            threading.Thread(target=lambda: safe_io.sweep_leftovers(runtime_paths.user_data_root()),
+                             name="sweep-leftovers", daemon=True).start()
+        QTimer.singleShot(20000, _sweep_after_forced_close)
         QTimer.singleShot(9000, self.prebuild_settings_dialog)
 
     # ───────────── 版面：左右欄顯示/隱藏、輸入框高度、記住設定 ─────────────
@@ -3722,6 +3739,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
 
         self.lbl_status_models = QLabel(t("lbl_status_models_empty"))
         self.lbl_status_models.setStyleSheet("color:#60a5fa;")
+        self.lbl_status_models.mousePressEvent = lambda _e: (
+            None if self.api_manager.has_usable_model() else self.open_api_manager_dialog())
         layout.addWidget(self.lbl_status_models)
 
         self.btn_sidebar_settings = QPushButton(t("btn_sidebar_settings"))
@@ -4874,7 +4893,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 return
         except Exception:
             return
-        self._onboarding_queued = True
+        self._onboarding_queued = self._onboarding_open = True
         QTimer.singleShot(700, self.open_onboarding_wizard)
 
     def setup_ipc_server(self, server: QLocalServer):
@@ -4953,9 +4972,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         hwnds = list(self.window_cards.keys())
 
         def _worker():
+            from core.process_event_hub import process_hub
             for hwnd in hwnds:
-                if target_gen != self._carousel_gen:
-                    return
+                if target_gen != self._carousel_gen or process_hub.is_gaming():
+                    return        # 正在玩遊戲就不擷取（會拖慢遊戲，也不該碰有防作弊的遊戲畫面）
                 try:
                     # 縮圖預覽僅走 WGC（不對 20 個背景視窗狂發 PrintWindow，避免游標轉圈）
                     img, _ = self.desktop_controller.capture_window_background(
@@ -6861,7 +6881,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         dlg.exec()
 
     def reload_models_combo(self):
-        catalog = self.api_manager.get_models_catalog()
+        catalog = self.api_manager.get_usable_models()   # 內建但還沒填金鑰的不列，也不算「可用」
         # 重建選單時先擋住 currentIndexChanged：否則清空／加第一項／設定選取都會觸發
         # _on_model_changed，每次都寫一次設定檔、再重算一次上千個模型的目錄，介面會卡
         self.combo_models.blockSignals(True)
@@ -6872,10 +6892,14 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.combo_models.addItem("🤖 智慧自動路由 (依視覺/推理/代碼動態分配)", "auto_router")
 
             if not catalog:
-                self.lbl_status_models.setText("可用模型：0 個 (請點擊設定金鑰)")
+                self.lbl_status_models.setText(t("lbl_status_models_empty"))
+                self.lbl_status_models.setCursor(Qt.PointingHandCursor)
+                if hasattr(self, "chat_input_card"):
+                    self.chat_input_card.set_available_models([], "auto_router")
                 return
 
             selected = self.settings_manager.get_raw().get("selected_model", "auto_router")
+            self.lbl_status_models.unsetCursor()
             self.lbl_status_models.setText(f"可用模型：{len(catalog)} 個 (支援多模型路由)")
 
             for m in catalog:
@@ -6902,8 +6926,32 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if full_id:
             self.settings_manager.update_settings({"selected_model": full_id})
             if hasattr(self, "chat_input_card"):
-                catalog = self.api_manager.get_models_catalog()
+                catalog = self.api_manager.get_usable_models()
                 self.chat_input_card.set_available_models(catalog, full_id)
+
+    def _warn_no_model(self, prompt: str = "") -> bool:
+        """一個能用的模型都沒有：不送出，告訴使用者去接（要送的文字留在輸入框）。回傳 True＝已擋下。"""
+        try:
+            if self.api_manager.has_usable_model():
+                return False
+        except Exception:
+            return False                       # 查不到就照常送，由後面回報真正的原因
+        if prompt and not self.input_text.toPlainText().strip():
+            self.input_text.setPlainText(prompt)
+        old = getattr(self, "_no_model_box", None)
+        if old is not None and old.isVisible():
+            old.raise_()
+            return True
+        box = QMessageBox(QMessageBox.Information, "還沒接上 AI 模型",
+                          "要先接上一個 AI 模型，Syntra 才能做事。\n\n"
+                          "到設定貼上任一家的 API 金鑰，或接上本機模型就可以了。你打的內容會留在輸入框。",
+                          QMessageBox.NoButton, self)
+        go = box.addButton("去接模型", QMessageBox.AcceptRole)
+        box.addButton("稍後", QMessageBox.RejectRole)
+        box.buttonClicked.connect(lambda b: QTimer.singleShot(0, self.open_api_manager_dialog) if b is go else None)
+        self._no_model_box = box
+        box.open()
+        return True
 
     def open_api_manager_dialog(self):
         """API 金鑰只有一個地方：設定 → API 分頁（同一個管理面板），不再另開一個視窗"""
@@ -7370,7 +7418,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             self.append_log(f"⚠️ 無法開啟關於視窗：{e}", "#fbbf24")
 
     def open_onboarding_wizard(self):
-        """開啟 5 語系互動式首次上手引導精靈（含官網 API 教學連結與一鍵示範任務）。"""
+        """開啟互動式首次上手引導精靈（含官網 API 教學連結與一鍵示範任務）。"""
         try:
             from ui.onboarding_wizard import OnboardingWizard
             dlg = OnboardingWizard(
@@ -7392,6 +7440,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                     QTimer.singleShot(150, self.send_current_prompt)
         except Exception as e:
             self.append_log(f"⚠️ 無法開啟新手引導：{e}", "#fbbf24")
+        finally:
+            self._onboarding_open = False      # 引導結束（或開不起來）：介面導覽可以出現了
 
     def _on_language_changed_global(self, lang_code: str):
         try:  # 整個介面（不只翻譯表裡的字）馬上換成新語言
@@ -7876,6 +7926,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
                 self._dispatch_busy_message(self.active_agent_id, text)
             return
         if not text and not self.attached_screenshot_b64 and not self.attached_files:
+            return
+        if not from_voice and self._warn_no_model(prompt_text if isinstance(prompt_text, str) else ""):
             return
 
         model_id = self._team_model_for_active() or self.combo_models.currentData()  # 每個代理可用不同模型
@@ -9279,6 +9331,8 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             ["powershell", "-NoProfile", "-Command", speech_cmd],
             creationflags=creationflags,
         )
+        from core.process_utils import DieWithMe
+        self._speech_guard = DieWithMe(self._speech_proc)
         self.statusBar().showMessage("🔊 正在為您朗讀回覆內容...", 5000)
 
     def _export_to_file(self, text: str):

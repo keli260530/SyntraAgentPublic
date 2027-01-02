@@ -11,6 +11,7 @@ import urllib.parse
 import httpx
 
 from core.key_detector import sanitize_api_key
+from core import safe_io
 
 # 本地模型服務（Ollama / LM Studio 等）不驗證金鑰，但 OpenAI 相容協定仍需帶 Authorization 標頭
 LOCAL_PLACEHOLDER_KEY = "local-no-key"
@@ -270,9 +271,10 @@ class ApiManager:
         ]
 
     def _load(self) -> List[Dict[str, Any]]:
-        if self.file_path.exists():
+        # 壞檔用備份救回；救不回來的會改名留著，不會被預設值蓋掉（裡面有使用者的金鑰）
+        data = safe_io.load_json(self.file_path, lambda d: isinstance(d, list))
+        if data is not None:
             try:
-                data = json.loads(self.file_path.read_text(encoding="utf-8"))
                 if isinstance(data, list):
                     deduped: List[Dict[str, Any]] = []
                     seen_cloud_keys: set = set()
@@ -322,8 +324,7 @@ class ApiManager:
             if k:
                 item["api_key"] = _dpapi_protect(k)
             to_save.append(item)
-        self.file_path.write_text(
-            json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8"
+        safe_io.write_text(self.file_path, json.dumps(to_save, ensure_ascii=False, indent=2), encoding="utf-8", backup=True
         )
 
     def save(self):
@@ -345,7 +346,11 @@ class ApiManager:
 
     def has_usable_model(self) -> bool:
         """是否至少接好一個能用的模型（任一家雲端填了 Key，或本機端點免 Key）。不假設哪一家。"""
-        return any(item.get("has_key") for item in self.get_models_catalog())
+        return any(item.get("has_key") for item in self.get_models_catalog(with_meta=False))
+
+    def get_usable_models(self, with_meta: bool = True) -> List[Dict[str, Any]]:
+        """真的能用的模型（有金鑰，或本機端點）。給介面顯示用；內建但還沒填金鑰的不算。"""
+        return [m for m in self.get_models_catalog(with_meta) if m.get("has_key")]
 
     def get_models_catalog(self, with_meta: bool = True) -> List[Dict[str, Any]]:
         """with_meta=False：不查官方資訊（只要找連線時用，模型上千個時差很多）。"""

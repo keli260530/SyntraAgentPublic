@@ -25,6 +25,7 @@ import re
 import shutil
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 CLOUD_FOLDER_NAME = "Syntra_User_Profile"
 CLOUD_BACKUP_FILENAME = "syntra_personal_profile.json"
@@ -206,7 +207,7 @@ class UserProfileManager:
     def _atomic_write_json(path: Path, data: Any) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(path)
 
     @staticmethod

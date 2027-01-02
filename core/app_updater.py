@@ -31,6 +31,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
+from core import safe_io
 
 DEFAULT_REPO = "keli260530/SyntraAgentPublic"
 ASSET_NAME = "Syntra_Setup.exe"
@@ -174,7 +175,7 @@ def load_state() -> Dict[str, Any]:
 def save_state(state: Dict[str, Any]) -> None:
     p = _state_path()
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, p)
 
 
@@ -505,7 +506,7 @@ def pop_result() -> Optional[Dict[str, Any]]:
         return None
     data["shown"] = True
     try:
-        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(p, json.dumps(data, ensure_ascii=False), encoding="utf-8")
     except OSError:
         pass
     if data.get("ok"):

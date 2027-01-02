@@ -16,6 +16,7 @@ import shutil
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 MARKER = ".migrated_from_program.json"
 
@@ -93,7 +94,7 @@ def migrate_legacy_user_data(root: Path, legacy: Optional[Dict[str, Path]] = Non
     log["note"] = ("舊資料只複製、沒有刪除。確認新位置一切正常後，可以自行刪除程式資料夾裡的舊檔"
                    "（隔離區、防竄改備份等資安檔案請保留在程式資料夾）。")
     try:
-        marker.write_text(json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(marker, json.dumps(log, ensure_ascii=False, indent=1), encoding="utf-8")
         _write_readme(root)
     except Exception:
         pass

@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Set, Tuple
 
 from core.user_profile_manager import user_profile_manager
+from core import safe_io
 
 
 SECURITY_LICENSE_ID = "syntra.dlc.security_shield"
@@ -60,7 +61,7 @@ class AddonModuleManager:
         state["updated_at"] = datetime.datetime.now().isoformat(timespec="seconds")
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.state_file.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.state_file)
 
     def discover_modules(self) -> List[Dict[str, Any]]:

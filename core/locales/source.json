@@ -6860,6 +6860,12 @@
 "desktop_app.py"
 ]
 },
+"去接模型": {
+"fmt": false,
+"files": [
+"desktop_app.py"
+]
+},
 "參數 (Args)：": {
 "fmt": false,
 "files": [
@@ -7074,8 +7080,7 @@
 "可用模型：0 個 (請點擊設定金鑰)": {
 "fmt": false,
 "files": [
-"core/i18n.py",
-"desktop_app.py"
+"core/i18n.py"
 ]
 },
 "可用模型：{0} 個 (支援多模型路由)": {
@@ -13200,6 +13205,7 @@
 "稍後": {
 "fmt": false,
 "files": [
+"desktop_app.py",
 "ui/update_ui.py"
 ]
 },
@@ -14058,6 +14064,12 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
+]
+},
+"要先接上一個 AI 模型，Syntra 才能做事。\n\n到設定貼上任一家的 API 金鑰，或接上本機模型就可以了。你打的內容會留在輸入框。": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "要先看過說明並同意，才會啟動": {
@@ -15737,6 +15749,12 @@
 "fmt": false,
 "files": [
 "ui/settings_dialog.py"
+]
+},
+"還沒接上 AI 模型": {
+"fmt": false,
+"files": [
+"desktop_app.py"
 ]
 },
 "還沒有 MCP 伺服器，按下方「新增 MCP 伺服器」加一個。": {
