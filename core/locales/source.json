@@ -137,7 +137,7 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
-"\n--- {0} 啟動 ---\n（注意：Windows 上這裡也會記到「已被處理掉」的例外，例如 code 0x8001010d、0x8001010e是元件之間通訊的通知，程式會繼續跑，不是閃退。）\n": {
+"\n--- {0} 啟動 --- [{1}]\n（注意：Windows 上這裡也會記到「已被處理掉」的例外，例如 code 0x8001010d、0x8001010e是元件之間通訊的通知，程式會繼續跑，不是閃退。）\n": {
 "fmt": true,
 "files": [
 "desktop_app.py"
@@ -690,7 +690,7 @@
 "ui/settings_dialog.py"
 ]
 },
-"<b>開發者</b>：Syntra Contributors（開源專案）<br><b>授權</b>：主程式採 MIT 授權開源；付費 DLC 為另外販售的閉源模組，依其授權條款使用。<br><b>圖形介面</b>：PySide6（Qt for Python）與 Qt 6，採 LGPL-3.0 授權；條款見 licenses 資料夾與「第三方授權聲明」。<br><br><b>你的資料會去哪裡</b>：設定、記憶與紀錄存放在你電腦的「文件\\Syntra」。執行任務時，AI 需要看的畫面截圖、檔案內容與對話會傳給<b>你自己選用的模型服務商</b>（依該服務商的隱私政策處理；使用本機模型則不會離開電腦）。Syntra 不內建任何遙測或廣告追蹤。兌換 DLC 時只會送出兌換碼與一組隨機的匿名安裝代號。檢查軟體更新、下載最新版條款時只會從官網和 GitHub 下載，不會送出你的任何資料。<br><br><b>年齡限制</b>：使用者須年滿 {0} 歲；未成年人須取得法定代理人（家長或監護人）同意後使用。": {
+"<b>開發者</b>：Syntra Contributors（開源專案）<br><b>授權</b>：主程式採 MIT 授權開源；付費 DLC 為另外販售的閉源模組，依其授權條款使用。<br><b>圖形介面</b>：PySide6（Qt for Python）與 Qt 6，採 LGPL-3.0 授權；條款見 licenses 資料夾與「第三方授權聲明」。<br><br><b>你的資料會去哪裡</b>：設定、記憶與紀錄存放在你電腦的「文件\\Syntra」。執行任務時，AI 需要看的畫面截圖、檔案內容與對話會傳給<b>你自己選用的模型服務商</b>（依該服務商的隱私政策處理；使用本機模型則不會離開電腦）。Syntra 沒有廣告追蹤；只有你同意時，才會把去除個人資料的錯誤紀錄傳給開發者。兌換 DLC 時只會送出兌換碼與一組隨機的匿名安裝代號。檢查軟體更新、下載最新版條款時只會從官網和 GitHub 下載，不會送出你的任何資料。<br><br><b>年齡限制</b>：使用者須年滿 {0} 歲；未成年人須取得法定代理人（家長或監護人）同意後使用。": {
 "fmt": true,
 "files": [
 "ui/about_legal_dialog.py"
@@ -832,6 +832,12 @@
 "fmt": false,
 "files": [
 "ui/dlc_manager_dialog.py"
+]
+},
+"<h3 style='margin:0'>要不要幫忙回報錯誤？</h3>": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "<h3>{0} (v{1})</h3><p>{2}</p><p><b>範疇聲明：</b>{3}</p><b>本模組請求的權限：</b><ul>{4}</ul><b>本模組保證不做：</b><ul>{5}</ul>": {
@@ -1718,6 +1724,18 @@
 "ui/syntra_evolution_hub.py"
 ]
 },
+"Syntra · 條款更新與錯誤回報": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
+"Syntra · 錯誤紀錄": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "Syntra は BYOK（独自キー）とローカル実行の両方に対応。公式サイトに 9 大 API の取得手順とローカル Ollama 導入ガイドを用意しています：": {
 "fmt": false,
 "files": [
@@ -2256,6 +2274,18 @@
 "fmt": true,
 "files": [
 "ui/voice_ui.py"
+]
+},
+"{0}　{1}　已傳送": {
+"fmt": true,
+"files": [
+"ui/error_report_ui.py"
+]
+},
+"{0}　{1}　未傳送": {
+"fmt": true,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "{0}。系統會即時分析提示詞語意、圖片附件與工具需求，自動挑選最適合的模型；若單一節點發生逾時或配額滿載，將無感切換健康備援節點。": {
@@ -5302,6 +5332,12 @@
 "desktop_app.py"
 ]
 },
+"今天的步驟紀錄": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "今日の主要なテクノロジーニュースを検索し、出典リンク付きで 5 点に要約してください。": {
 "fmt": false,
 "files": [
@@ -6558,6 +6594,12 @@
 "core/chat_input_card.py"
 ]
 },
+"刪除紀錄": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "刪除自造工具": {
 "fmt": false,
 "files": [
@@ -7125,6 +7167,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"右邊就是會傳送的完整內容。": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "右鍵：設為主控、重新命名、關閉": {
 "fmt": false,
 "files": [
@@ -7141,6 +7189,12 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
+]
+},
+"同意自動回報錯誤（之後可在「設定 → 關於與法律」更改）": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "同時": {
@@ -8549,6 +8603,18 @@
 "desktop_app.py"
 ]
 },
+"已刪除": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
+"已刪除 {0} 份錯誤紀錄，以及所有步驟紀錄。": {
+"fmt": true,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "已加入 {0}，在右邊選要交給誰處理。": {
 "fmt": true,
 "files": [
@@ -9386,6 +9452,12 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
+]
+},
+"我們更新了服務條款與隱私權政策。Syntra 出錯時，可以把錯誤紀錄傳給開發者，幫助我們更快修好。": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "我在用電腦時，AI 需要用到畫面：": {
@@ -10735,6 +10807,12 @@
 "ui/settings_dialog.py"
 ]
 },
+"會傳送：錯誤類型、出錯的程式位置、出錯前的操作步驟（例如啟動到哪一步、選了哪個模型、用了什麼工具、花多久），以及當時的系統狀態（Syntra 與 Windows 版本、CPU、記憶體用量、是否在玩遊戲）。\n\n不會傳送：對話內容、檔案與檔名、網址、API 金鑰、帳號和電腦名稱。\n\n保存多久：這台電腦上 30 天、開發者的伺服器 90 天，到期自動刪除。": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "會把「Syntra 救援」放進 Windows 修復畫面的「疑難排解」選單：\n\n1. 先準備救援工具（約 25 MB，放在 ProgramData\\Syntra\\Rescue，只有系統能修改）\n2. 完整備份這台電腦原本的修復環境映像\n3. 在修復環境映像裡加一個小啟動器（不到 20 KB）\n4. 任何一步失敗，都會放回原本的映像並重新啟用修復環境\n\n不會動到：修復分割區空間不夠、修復環境本來是關的、或電腦廠商已經放了自己的工具的電腦。\n接下來 Windows 會詢問系統管理員權限。要開始嗎？": {
 "fmt": false,
 "files": [
@@ -10823,7 +10901,8 @@
 "服務條款": {
 "fmt": false,
 "files": [
-"ui/about_legal_dialog.py"
+"ui/about_legal_dialog.py",
+"ui/error_report_ui.py"
 ]
 },
 "服務端點": {
@@ -11177,6 +11256,12 @@
 "fmt": false,
 "files": [
 "core/tool_labels.py"
+]
+},
+"查看紀錄": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "查看自造工具": {
@@ -12805,6 +12890,12 @@
 "ui/google_signin_button.py"
 ]
 },
+"目前沒有紀錄": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "目前沒有需要你處理的代理\n執行中的代理都在背景跑，有新回覆或出錯會自動排到這裡": {
 "fmt": false,
 "files": [
@@ -12995,6 +13086,7 @@
 "確定": {
 "fmt": false,
 "files": [
+"ui/error_report_ui.py",
 "ui/note_dialog.py"
 ]
 },
@@ -13808,6 +13900,12 @@
 "core/i18n.py"
 ]
 },
+"自動把錯誤紀錄傳給開發者": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "自動掃描 Downloads 資料夾中的 DLC 壓縮包": {
 "fmt": false,
 "files": [
@@ -14082,6 +14180,12 @@
 "fmt": false,
 "files": [
 "ui/ai_bridge_ui.py"
+]
+},
+"要刪除這台電腦上的錯誤紀錄和步驟紀錄嗎？無法復原。": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
 ]
 },
 "要用 {0} 的即時語音通話嗎？": {
@@ -15986,6 +16090,12 @@
 "desktop_app.py"
 ]
 },
+"錯誤紀錄與回報": {
+"fmt": false,
+"files": [
+"ui/error_report_ui.py"
+]
+},
 "鎖定": {
 "fmt": false,
 "files": [
@@ -16288,6 +16398,7 @@
 "ui/about_legal_dialog.py",
 "ui/ai_bridge_ui.py",
 "ui/dlc_manager_dialog.py",
+"ui/error_report_ui.py",
 "ui/schedule_detail.py",
 "ui/settings_dialog.py",
 "ui/speech_packs_ui.py",
@@ -16468,7 +16579,8 @@
 "隱私權政策": {
 "fmt": false,
 "files": [
-"ui/about_legal_dialog.py"
+"ui/about_legal_dialog.py",
+"ui/error_report_ui.py"
 ]
 },
 "隱藏": {

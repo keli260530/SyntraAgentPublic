@@ -1,9 +1,9 @@
 <article class="legal-article">
 <h1>隱私權政策 (Privacy Policy)</h1>
-<p>生效日期：2026 年 11 月 8 日 · 最後更新：2026 年 12 月 14 日</p>
+<p>生效日期：2026 年 11 月 8 日 · 最後更新：2027 年 1 月 2 日</p>
 <p>本隱私權政策說明 Syntra（下稱「本軟體」或「我們」）—— 包含 Syntra 桌面代理、Security Shield 防護模組及本網站 —— 如何存取、使用、儲存與保護您的資料。使用本軟體即表示您同意本政策內容。</p>
 <h2>1. 核心原則：資料留在您的電腦</h2>
-<p>Syntra 是一套<strong>在您本機執行</strong>的 Windows 桌面應用程式，<strong>無須註冊或登入任何 Syntra 帳號</strong>；搭配本機模型（Ollama / LM Studio / llama.cpp）即可 <strong>100% 斷網離線運作</strong>。我們<strong>不經營蒐集使用者檔案或對話內容的伺服器</strong>，也不會將您的程式碼、對話、設定或憑證上傳到我們控制的任何系統。本軟體不內建廣告、追蹤器或遙測（Telemetry）回傳功能。</p>
+<p>Syntra 是一套<strong>在您本機執行</strong>的 Windows 桌面應用程式，<strong>無須註冊或登入任何 Syntra 帳號</strong>；搭配本機模型（Ollama / LM Studio / llama.cpp）即可 <strong>100% 斷網離線運作</strong>。我們<strong>不經營蒐集使用者檔案或對話內容的伺服器</strong>，也不會將您的程式碼、對話、設定或憑證上傳到我們控制的任何系統。本軟體沒有廣告與追蹤器；唯一會自動傳給我們的是錯誤紀錄，而且只在您同意後才會傳送（見第 2 節）。</p>
 <h2>2. 本軟體可能存取的資料與實際本機儲存路徑</h2>
 <p>為避免升級覆蓋遺失資料，本軟體將個人資料與主程式安裝目錄（預設 <code>%LOCALAPPDATA%\Syntra</code>）強制分離，集中存放於 <strong><code>%USERPROFILE%\Documents\Syntra\</code></strong>（支援 OneDrive 文件重導向；若無法寫入則自動退回 <code>%LOCALAPPDATA%\Syntra\</code>），沙箱暫存另位於 <code>%LOCALAPPDATA%\Syntra_Runtime\sandbox</code>。依您啟用的功能，本機資料包含：</p>
 <ul>
@@ -12,6 +12,7 @@
 <li><strong>匿名安裝識別碼：</strong>本機 <code>data/install_id.txt</code> 僅保存隨機產生之 UUID（格式 <code>syntra-&lt;32hex&gt;</code>），不含電腦名稱、使用者名稱或硬體序號。</li>
 <li><strong>畫面與操作輔助資訊：</strong>當您啟用 IDE 背景監督或操作審批功能時，本軟體僅於本機擷取目標視窗畫面，並在傳送至您設定的 AI 模型前自動遮罩密碼管理器與網銀視窗。</li>
 <li><strong>DLC 兌換碼與授權檔：</strong>當您主動於<a href="/redeem.html">序號兌換專區</a>輸入 16 位官方兌換碼時，僅該序號與您選填的持有者備註會送往官方簽發節點進行一次性核銷與數位簽章；簽發完成後的授權檔（<code>license.json</code>）由本機公鑰完全離線驗證，後續無需連網。</li>
+<li><strong>錯誤紀錄與回報（需您同意）：</strong>程式出錯時，本軟體會在本機記錄錯誤類型、出錯的程式位置、出錯前的操作步驟（例如啟動到哪一步、選用的模型名稱、使用的工具名稱、花費時間、成功或失敗），以及當時的系統狀態（Syntra、Windows 與 Python 版本、CPU 核心數與使用率、記憶體容量與用量、執行時間、系統語言、是否正在玩遊戲）。寫入前會自動去除檔案路徑與檔名、網址、電子郵件、IP 位址、金鑰與帳號名稱，也不會記錄對話內容。只有在您同意後，這些紀錄才會傳給我們，且只用於找出並修正錯誤。您可以在安裝時取消勾選，或隨時在「設定 → 關於與法律」關閉、查看完整內容或刪除。</li>
 <li><strong>客服工單資料：</strong>當您主動於<a href="/support.html">客服中心</a>提交工單時，我們僅保存您填寫的聯絡方式、問題描述與送出時的連線 IP 位址（用於防止濫用與頻率限制）以供回覆處理。</li>
 </ul>
 <h2>3. Google 使用者資料</h2>
@@ -33,9 +34,9 @@
 <p>此外，本網站的<a href="/mcp.html">推薦 MCP 專區</a>、<a href="/skills.html">推薦 Skill 專區</a>與<a href="/dlc-community.html">非官方 DLC 市集</a>會在瀏覽器端向 GitHub 公開 API（<code>api.github.com</code>）讀取開源專案星數，該連線受 GitHub 隱私聲明規範。</p>
 <p><strong>本網站後端使用的服務供應商（資料處理者）：</strong>為提供客服、序號兌換、社群投稿與付款功能，您主動送出的資料會由下列服務商代為處理，我們不會將這些資料出售或用於廣告：</p>
 <ul>
-<li><strong>Render</strong>（API 伺服器主機）：處理客服工單、序號兌換、DLC 評論與投稿請求，並留存基本連線日誌。</li>
-<li><strong>Supabase</strong>（雲端資料庫）：儲存客服工單（姓名、Email、問題描述、IP 位址）、社群投稿、DLC 按讚／下載統計與兌換紀錄。</li>
-<li><strong>Discord</strong>（客服內部通知）：新工單建立時，會將工單編號、分類、您填寫的姓名與 Email 及問題摘要傳送到我們的內部 Discord 頻道，以便客服即時處理。</li>
+<li><strong>Render</strong>（API 伺服器主機）：處理客服工單、序號兌換、DLC 評論、投稿與錯誤回報請求，並留存基本連線日誌（可能包含 IP 位址）。</li>
+<li><strong>Supabase</strong>（雲端資料庫）：儲存客服工單（姓名、Email、問題描述、IP 位址）、社群投稿、DLC 按讚／下載統計、兌換紀錄，以及您同意傳送的錯誤紀錄（不含 IP 位址）。</li>
+<li><strong>Discord</strong>（客服內部通知）：新工單建立時，會將工單編號、分類、您填寫的姓名與 Email 及問題摘要傳送到我們的內部 Discord 頻道，以便客服即時處理；首次出現的錯誤也可能傳送摘要到該頻道。</li>
 <li><strong>電子郵件寄送服務</strong>（Gmail SMTP 或 Resend）：轉寄工單內容給客服信箱，並寄送工單回覆與序號通知。</li>
 <li><strong>綠界科技 ECPay</strong>（付款）：若您購買官方付費 DLC，付款於綠界頁面完成；信用卡等付款資料由綠界直接處理，我們不會接觸或儲存您的卡號。</li>
 <li><strong>Google Fonts</strong>（網頁字型）：僅在您於 Cookie 視窗選擇「接受全部」後才會載入，屆時您的瀏覽器會向 Google 伺服器傳送 IP 位址以下載字型；選擇「僅限必要」則改用您電腦內建的系統字型。</li>
@@ -57,6 +58,7 @@
 <h2>6. 資料保存、電子郵件通知與資料刪除申請 (DSAR)</h2>
 <ul>
 <li><strong>桌面端本機資料：</strong>所有桌面應用個人資料皆獨立存放於 <code>%USERPROFILE%\Documents\Syntra\</code>（預設解除安裝時會保留以免誤刪）。您可於軟體內「關於 → 刪除我的所有資料」一鍵清除，或於解除安裝時選擇一併刪除，或手動移除 <code>Documents\Syntra\</code>、<code>%LOCALAPPDATA%\Syntra\</code> 與 <code>%LOCALAPPDATA%\Syntra_Runtime\</code>。</li>
+<li><strong>錯誤紀錄：</strong>您電腦上的錯誤與步驟紀錄保存 30 天，傳送到我們伺服器的錯誤紀錄保存 90 天，到期自動刪除。關閉回報後會立即停止傳送；已傳送的紀錄不含可辨識您身分的資料，因此我們無法找出哪一份屬於您，會在到期時一併刪除。</li>
 <li><strong>雲端資料查詢與刪除權（DSAR）：</strong>若您曾於本網站提交客服工單、官方 DLC 購買 Email、模組評論或社群投稿，您有權隨時要求查詢、更正或永久刪除您的個人資料。請透過 <a href="/support.html?category=privacy&amp;subject=%E7%94%B3%E8%AB%8B%E6%9F%A5%E8%A9%A2%E6%88%96%E5%88%AA%E9%99%A4%E5%80%8B%E4%BA%BA%E8%B3%87%E6%96%99">線上客服中心（選擇「隱私與資料刪除申請」）</a>或來信 <code>keli260530@gmail.com</code> 提出申請，經核對身分後，我們將於 <strong>14 個工作日內</strong>完成資料刪除並回覆確認。</li>
 <li><strong>零行銷電子報與取消訂閱說明：</strong>Syntra 不寄送未經同意的行銷推廣電子報或商業廣告信；我們僅在您主動購買序號或提交客服工單時寄發交易／工單進度通知。若未來推出選配電子報服務，每封郵件底部皆會提供一鍵「取消訂閱 (Unsubscribe)」連結，您亦可隨時透過客服要求停止任何非必要通知。</li>
 </ul>

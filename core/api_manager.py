@@ -39,6 +39,9 @@ def is_voice_only_endpoint(base_url: str) -> bool:
         return False
 
 
+from core.error_reports import traced as _traced
+
+
 def is_local_endpoint(base_url: str) -> bool:
     """端點是否為本機回環位址（本地模型免填 API Key）"""
     try:
@@ -560,6 +563,7 @@ class ApiManager:
             return True
         return False
 
+    @_traced("向服務商查詢模型清單", lambda r: {"結果": "成功" if r.get("ok") else "失敗", "數量": len(r.get("models") or [])})
     async def fetch_available_models(
         self, api_key: str, base_url: str, protocol: str = "openai"
     ) -> Dict[str, Any]:
@@ -795,6 +799,7 @@ class ApiManager:
         unique.sort(key=priority)
         return unique
 
+    @_traced("更新所有模型清單")
     async def refresh_all_provider_models(self) -> Dict[str, Any]:
         """
         自動走訪所有已設定金鑰（或本地端點）的 API Provider，主動向官方端點抓取最新模型清單

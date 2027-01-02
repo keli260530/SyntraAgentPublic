@@ -25,7 +25,7 @@ SOURCES = ["ui", "desktop_app.py", "core/chat_input_card.py", "core/tool_labels.
 MODULE_JSONS = ["guardian/module.json", "modules/*/module.json"]   # DLC 的名稱與說明（翻譯放 core/locales，不動簽章檔）
 MODEL_ONLY_FILES = {"live_call_ui.py"}        # 裡面的字是給模型看的，不會顯示在畫面上
 OUT = ROOT / "core" / "locales" / "source.json"
-SKIP_CALLS = {"print", "debug", "info", "warning", "error", "exception", "critical", "_log", "log", "_log_boot"}
+SKIP_CALLS = {"print", "debug", "info", "warning", "error", "exception", "critical", "_log", "log", "_log_boot", "step", "timed"}
 
 
 def _files():

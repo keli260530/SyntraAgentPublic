@@ -5,6 +5,7 @@
 - 正在玩遊戲、CPU 很忙、或記憶體快滿，而且使用者不是在看 Syntra：把 Syntra 的優先順序調低；
   使用者切回 Syntra 或電腦空下來就恢復，介面不會變慢。
 - 記憶體快滿或正在玩遊戲、又沒有代理在做事：釋放 Syntra 叫起來的本機模型，並把自己暫時用不到的記憶體還給系統。
+- 沒有代理在做事、本機模型閒置一分鐘：釋放它。電腦要睡眠之前也會馬上釋放（watch_sleep）。
 - 背景自動做的事（學軟體、掃描）看 under_pressure() 決定要不要先等。使用者親自交代的工作照做，只是讓路。
 """
 from __future__ import annotations
@@ -68,6 +69,11 @@ def _measure() -> None:
     _state["cpu"] = cpu > (CPU_CALM if _state["cpu"] else CPU_BUSY)
     _state["memory"] = mem > (MEMORY_CALM if _state["memory"] else MEMORY_FULL)
     _state["gaming"] = bool(process_hub.is_gaming())
+    now = (_state["cpu"], _state["memory"], _state["gaming"])
+    if now != _state.get("seen") or time.time() - _state.get("logged", 0.0) > 600:    # 有變化，或每 10 分鐘記一次
+        _state["seen"], _state["logged"] = now, time.time()
+        from . import error_reports
+        error_reports.step("系統狀態", CPU=round(cpu), 記憶體=round(mem), Syntra記憶體MB=_me.memory_info().rss >> 20, 玩遊戲中=now[2])
 
 
 def tick(working: bool) -> None:
@@ -77,7 +83,11 @@ def tick(working: bool) -> None:
         _measure()
         mine = _foreground_is_me()
         set_low_priority(under_pressure() and not mine)
-        if working or not (_state["memory"] or _state["gaming"]):
+        if working:
+            return
+        if not (_state["memory"] or _state["gaming"]):
+            if release.is_idle():
+                threading.Thread(target=release.release_all, name="release-idle-model", daemon=True).start()
             return
         trim = not mine and time.time() - _state["trim"] > _TRIM_EVERY
         if trim:
@@ -86,6 +96,46 @@ def tick(working: bool) -> None:
             threading.Thread(target=_relieve, args=(trim,), name="yield-resources", daemon=True).start()
     except Exception:
         pass
+
+
+_sleep_watch: Any = None          # 回呼和參數要一直留著，被回收的話 Windows 一呼叫就會當掉
+
+
+def _on_power_event(event: int) -> None:
+    PBT_APMSUSPEND = 0x0004
+    if event == PBT_APMSUSPEND:
+        from . import local_model_release as release
+        try:
+            release.release_now()
+        except Exception:
+            pass
+
+
+def watch_sleep() -> bool:
+    """請 Windows 在睡眠前通知我們（大約有兩秒可以收尾）。不需要視窗，也不會阻止電腦睡眠。"""
+    global _sleep_watch
+    if os.name != "nt" or _sleep_watch is not None:
+        return _sleep_watch is not None
+    import ctypes
+    from ctypes import wintypes
+    proto = ctypes.WINFUNCTYPE(wintypes.ULONG, ctypes.c_void_p, wintypes.ULONG, ctypes.c_void_p)
+
+    class Params(ctypes.Structure):
+        _fields_ = [("callback", proto), ("context", ctypes.c_void_p)]
+
+    def called(_context, event, _setting):
+        _on_power_event(int(event))
+        return 0
+    try:
+        params, handle = Params(proto(called), None), ctypes.c_void_p()
+        reg = ctypes.WinDLL("powrprof").PowerRegisterSuspendResumeNotification
+        reg.argtypes = [wintypes.DWORD, ctypes.c_void_p, ctypes.POINTER(ctypes.c_void_p)]
+        if reg(2, ctypes.byref(params), ctypes.byref(handle)) != 0:      # 2＝用回呼函式通知
+            return False
+        _sleep_watch = (params, handle)
+        return True
+    except Exception:
+        return False
 
 
 def _relieve(trim: bool) -> None:

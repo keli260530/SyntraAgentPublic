@@ -3060,10 +3060,28 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         self._yield_timer = QTimer(self)
         self._yield_timer.timeout.connect(self._tick_yield_resources)
         self._yield_timer.start(5000)
+        from core import local_model_release, yield_resources
+        yield_resources.watch_sleep()
+        QApplication.instance().aboutToQuit.connect(local_model_release.release_now)
+        self._error_report_timer = QTimer(self)
+        self._error_report_timer.timeout.connect(self._tick_error_reports)
+        self._error_report_timer.start(30_000)
         try:
             QApplication.instance().commitDataRequest.connect(self._on_session_ending)
         except Exception:
             pass
+
+    def _tick_error_reports(self):
+        """沒看過告知的先問一次；之後每小時刪掉到期的紀錄、送出還沒送的（電腦吃緊或玩遊戲時先不做）。"""
+        from core import error_reports
+        from core.yield_resources import under_pressure
+        from ui import error_report_ui
+        if not error_report_ui.maybe_ask(self):
+            return
+        self._error_report_timer.setInterval(3_600_000 if not under_pressure() else 300_000)
+        if not under_pressure():
+            threading.Thread(target=lambda: (error_reports.purge(), error_reports.send_pending()),
+                             name="error-reports", daemon=True).start()
 
     def _tick_yield_resources(self):
         """使用者優先：電腦吃緊或在玩遊戲時，Syntra 讓出 CPU 和記憶體。"""
@@ -5034,15 +5052,10 @@ class MainWindow(QMainWindow, AgentTeamMixin):
         if hasattr(self, "chat_input_card"):
             self.chat_input_card.set_text(prompt)
 
-    def _should_capture_preview(self) -> bool:
-        """
-        預覽截圖節流（錄影中不受此限，由 ScreenStreamer 照原速擷取）：
-        - 主視窗真的是 Windows 前景視窗：每秒 5 張（預覽框只有 190px 高，12 張用不到）
-        - 視窗開著但不在最前面：每秒 1 張
-        - 縮在托盤 / 最小化 / 正在打遊戲：不截圖
-        前景判斷用 GetForegroundWindow：Qt 的 isActiveWindow() 在 Windows 拒絕交出焦點時
-        仍會回傳 True，曾導致開機時預覽以 12 張/秒全速截圖（主執行緒約 30% CPU）。
-        """
+    def _viewing_live_preview(self) -> bool:
+        """使用者現在是不是真的在看即時畫面：Syntra 在最前面、預覽看得到、選了視窗、沒在玩遊戲。
+        沒在看就完全不擷取（通道也關掉），才不會在使用者用別的程式、切換全螢幕遊戲時拖慢電腦。
+        前景用 GetForegroundWindow 判斷：Qt 的 isActiveWindow() 在 Windows 拒絕交出焦點時仍會回傳 True。"""
         if not self.isVisible() or self.isMinimized():
             return False
         if not hasattr(self, "lbl_live_stream") or not self.lbl_live_stream.isVisible():
@@ -5051,19 +5064,24 @@ class MainWindow(QMainWindow, AgentTeamMixin):
             return False
         try:
             import win32gui
-            is_foreground = win32gui.GetForegroundWindow() == int(self.winId())
+            if win32gui.GetForegroundWindow() != int(self.winId()):
+                return False
         except Exception:
-            is_foreground = self.isActiveWindow()
-        if not is_foreground:
-            try:
-                from core.process_event_hub import process_hub
-                if process_hub.is_gaming():
-                    return False
-            except Exception:
-                pass
-        interval = 1.5 if is_foreground else 3.0
+            if not self.isActiveWindow():
+                return False
+        try:
+            from core.process_event_hub import process_hub
+            return not process_hub.is_gaming()      # 遊戲還開著就切回 Syntra，也不擷取
+        except Exception:
+            return True
+
+    def _should_capture_preview(self) -> bool:
+        """正在看的時候每 1.5 秒更新一張（預覽框只有 190px 高）；錄影中不受此限，由 ScreenStreamer 照原速擷取。"""
+        if not self._viewing_live_preview():
+            self.streamer.release_when_idle()
+            return False
         now = time.time()
-        if now - self._last_bg_capture >= interval:
+        if now - self._last_bg_capture >= 1.5:
             self._last_bg_capture = now
             return True
         return False
@@ -5071,6 +5089,7 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def _on_stream_frame(self, pixmap: QPixmap, pil_img: Image.Image):
         """12 FPS 即時同步串流影格渲染 (排版防抖固定尺寸，防止 Layout 重排抖動閃爍)"""
         self.latest_live_pil_img = pil_img
+        self._live_img_at, self._live_img_hwnd = time.time(), getattr(self.streamer, "target_hwnd", 0)
         target_w = max(self.lbl_live_stream.width(), 240)
         target_h = 190
         scaled = pixmap.scaled(target_w, target_h, Qt.KeepAspectRatio, Qt.SmoothTransformation)
@@ -7514,8 +7533,11 @@ class MainWindow(QMainWindow, AgentTeamMixin):
     def capture_current_selection_to_chat(self):
         """將目前右側即時選定串流中的影格附加至對話"""
         img = self.latest_live_pil_img
-        if not img:
+        # 沒在看預覽時不會更新，手上那張可能是舊的，或是剛才選的另一個視窗：重新拍一張
+        if (not img or time.time() - getattr(self, "_live_img_at", 0) > 3
+                or getattr(self, "_live_img_hwnd", None) != self.selected_hwnd):
             img, _ = self.desktop_controller.capture_window_background(self.selected_hwnd, draw_grid=True)
+            self.latest_live_pil_img = img
 
         if img:
             self.attached_screenshot_b64 = self.desktop_controller.image_to_base64(img)
@@ -11923,10 +11945,13 @@ def trim_log(path: Path, limit: int = 1_000_000) -> None:
 
 def main():
     import datetime
+    from core import error_reports as _er
+    _er.adopt_installer_choice()
     log_file = Path(os.environ.get("APPDATA", "")) / "SyntraHub" / "boot.log"
     try:
         log_file.parent.mkdir(parents=True, exist_ok=True)
         for _old in (log_file, log_file.with_name("crash_trace.log"), log_file.with_name("launcher_err.log")):
+            _er.drop_old_sessions(_old)
             trim_log(_old)
         with log_file.open("a", encoding="utf-8") as f:
             f.write(f"\n--- Booting Syntra Hub at {datetime.datetime.now()} ---\n")
@@ -11935,6 +11960,8 @@ def main():
         pass
 
     def _log_boot(msg):
+        if not msg.startswith("FATAL"):
+            _er.step("啟動", 步驟=msg)
         try:
             with log_file.open("a", encoding="utf-8") as f:
                 f.write(f"{datetime.datetime.now()}: {msg}\n")
@@ -11974,19 +12001,14 @@ def main():
             _log_boot(f"repair launchers error: {e}")
     threading.Thread(target=_repair_launchers, daemon=True).start()
 
-    def _app_excepthook(exc_type, exc_val, exc_tb):
-        import traceback
-        err_str = "".join(traceback.format_exception(exc_type, exc_val, exc_tb))
-        _log_boot(f"FATAL EXCEPTION:\n{err_str}")
-
-    sys.excepthook = _app_excepthook
+    _er.install_hooks(_log_boot)
     # 程式整個閃退（不是一般 Python 錯誤）時，把當下每個執行緒在做什麼寫進記錄檔，之後才查得到原因
     try:
         import faulthandler
         _crash_dir = Path(os.environ.get("APPDATA") or Path.home()) / "SyntraHub"
         _crash_dir.mkdir(parents=True, exist_ok=True)
         _crash_fp = open(_crash_dir / "crash_trace.log", "a", encoding="utf-8")
-        _crash_fp.write(f"\n--- {datetime.datetime.now()} 啟動 ---\n"
+        _crash_fp.write(f"\n--- {datetime.datetime.now()} 啟動 --- [{_er.SESSION}]\n"
                         "（注意：Windows 上這裡也會記到「已被處理掉」的例外，例如 code 0x8001010d、0x8001010e"
                         "是元件之間通訊的通知，程式會繼續跑，不是閃退。）\n")
         _crash_fp.flush()
@@ -12086,6 +12108,8 @@ def main():
         sys.exit(0)
 
     _log_boot("Step 5: Create IPC server")
+    _er.session_started(log_file.with_name("crash_trace.log"))      # 確定是第一份才算新的一次
+    app.aboutToQuit.connect(_er.session_ended)
     # 2. 清理過期殘留管道並建立主 IPC 監聽器
     QLocalServer.removeServer(IPC_SERVER_NAME)
     ipc_server = QLocalServer()
