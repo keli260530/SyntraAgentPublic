@@ -41,7 +41,8 @@ def _silent(cmd, timeout=120):
         from core.process_utils import silent_run
         return silent_run(cmd, timeout=timeout)
     except ImportError:
-        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout)
+        return subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
 
 
 # ---------------------------------------------------------------- plan.json
@@ -221,7 +222,7 @@ def selftest(app_dir: Path):
         r = subprocess.run([str(Path(app_dir) / "py" / "python.exe"), "-I", "-B",
                             str(Path(app_dir) / "rescue_tool.py"), "--selftest"],
                            capture_output=True, text=True, errors="replace", timeout=60, env=env,
-                           cwd=str(app_dir))
+                           cwd=str(app_dir), creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         out = (r.stdout or "") + (r.stderr or "")
         return ("SYNTRA_RESCUE_SELFTEST_OK" in out and r.returncode == 0), out
     except Exception as e:
