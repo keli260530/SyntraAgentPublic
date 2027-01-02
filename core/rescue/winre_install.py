@@ -55,7 +55,8 @@ BOOT_MENU = """<?xml version="1.0" encoding="utf-8"?>
 
 
 def _run(cmd, timeout=600):
-    r = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    r = subprocess.run(cmd, capture_output=True, timeout=timeout,
+                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     out = (r.stdout or b"") + (r.stderr or b"")
     for enc in ("utf-8", "cp950", "mbcs"):
         try:

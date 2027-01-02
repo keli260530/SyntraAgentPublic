@@ -91,6 +91,32 @@ _NOISE_TITLES = frozenset({
 _CONSOLE_SHELL_PREFIXES = ("cmd", "cmd.exe", "powershell", "powershell.exe", "pwsh", "pwsh.exe")
 
 
+def _is_console_program(command_line: str) -> bool:
+    """這行指令開的是不是命令列程式（看執行檔標頭，不看檔名）。"""
+    import shutil
+    try:
+        first = shlex.split(command_line, posix=False)[0].strip("\"'")
+    except Exception:
+        first = command_line.strip().split(" ")[0].strip("\"'")
+    path = shutil.which(first) or first
+    if path.lower().endswith((".bat", ".cmd")) or os.path.basename(first).lower() in _CONSOLE_SHELL_PREFIXES:
+        return True
+    try:
+        with open(path, "rb") as f:
+            head = f.read(4096)
+        pe = int.from_bytes(head[0x3C:0x40], "little")
+        return head[pe:pe + 4] == b"PE\0\0" and int.from_bytes(head[pe + 92:pe + 94], "little") == 3
+    except OSError:
+        return False
+
+
+def _classic_console(command_line: str) -> str:
+    """Windows 11 會把新開的主控台轉交給「Windows 終端機」，視窗就跳到使用者的畫面上、把全螢幕遊戲切出去。
+    直接指定傳統主控台（conhost）就不會轉交，視窗會留在背景桌面。"""
+    conhost = os.path.join(os.environ.get("SystemRoot") or r"C:\Windows", "System32", "conhost.exe")
+    return f'"{conhost}" {command_line}' if os.path.isfile(conhost) else command_line
+
+
 def _makelparam(low: int, high: int) -> int:
     return ((int(high) & 0xFFFF) << 16) | (int(low) & 0xFFFF)
 
@@ -279,15 +305,19 @@ class GhostDesktopWorker:
 
         use_console = self._looks_like_console_command(command_line) if create_console is None else bool(create_console)
         creation_flags = win32process.NORMAL_PRIORITY_CLASS
-        if use_console:
-            creation_flags |= win32process.CREATE_NEW_CONSOLE
+        to_run = command_line
+        if use_console or _is_console_program(command_line):
+            to_run = _classic_console(command_line)
+            if to_run == command_line:          # 沒有傳統主控台可用：寧可沒有視窗，也不能跳到使用者畫面上
+                creation_flags |= win32process.CREATE_NO_WINDOW
 
         h_process = None
         h_thread = None
+        h_real = None           # 包了一層 conhost 時，真正的程式
         try:
             h_process, h_thread, pid, tid = win32process.CreateProcess(
                 None,
-                command_line,
+                to_run,
                 None,
                 None,
                 False,
@@ -306,6 +336,21 @@ class GhostDesktopWorker:
             with self._lock:
                 self._spawned_pids.add(int(pid))
                 self._known_hwnds_ts = 0.0
+            if to_run != command_line:          # 真正的程式是 conhost 的子程序：一起記住，視窗和收尾才找得到
+                for _ in range(20):
+                    try:
+                        kids = [c.pid for c in psutil.Process(pid).children(recursive=True)]
+                    except Exception:
+                        break
+                    if kids:
+                        with self._lock:
+                            self._spawned_pids.update(kids)
+                        try:        # 0x101000＝查結束代碼＋等待；已經結束就拿不到
+                            h_real = win32api.OpenProcess(0x101000, False, kids[0])
+                        except Exception:
+                            pass
+                        break
+                    time.sleep(0.02)
 
             result: Dict[str, Any] = {
                 "success": True,
@@ -319,7 +364,9 @@ class GhostDesktopWorker:
                 wait_res = win32event.WaitForSingleObject(h_process, int(wait_ms))
                 result["finished"] = wait_res == win32event.WAIT_OBJECT_0
                 if result["finished"]:
-                    result["exit_code"] = int(win32process.GetExitCodeProcess(h_process))
+                    # conhost 自己永遠回 0：要看真正的程式；太快結束拿不到就說不知道，不能當成功
+                    src = h_process if to_run == command_line else h_real
+                    result["exit_code"] = int(win32process.GetExitCodeProcess(src)) if src else None
 
             return result
         except Exception as e:
@@ -330,11 +377,12 @@ class GhostDesktopWorker:
                     win32api.CloseHandle(h_thread)
                 except Exception:
                     pass
-            if h_process:
-                try:
-                    win32api.CloseHandle(h_process)
-                except Exception:
-                    pass
+            for h in (h_process, h_real):
+                if h:
+                    try:
+                        win32api.CloseHandle(h)
+                    except Exception:
+                        pass
 
     def enum_windows(self) -> List[int]:
         """透過專屬純淨執行緒枚舉該幽靈桌面中的所有頂層視窗 HWND（不觸發 ERROR_BUSY）。"""
@@ -596,6 +644,8 @@ class GhostDesktopWorker:
         exe_stem = os.path.splitext(os.path.basename(exe_path))[0].lower()
         deadline = time.monotonic() + max(0.4, min(float(wait_window_sec or 6.0), 15.0))
         matched_win: Optional[Dict[str, Any]] = None
+        console_win: Optional[Dict[str, Any]] = None      # 命令列程式也可能再開自己的視窗（例如 python 寫的軟體）：先等真正的視窗
+        is_shell = os.path.basename(exe_path).lower() in _CONSOLE_SHELL_PREFIXES
 
         while time.monotonic() < deadline:
             related_pids: Set[int] = {root_pid}
@@ -621,6 +671,10 @@ class GhostDesktopWorker:
                 wpid = int(w.get("pid") or 0)
                 pname = str(w.get("process_name") or "").lower()
                 is_new = w["hwnd"] not in before_hwnds
+                if w.get("class") == "ConsoleWindowClass" and not is_shell:
+                    if wpid in related_pids:
+                        console_win = w
+                    continue
                 if wpid in related_pids:
                     candidates.append((3 if is_new else 2, w))
                 elif is_new and (exe_stem in pname or area >= 10000):
@@ -641,6 +695,7 @@ class GhostDesktopWorker:
                 break
             time.sleep(0.2)
 
+        matched_win = matched_win or console_win
         if matched_win is not None:
             hwnd = int(matched_win["hwnd"])
             real_exe = _process_exe(int(matched_win.get("pid") or root_pid))
