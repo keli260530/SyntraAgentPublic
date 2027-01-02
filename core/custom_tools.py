@@ -23,6 +23,7 @@ import subprocess
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 MAX_TOOLS = 100
 _TIMEOUT = 120
@@ -85,7 +86,7 @@ def _save(data: Dict[str, Dict[str, Any]], data_dir: Optional[Path] = None) -> N
     p = _path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, p)
 
 

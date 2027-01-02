@@ -50,6 +50,7 @@ from ui.font_scaler import (
     pt_to_scale,
     scale_css_font_sizes,
 )
+from core import safe_io
 
 
 def _user_active(within_s: float = 1.5) -> bool:
@@ -2497,7 +2498,7 @@ class SettingsDialog(QDialog):
             try:
                 data = json.loads(lic_file.read_text(encoding="utf-8"))
                 data.pop("syntra.dlc.security_shield", None)
-                lic_file.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+                safe_io.write_text(lic_file, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
             except Exception:
                 pass
         # 授權也存在設定檔的 dlc_licenses（讀取時還優先用這份），只刪檔案的話移除後授權仍然有效

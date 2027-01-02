@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import time
 import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
@@ -40,6 +41,23 @@ class SandboxExecutor:
         try:
             from core import appcontainer_launch as _ac
             _ac.cleanup_stale_winsta_ace()
+        except Exception:
+            pass
+        self._sweep_leftovers()
+
+    def _sweep_leftovers(self) -> None:
+        """清掉上次被強制關閉時留下的沙箱暫存（裡面可能有使用者檔案的複本）。
+        名稱帶著建立者的程式編號：那個程式不在了就清；沒有編號的舊格式放滿一天才清。還在用的不碰。"""
+        try:
+            import psutil
+            for d in self.sandbox_root.glob("box_*"):
+                if not d.is_dir() or d.is_symlink():
+                    continue
+                parts = d.name.split("_")
+                owner = int(parts[1]) if len(parts) == 3 and parts[1].isdigit() else 0
+                gone = owner != os.getpid() and not psutil.pid_exists(owner) if owner else False
+                if gone or time.time() - d.stat().st_mtime > 86400:
+                    shutil.rmtree(d, ignore_errors=True)
         except Exception:
             pass
 
@@ -155,7 +173,7 @@ class SandboxExecutor:
                 "sandbox_dir": "",
                 "isolation": "none",
             }
-        session_id = f"box_{uuid.uuid4().hex[:8]}"
+        session_id = f"box_{os.getpid()}_{uuid.uuid4().hex[:8]}"
         scratch_dir = self.sandbox_root / session_id
         scratch_dir.mkdir(parents=True, exist_ok=True)
         # 要一起放進沙箱的檔案（例如審查時複製進來的成品）：只接受沙箱目錄底下的相對路徑

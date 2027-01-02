@@ -993,6 +993,10 @@ def _maybe_start_tour(win) -> None:
             st = QSettings("Syntra", "SyntraDesktop")
         if str(st.value("shell_v2/tour_done", "0")) == "1":
             return
+        from PySide6.QtWidgets import QApplication
+        if getattr(win, "_onboarding_open", False) or QApplication.activeModalWidget() is not None:
+            QTimer.singleShot(800, lambda: _maybe_start_tour(win))   # 新手引導或其他視窗還開著：等它關掉，不要疊在一起
+            return
         if not win.isVisible() or win.isMinimized():
             QTimer.singleShot(5000, lambda: _maybe_start_tour(win))
             return

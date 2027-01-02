@@ -11,6 +11,7 @@ import re
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from core import safe_io
 
 KEEP_DAYS = 14
 MAX_STEPS = 40
@@ -69,7 +70,7 @@ def save(session_id: str, request: str, tool_steps: List[Dict[str, Any]], model:
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(d, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
         return True
     except OSError:

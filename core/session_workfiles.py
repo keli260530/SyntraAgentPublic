@@ -19,6 +19,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from core import safe_io
 
 _LOCK = threading.Lock()
 _MAX_FILES = 30
@@ -145,7 +146,7 @@ def record(session_id: str, touched: List[Dict[str, str]], tool: str, data_dir: 
                          "edits": int(old.get("edits") or 0) + (1 if t["action"] == "建立／修改" else 0)})
         p = _store(session_id, data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(rows[-_MAX_FILES:], ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(p, json.dumps(rows[-_MAX_FILES:], ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def render_context(session_id: str, data_dir: Optional[Path] = None, preview_files: int = 2) -> str:

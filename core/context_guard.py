@@ -260,8 +260,10 @@ class ContextGuard:
 
         # 1. 偵測遊戲模式 / D3D 全螢幕 / 簡報投影模式
         quns_state = self._query_os_notification_state() if fg.get("hwnd") else 0
-        if cfg.get("auto_detect_game", True):
-            is_game_proc = any(k in proc_lower or k in title_lower for k in self.GAME_KEYWORDS)
+        # Syntra 自己放到全螢幕不算遊戲（以前會因此把自己降速、也不敢操作畫面）
+        if cfg.get("auto_detect_game", True) and fg.get("pid") != os.getpid():
+            from core.process_event_hub import title_looks_like_game
+            is_game_proc = any(k in proc_lower for k in self.GAME_KEYWORDS) or title_looks_like_game(title_lower)
             is_d3d_or_presentation = quns_state in (3, 4) and proc_lower not in (
                 "chrome", "msedge", "firefox", "brave", "opera", "explorer", "python"
             )
@@ -338,13 +340,6 @@ class ContextGuard:
 
     def _apply_resource_throttle(self, enable: bool):
         """在打遊戲或看影片時自動降低本程序 CPU 優先權，避免搶佔遊戲幀率"""
-        if enable == self._is_throttled:
-            return
-        try:
-            if enable:
-                self._current_proc.nice(psutil.BELOW_NORMAL_PRIORITY_CLASS)
-            else:
-                self._current_proc.nice(psutil.NORMAL_PRIORITY_CLASS)
-            self._is_throttled = enable
-        except Exception:
-            pass
+        from core.yield_resources import set_low_priority
+        set_low_priority(enable)            # 之後由主視窗每 5 秒依實際狀況調整，不會一直卡在低速
+        self._is_throttled = enable

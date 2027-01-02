@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from core import runtime_paths as _rp
+from core import safe_io
 
 _DATA_DIR = _rp.writable_data_dir("app_atlas")
 
@@ -275,7 +276,7 @@ def learn_window(
     atlas["controls"] = atlas["controls"][-2000:]
     atlas["updated_at"] = time.strftime("%Y-%m-%d %H:%M:%S")
     tmp_path = path.with_suffix(f".{os.getpid()}.tmp")
-    tmp_path.write_text(json.dumps(atlas, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(tmp_path, json.dumps(atlas, ensure_ascii=False, indent=1), encoding="utf-8")
     os.replace(tmp_path, path)
     with_shortcut = sum(1 for c in atlas["controls"] if c.get("shortcut"))
     with_purpose = sum(1 for c in atlas["controls"] if c.get("help_text") or c.get("description"))

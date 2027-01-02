@@ -24,6 +24,7 @@ import time
 import winreg
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 CACHE_TTL = 7 * 86400
 
@@ -223,7 +224,7 @@ def probe(app: str, refresh: bool = False) -> Dict[str, Any]:
     data["recommendation"] = recommend(data)
     try:
         cache.parent.mkdir(parents=True, exist_ok=True)
-        cache.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(cache, json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:
         pass
     return data

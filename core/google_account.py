@@ -9,6 +9,7 @@ import json
 import threading
 from pathlib import Path
 from typing import Callable, Dict, Optional
+from core import safe_io
 
 _lock = threading.Lock()
 _busy = False
@@ -66,7 +67,7 @@ def fetch(suite) -> Dict[str, str]:
     info = {"name": str(u.get("displayName") or ""), "email": str(u.get("emailAddress") or "")}
     if not info["email"]:
         return {}
-    (_dir() / "account.json").write_text(json.dumps(info, ensure_ascii=False), encoding="utf-8")
+    safe_io.write_text(_dir() / "account.json", json.dumps(info, ensure_ascii=False), encoding="utf-8")
     photo = str(u.get("photoLink") or "")
     if photo.startswith("https://"):
         try:

@@ -11,6 +11,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 TOOL_NAME = "task_segments"
 MAX_NUDGES = 2
@@ -63,7 +64,7 @@ def _save(session_id: str, d: Dict[str, Any], data_dir: Optional[Path] = None) -
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(d, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
     except OSError:
         pass

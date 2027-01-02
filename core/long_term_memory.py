@@ -14,6 +14,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from core import safe_io
 
 MAX_ITEMS = 2_000          # 有相關度召回後可以存比較多
 PROMPT_MAX_CHARS = 2_000
@@ -70,7 +71,7 @@ class LongTermMemory:
     def _save(self, items: List[Dict[str, Any]]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.path)
 
     def list(self) -> List[Dict[str, Any]]:

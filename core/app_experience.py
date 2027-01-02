@@ -22,6 +22,7 @@ from typing import Any, Callable, Dict, List, Optional
 from . import app_playbooks
 
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 _DATA_DIR = _rp_user.writable_data_dir("app_experience")
 MAX_PER_APP = 40
 MIN_SIMILARITY = 0.18
@@ -163,7 +164,7 @@ def record_turn(user_message: str, tool_steps: List[Dict[str, Any]], final_ok: b
     entries = [e for e in entries if similarity(e["request"], entry["request"]) < 0.85]
     entries.append(entry)
     entries = entries[-MAX_PER_APP:]
-    path.write_text("\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n", encoding="utf-8")
+    safe_io.write_text(path, "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n", encoding="utf-8")
     return entry
 
 
@@ -181,8 +182,7 @@ def note_flow_results(user_message: str, tool_steps: List[Dict[str, Any]], data_
                 e["fails"] = int(e.get("fails") or 0) + 1 if st.get("failed") else 0
                 changed = True
     if changed:
-        ((data_dir or _DATA_DIR) / f"{app}.jsonl").write_text(
-            "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n", encoding="utf-8")
+        safe_io.write_text((data_dir or _DATA_DIR) / f"{app}.jsonl", "\n".join(json.dumps(e, ensure_ascii=False) for e in entries) + "\n", encoding="utf-8")
 
 
 def load(app: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
@@ -190,7 +190,7 @@ def load(app: str, data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     if not path.exists():
         return []
     out = []
-    for line in path.read_text(encoding="utf-8").splitlines():
+    for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             out.append(json.loads(line))
         except Exception:

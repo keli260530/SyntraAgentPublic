@@ -26,6 +26,7 @@ from typing import Any, Callable, Dict, List, Optional, Tuple
 from . import app_experience, app_playbooks
 
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 _DATA_DIR = _rp_user.writable_data_dir("app_learning")
 MAX_LESSONS_PER_APP = 60
 LESSON_SIMILARITY = 0.15     # 多像才把教訓拿出來提醒
@@ -104,7 +105,7 @@ def register(name: str, data_dir: Optional[Path] = None) -> Optional[str]:
     apps[key] = entry
     p = _registry_path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(apps, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(apps, ensure_ascii=False, indent=1), encoding="utf-8")
     return key
 
 
@@ -164,7 +165,7 @@ def load_lessons(app: str, data_dir: Optional[Path] = None) -> List[Dict[str, An
     if not p.exists():
         return []
     out = []
-    for line in p.read_text(encoding="utf-8").splitlines():
+    for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
         try:
             item = json.loads(line)
         except Exception:
@@ -179,7 +180,7 @@ def _save_lessons(app: str, lessons: List[Dict[str, Any]], data_dir: Optional[Pa
     p = _lessons_path(app, data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
     lessons = lessons[-MAX_LESSONS_PER_APP:]
-    p.write_text("".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lessons), encoding="utf-8")
+    safe_io.write_text(p, "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in lessons), encoding="utf-8")
 
 
 def _failed(step: Dict[str, Any]) -> bool:
@@ -388,7 +389,7 @@ def feedback(request: str, liked: bool, exp_dir: Optional[Path] = None, data_dir
             _save_lessons(app, lessons, data_dir)
         path = d / f"{app}.jsonl"
         if keep:
-            path.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
+            safe_io.write_text(path, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in keep), encoding="utf-8")
         elif path.exists():
             path.unlink()
     try:  # 軟體功能的使用情境：👍 標成確認過；👎 刪掉（那次用的功能不是使用者要的）

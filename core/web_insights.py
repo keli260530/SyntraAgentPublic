@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 
 _DATA_DIR = _rp_user.writable_data_dir("web_insights")
 MAX_EPISODES = 40
@@ -173,7 +174,7 @@ def find_episode(request: str, data_dir: Optional[Path] = None) -> Optional[Dict
     if not p.exists():
         return None
     req = _mask(request or "")
-    for line in reversed(p.read_text(encoding="utf-8").splitlines()):
+    for line in reversed(p.read_text(encoding="utf-8", errors="replace").splitlines()):
         try:
             ep = json.loads(line)
         except ValueError:
@@ -195,7 +196,7 @@ def load_insights(data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
 
 def _save_insights(items: List[Dict[str, Any]], data_dir: Optional[Path]) -> None:
     items = sorted(items, key=lambda x: (x.get("confirmed", 0), x.get("last", "")), reverse=True)[:MAX_INSIGHTS]
-    _path("insights.json", data_dir).write_text(json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(_path("insights.json", data_dir), json.dumps(items, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def merge_insights(new: List[Dict[str, Any]], site: str, site_type: str, liked: bool,

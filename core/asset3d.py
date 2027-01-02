@@ -18,6 +18,7 @@ import time
 import urllib.parse
 from pathlib import Path, PurePosixPath
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 REPO = "nvidia/simready-assets"
 API = f"https://huggingface.co/api/datasets/{REPO}/tree/main"
@@ -97,7 +98,7 @@ async def _index(client) -> List[str]:
             return old
         raise
     if names:
-        f.write_text(json.dumps({"ts": time.time(), "names": names}), encoding="utf-8")
+        safe_io.write_text(f, json.dumps({"ts": time.time(), "names": names}), encoding="utf-8")
     return names or old
 
 

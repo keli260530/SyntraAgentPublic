@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 _LOCK = threading.Lock()
 _MAX_RECORDS = 400
@@ -43,7 +44,7 @@ def load(data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     out: List[Dict[str, Any]] = []
     try:
         if p.exists():
-            for line in p.read_text(encoding="utf-8").splitlines():
+            for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
                 line = line.strip()
                 if line:
                     try:
@@ -96,7 +97,7 @@ def record(request: str, task_plan: Any, tool_steps: List[Dict[str, Any]], ok: b
         p = _path(data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
         rows = load(data_dir) + [rec]
-        p.write_text("\n".join(json.dumps(r, ensure_ascii=False) for r in rows[-_MAX_RECORDS:]) + "\n",
+        safe_io.write_text(p, "\n".join(json.dumps(r, ensure_ascii=False) for r in rows[-_MAX_RECORDS:]) + "\n",
                      encoding="utf-8")
 
 

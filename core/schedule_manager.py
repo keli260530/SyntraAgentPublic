@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 import json
+from core import safe_io
 import os
 from pathlib import Path
 import threading
@@ -98,9 +99,8 @@ class ScheduleManager:
             if not self.config_path.exists():
                 return []
             try:
-                with self.config_path.open("r", encoding="utf-8") as f:
-                    data = json.load(f)
-            except Exception:
+                data = safe_io.load_json(self.config_path, lambda d: isinstance(d, list))
+            except OSError:
                 return []
             if not isinstance(data, list):
                 return []
@@ -108,10 +108,7 @@ class ScheduleManager:
 
     def _save_all(self, tasks: List[Dict[str, Any]]) -> None:
         with _FILE_LOCK:
-            temp_path = self.config_path.with_suffix(".tmp")
-            with temp_path.open("w", encoding="utf-8") as f:
-                json.dump(tasks, f, ensure_ascii=False, indent=2)
-            temp_path.replace(self.config_path)
+            safe_io.write_json(self.config_path, tasks, backup=True)
 
     def _mutate(self, sched_id: str, fn: Callable[[Dict[str, Any]], Any]) -> Any:
         """讀檔→找到排程→fn 修改→存檔，整段在鎖內。找不到回傳 None。"""

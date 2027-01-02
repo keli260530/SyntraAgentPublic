@@ -9,6 +9,7 @@ import json
 import time
 from pathlib import Path
 from typing import Any, Dict, Optional, Tuple
+from core import safe_io
 
 OFFICIAL_ED25519_PUBLIC_KEY_PEM = """-----BEGIN PUBLIC KEY-----
 MCowBQYDK2VwAyEACV7QSxKa+QXmTwL5Fme2rzaPgKOngLE3naJKJMl5U1g=
@@ -132,7 +133,7 @@ def save_dlc_license_token(
     if not isinstance(existing, dict):
         existing = {}
     existing[dlc_id] = clean_token
-    license_file.write_text(json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(license_file, json.dumps(existing, ensure_ascii=False, indent=2), encoding="utf-8")
     return True, payload, "授權已驗章並安全寫入本機"
 
 
@@ -178,7 +179,7 @@ def save_dlc_content_key(dlc_id: str, key_b64: str, settings_manager: Any = None
         except Exception:
             pass
     data[dlc_id] = clean_k
-    kf.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(kf, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
 def get_dlc_content_key(dlc_id: str, settings_manager: Any = None) -> str:

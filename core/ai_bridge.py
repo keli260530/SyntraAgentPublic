@@ -339,6 +339,8 @@ class AiBridge:
             self._set("error", f"開通道失敗：{e}")
             return
         self._tunnel = p
+        from core.process_utils import DieWithMe
+        self._tunnel_guard = DieWithMe(p)       # Syntra 被強制關閉時，對外通道也要立刻關掉
         killer = threading.Timer(60, lambda: self.public_url or p.kill())   # 一直沒給網址就放棄，不會卡住
         killer.daemon = True
         killer.start()

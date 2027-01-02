@@ -10,6 +10,7 @@ from typing import Any, Dict, List, Optional
 import yaml
 
 from core import runtime_paths as _rp
+from core import safe_io
 
 _SAFE_SKILL_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$")
 _SAFE_SCRIPT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$")
@@ -151,8 +152,7 @@ class McpSkillManager:
         return defaults
 
     def _save_mcp_servers(self, servers: List[Dict[str, Any]]):
-        self.mcp_config_path.write_text(
-            json.dumps(servers, ensure_ascii=False, indent=2), encoding="utf-8"
+        safe_io.write_text(self.mcp_config_path, json.dumps(servers, ensure_ascii=False, indent=2), encoding="utf-8"
         )
 
     def get_all_skills(self) -> List[Dict[str, Any]]:
@@ -426,7 +426,7 @@ class ToolDiscoveryAgent:
 
     def _save_cache(self, payload: Dict[str, Any]) -> None:
         tmp = self.cache_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.cache_path)
 
     def is_due(self, now: Optional[datetime.datetime] = None) -> bool:

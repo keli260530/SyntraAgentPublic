@@ -16,6 +16,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from . import runtime_paths as _rp
 from .app_experience import similarity
+from core import safe_io
 
 _DIR = _rp.writable_data_dir("document_formats")
 MAX_KEEP, MAX_CHARS = 200, 3500
@@ -29,7 +30,7 @@ def _file(d: Optional[Path]) -> Path:
 def load(data_dir: Optional[Path] = None) -> List[Dict[str, Any]]:
     out = []
     try:
-        for line in _file(data_dir).read_text(encoding="utf-8").splitlines():
+        for line in _file(data_dir).read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 e = json.loads(line)
                 if isinstance(e, dict) and e.get("sample"):
@@ -46,7 +47,7 @@ def _save(items: List[Dict[str, Any]], data_dir: Optional[Path]) -> None:
     f.parent.mkdir(parents=True, exist_ok=True)
     items = sorted(items, key=lambda e: (e.get("uses", 1), e.get("last", "")))[-MAX_KEEP:]
     tmp = f.with_suffix(".tmp")
-    tmp.write_text("".join(json.dumps(e, ensure_ascii=False) + "\n" for e in items), encoding="utf-8")
+    safe_io.write_text(tmp, "".join(json.dumps(e, ensure_ascii=False) + "\n" for e in items), encoding="utf-8")
     tmp.replace(f)
 
 
