@@ -19,6 +19,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, Iterable, List, Optional
+from core import safe_io
 
 _LOCK = threading.Lock()
 _BATCH = 60
@@ -84,7 +85,7 @@ def save_ratings(ratings: Dict[str, Dict[str, Any]], data_dir: Optional[Path] = 
         p = _path(data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(p)
         _cache["mtime"] = None  # 下次讀取重新載入
 
@@ -108,7 +109,7 @@ def record_measured(model_id: str, data_dir: Optional[Path] = None, **facts: boo
         p = _path(data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(p)
         _cache["mtime"] = None
 

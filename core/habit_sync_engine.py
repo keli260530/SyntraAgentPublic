@@ -203,8 +203,8 @@ class HabitSyncEngine:
         current_profile.update(partial_data)
         current_profile["last_synced_at"] = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        with open(self.profile_path, "w", encoding="utf-8") as f:
-            json.dump(current_profile, f, ensure_ascii=False, indent=2)
+        from core import safe_io
+        safe_io.write_json(self.profile_path, current_profile)
 
     def load_prompt_context(self) -> str:
         """生成供 Agent 決策時載入的精煉個人習慣 Prompt"""

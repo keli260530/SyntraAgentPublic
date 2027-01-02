@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from core.user_profile_manager import user_profile_manager
+from core import safe_io
 
 DAILY_TOOL_SPECS: List[Dict[str, Any]] = [
     {
@@ -171,7 +172,7 @@ def organize_directory(target: str, dry_run: bool = False) -> Dict[str, Any]:
                 "moves": moves,
             })
             log_file.parent.mkdir(parents=True, exist_ok=True)
-            log_file.write_text(json.dumps(history[-10:], ensure_ascii=False, indent=2), encoding="utf-8")
+            safe_io.write_text(log_file, json.dumps(history[-10:], ensure_ascii=False, indent=2), encoding="utf-8")
 
     by_cat: Dict[str, int] = {}
     for m in moves:
@@ -211,7 +212,7 @@ def undo_last_organize() -> Dict[str, Any]:
                 restored += 1
             except Exception:
                 pass
-    log_file.write_text(json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(log_file, json.dumps(history, ensure_ascii=False, indent=2), encoding="utf-8")
     return {"ok": True, "restored_count": restored, "target": last_batch.get("target", "")}
 
 
@@ -313,8 +314,7 @@ def switch_workspace_scene(
     # 同步記錄到 user_profile
     try:
         state_file = user_profile_manager.profile_dir / "current_scene.json"
-        state_file.write_text(
-            json.dumps(
+        safe_io.write_text(state_file, json.dumps(
                 {
                     "scene": s_key,
                     "title": cfg["title"],

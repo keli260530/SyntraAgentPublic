@@ -24,6 +24,7 @@ import sys
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 KEYS_DIR = BASE_DIR / "data" / ".publisher_keys"
@@ -236,7 +237,7 @@ class HotUpdateManager:
             "signed_at": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         }
         sig_file = folder / "signature.json"
-        sig_file.write_text(json.dumps(sig_doc, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(sig_file, json.dumps(sig_doc, ensure_ascii=False, indent=2), encoding="utf-8")
         return {
             "ok": True,
             "module_id": mod_id,
@@ -415,7 +416,7 @@ class HotUpdateManager:
         if output_path:
             out_p = Path(output_path).resolve()
             out_p.parent.mkdir(parents=True, exist_ok=True)
-            out_p.write_text(json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
+            safe_io.write_text(out_p, json.dumps(bundle, ensure_ascii=False, indent=2), encoding="utf-8")
 
         return {
             "ok": True,
@@ -658,8 +659,7 @@ class HotUpdateManager:
         })
         try:
             self.update_history_path.parent.mkdir(parents=True, exist_ok=True)
-            self.update_history_path.write_text(
-                json.dumps(history[-50:], ensure_ascii=False, indent=2), encoding="utf-8"
+            safe_io.write_text(self.update_history_path, json.dumps(history[-50:], ensure_ascii=False, indent=2), encoding="utf-8"
             )
         except Exception:
             pass
@@ -692,8 +692,7 @@ class HotUpdateManager:
     def set_current_version(self, version: str) -> None:
         ver_file = self.base_dir / "data" / "version.json"
         ver_file.parent.mkdir(parents=True, exist_ok=True)
-        ver_file.write_text(
-            json.dumps(
+        safe_io.write_text(ver_file, json.dumps(
                 {"version": version, "updated_at": datetime.datetime.now(datetime.timezone.utc).isoformat()},
                 ensure_ascii=False,
                 indent=2,

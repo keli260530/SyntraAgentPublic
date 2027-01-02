@@ -9,13 +9,14 @@ Syntra 互動式首次上手引導精靈（完整 5 語系：zh_TW / zh_CN / en 
 4. 最後提供 3 個無害的一鍵示範任務，讓使用者 60 秒內看到 Agent 實際運作。
 5. 每頁皆包 QScrollArea 並自動依螢幕尺寸限制高度，杜絕小螢幕爆框。
 """
+import re
 import webbrowser
 from typing import Any, Callable, Dict, List, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QEvent, Qt, Signal
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import (
-    QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStackedWidget,
+    QApplication, QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStackedWidget,
     QVBoxLayout, QWidget
 )
 
@@ -293,6 +294,89 @@ def get_onboarding_text(key: str, lang: Optional[str] = None) -> Any:
     return ONBOARDING_TEXTS["zh_TW"].get(key, key)
 
 
+class _ButtonGrid(QWidget):
+    """一格一樣寬、依可用寬度自動決定一列放幾個。語言再增加、文字放大都不會超出視窗。"""
+
+    def __init__(self, spacing: int = 8):
+        super().__init__()
+        self._buttons: List[QPushButton] = []
+        self._cols = 0
+        self._grid = QGridLayout(self)
+        self._grid.setContentsMargins(0, 0, 0, 0)
+        self._grid.setSpacing(spacing)
+
+    def add(self, btn: QPushButton) -> None:
+        self._buttons.append(btn)
+        self._reflow()
+
+    def minimumSizeHint(self):  # 不要用目前的欄數撐住寬度，否則視窗變窄時不會重排
+        h = super().minimumSizeHint()
+        h.setWidth(max((b.sizeHint().width() for b in self._buttons), default=0))
+        return h
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._reflow()
+
+    def changeEvent(self, e):
+        super().changeEvent(e)
+        if e.type() in (QEvent.StyleChange, QEvent.FontChange):
+            self._reflow()
+
+    def _reflow(self) -> None:
+        if not self._buttons:
+            return
+        gap = self._grid.spacing()
+        cell = max(b.sizeHint().width() for b in self._buttons)
+        cols = max(1, min(len(self._buttons), (self.width() + gap) // (cell + gap)))
+        if cols == self._cols and self._grid.count() == len(self._buttons):
+            return
+        for c in range(max(self._cols, cols)):
+            self._grid.setColumnStretch(c, 1 if c < cols else 0)
+        self._cols = cols
+        for i, b in enumerate(self._buttons):
+            self._grid.addWidget(b, i // cols, i % cols)
+        self.updateGeometry()
+
+
+class _WrapButton(QPushButton):
+    """文字太長會自動換行的按鈕（QPushButton 本身不換行，會把整頁撐寬）。"""
+
+    def __init__(self):
+        super().__init__()
+        self._full = ""
+
+    def setText(self, text: str) -> None:
+        self._full = text
+        self._rewrap()
+
+    def minimumSizeHint(self):
+        h = super().minimumSizeHint()
+        h.setWidth(160)
+        return h
+
+    def resizeEvent(self, e):
+        super().resizeEvent(e)
+        self._rewrap()
+
+    def _rewrap(self) -> None:
+        room = max(120, self.width() - 40)         # 扣掉左右內距與邊框
+        fm, out = self.fontMetrics(), []
+        for line in self._full.split("\n"):
+            cur = ""
+            for part in re.findall(r"[\x21-\x7e\u00c0-\u024f\u0400-\u04ff]+\s*|\s+|.", line):
+                if cur and fm.horizontalAdvance((cur + part).rstrip()) > room:
+                    out.append(cur.rstrip())
+                    cur = part.lstrip()
+                else:
+                    cur += part
+            out.append(cur)
+        new = "\n".join(out)
+        if new != self.text():
+            super().setText(new)
+            self.updateGeometry()
+
+
 class OnboardingWizard(QDialog):
     """5 語系互動式首次上手引導精靈。"""
 
@@ -508,23 +592,15 @@ class OnboardingWizard(QDialog):
         self.s1_lang_label.setFont(QFont("Segoe UI", 10, QFont.Bold))
         lc.addWidget(self.s1_lang_label)
 
-        btn_row1 = QHBoxLayout()
-        btn_row2 = QHBoxLayout()
-        btn_row1.setSpacing(8)
-        btn_row2.setSpacing(8)
-        for idx, (code, label) in enumerate(SUPPORTED_LANGUAGES.items()):
+        grid = _ButtonGrid()
+        for code, label in SUPPORTED_LANGUAGES.items():
             btn = QPushButton(label)
             btn.setObjectName("langBtn")
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, c=code: self._select_language(c))
             self._lang_buttons[code] = btn
-            if idx < 3:
-                btn_row1.addWidget(btn)
-            else:
-                btn_row2.addWidget(btn)
-        btn_row2.addStretch()
-        lc.addLayout(btn_row1)
-        lc.addLayout(btn_row2)
+            grid.add(btn)
+        lc.addWidget(grid)
         lay.addWidget(lang_card)
 
         self.s1_tip = QLabel()
@@ -683,7 +759,7 @@ class OnboardingWizard(QDialog):
         lay.addWidget(self.s4_sub)
 
         for idx in range(3):
-            btn = QPushButton()
+            btn = _WrapButton()
             btn.setObjectName("actionCardBtn")
             btn.setCursor(Qt.PointingHandCursor)
             btn.clicked.connect(lambda _checked=False, i=idx: self._pick_demo(i))

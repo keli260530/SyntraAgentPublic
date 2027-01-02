@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 import httpx
+from core import safe_io
 
 _LOCK = threading.Lock()
 _STORE_NAME = "api_endpoints_learned.json"
@@ -88,7 +89,7 @@ def learn(key: str, base_url: str, protocol: str = "openai", company: str = "",
         p = _store_path(data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(p)
     return True
 

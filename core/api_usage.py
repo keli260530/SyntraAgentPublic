@@ -21,6 +21,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Mapping, Optional
+from core import safe_io
 
 _LOCK = threading.RLock()
 _CACHE: Dict[str, Any] = {}
@@ -55,7 +56,7 @@ def _save() -> None:
     try:
         f = _file()
         tmp = f.with_suffix(".tmp")
-        tmp.write_text(json.dumps(_load(), ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(_load(), ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(f)
     except Exception:
         pass

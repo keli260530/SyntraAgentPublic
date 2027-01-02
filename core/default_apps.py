@@ -16,6 +16,7 @@ import os
 import threading
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 BROWSER = "browser"          # 網址（http／https）
 _LOCK = threading.Lock()
@@ -55,7 +56,7 @@ def _save(data: Dict[str, Dict[str, Any]]) -> None:
     p = _store()
     p.parent.mkdir(parents=True, exist_ok=True)
     tmp = p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     os.replace(tmp, p)
 
 

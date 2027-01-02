@@ -364,7 +364,7 @@ class AgentBrain:
         if not candidates:
             return {
                 "ok": False,
-                "error": "⚠️ 尚未設定任何可用的 API Provider！請至「🔑 API Key 接入管理」新增。",
+                "error": "⚠️ 還沒接上任何 AI 模型。請到「設定 → API」貼上任一家的金鑰，或接上本機模型，再送一次。",
                 "model_used": "none",
             }
         if (preferred or "") in ("", "auto", "auto_router", "default"):

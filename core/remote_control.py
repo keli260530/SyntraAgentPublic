@@ -32,6 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional
 from urllib.parse import parse_qs, urlparse
+from core import safe_io
 
 DEFAULT_PORT = 8765
 MAX_BODY = 256 * 1024
@@ -92,7 +93,7 @@ def load_config(data_dir: Path) -> Dict[str, Any]:
         except Exception:
             pass
     else:
-        cfg_path.write_text(json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(cfg_path, json.dumps(cfg, ensure_ascii=False, indent=2), encoding="utf-8")
     token_path = d / "token.txt"
     if not token_path.exists() or not token_path.read_text(encoding="utf-8").strip():
         token_path.write_text(secrets.token_urlsafe(32), encoding="utf-8")

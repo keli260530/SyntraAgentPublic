@@ -67,12 +67,10 @@ def is_protected_file(path: PathLike) -> bool:
         return False
 
 
-def _atomic_write(path: Path, data: bytes):
+def _atomic_write(path: Path, data: bytes, backup: bool = False):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    with open(tmp, "wb") as f:
-        f.write(data)
-    os.replace(tmp, path)
+    from core import safe_io
+    safe_io.write_bytes(path, data, backup=backup)
 
 
 def write_text(path: PathLike, text: str):

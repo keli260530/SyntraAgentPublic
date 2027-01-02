@@ -17,6 +17,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from core import safe_io
 
 _CACHE_SECONDS = 300
 _cache: Dict[str, Any] = {"at": 0.0, "apps": []}
@@ -202,7 +203,7 @@ def remember_alias(query: str, real_name: str) -> None:
             return
         data[k] = v
         _ALIAS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _ALIAS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(_ALIAS_FILE, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
 

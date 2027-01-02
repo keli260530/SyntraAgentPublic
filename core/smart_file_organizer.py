@@ -22,6 +22,7 @@ import time
 import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 TOOL_SPECS: List[Dict[str, Any]] = [
     {"name": "scan_files_for_organize",
@@ -315,7 +316,7 @@ def record_decisions(decisions: List[Tuple[str, bool]], path: Optional[Path] = N
         r = prefs.setdefault(reason, {"deleted": 0, "kept": 0})
         r["deleted" if deleted else "kept"] += 1
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(prefs, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(prefs, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def pref_note(reason: str, prefs: Dict[str, Dict[str, int]]) -> str:
@@ -448,7 +449,7 @@ def _save_captions(caps: Dict[str, Any], cache: Optional[Path] = None) -> None:
     p = cache or _caption_cache_path()
     p.parent.mkdir(parents=True, exist_ok=True)
     items = list(caps.items())[-3000:]
-    p.write_text(json.dumps(dict(items), ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(dict(items), ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def _thumbnail_b64(path: Path, size: int = 768) -> str:
@@ -654,7 +655,7 @@ def _append_undo_history(folder: Path, moves: List[Dict[str, str]]) -> None:
         history.append({"timestamp": datetime.datetime.now().isoformat(timespec="seconds"),
                         "target": str(folder), "moves": moves})
         log.parent.mkdir(parents=True, exist_ok=True)
-        log.write_text(json.dumps(history[-10:], ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(log, json.dumps(history[-10:], ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
 

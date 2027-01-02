@@ -160,11 +160,15 @@ class CredentialVault:
         with self._lock:
             if not self.path.exists():
                 return {"format": VAULT_FORMAT, "entries": []}
-            try:
-                raw = secure_store.unprotect(self.path.read_bytes())
-            except secure_store.SecureStoreError as e:
-                raise VaultError(str(e)) from e
-            data = json.loads(raw.decode("utf-8"))
+            data = None
+            bak = self.path.with_name(self.path.name + ".bak")     # 本體壞掉時用備份（內容一樣有加密）
+            for p in (self.path, bak):
+                try:
+                    data = json.loads(secure_store.unprotect(p.read_bytes()).decode("utf-8"))
+                    break
+                except (secure_store.SecureStoreError, ValueError, OSError) as e:
+                    if p == bak or not bak.exists():
+                        raise VaultError(str(e)) from e
             if not isinstance(data, dict) or not isinstance(data.get("entries"), list):
                 raise VaultError("個人資訊檔案格式不正確")
             return data
@@ -174,7 +178,7 @@ class CredentialVault:
             raise VaultError("這台電腦無法使用 Windows 加密（DPAPI），為了安全不會把帳密存成明文。")
         with self._lock:
             blob = secure_store.protect(json.dumps(data, ensure_ascii=False).encode("utf-8"))
-            secure_store._atomic_write(self.path, blob)
+            secure_store._atomic_write(self.path, blob, backup=True)
 
     # ------------------------------------------------------------------ 介面用（使用者本人）
     def list_entries(self) -> List[Dict[str, Any]]:

@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Dict, Optional
 
 from core import runtime_paths as _rp
+from core import safe_io
 
 
 class ProgramDirectoryIsolationError(PermissionError):
@@ -198,7 +199,7 @@ class UserDataVault:
         with self._lock:
             safe_path.parent.mkdir(parents=True, exist_ok=True)
             tmp = safe_path.with_name(f".{safe_path.name}.{os.getpid()}.tmp")
-            tmp.write_text(json.dumps(payload, ensure_ascii=False, indent=indent), encoding="utf-8")
+            safe_io.write_text(tmp, json.dumps(payload, ensure_ascii=False, indent=indent), encoding="utf-8")
             os.replace(tmp, safe_path)
 
     def append_jsonl(self, path: Path, record: Dict[str, Any]) -> None:

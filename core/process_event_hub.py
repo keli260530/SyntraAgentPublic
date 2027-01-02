@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -36,7 +37,16 @@ GAME_KEYWORDS = {
     "palworld", "blackmyth", "wukong", "helldivers", "baldursgate",
     "fortnite", "pubg", "roblox", "steam_app", "unreal", "unity",
 }
+_TITLE_GAME_RE = re.compile(r"(?<![a-z0-9])(?:" + "|".join(re.escape(k) for k in sorted(GAME_KEYWORDS)) + r")(?![a-z0-9])")
+
+
+def title_looks_like_game(title: str) -> bool:
+    """視窗標題要整個字相符：只比對片段的話，「Community」會因為含有 unity 被當成遊戲。"""
+    return bool(_TITLE_GAME_RE.search((title or "").lower()))
+
+
 NON_GAME_FULLSCREEN = {
+    "syntra.exe",
     "chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe",
     "explorer.exe", "python.exe", "pythonw.exe", "potplayermini64.exe",
     "potplayer.exe", "vlc.exe", "mpv.exe", "powerpnt.exe",
@@ -102,6 +112,13 @@ class ProcessEventHub:
 
     # ------------------------------------------------------------------ 查詢
     def is_gaming(self) -> bool:
+        """前景是不是遊戲。背景監看只有裝了防毒模組才會啟動；沒啟動時在這裡當場查（2 秒內不重查），
+        否則一般使用者的「遊戲中不打擾」永遠不會生效。"""
+        if not self._active:
+            now = time.time()
+            if now >= self._next_game_check:
+                self._next_game_check = now + self.GAME_CHECK_SECONDS
+                self._refresh_game_state()
         return self._gaming
 
     def is_protected(self, pid: int) -> bool:
@@ -241,8 +258,8 @@ class ProcessEventHub:
 
     def _refresh_game_state(self) -> None:
         pid, name, title, fullscreen = self._foreground()
-        is_game = bool(pid) and name not in NON_GAME_FULLSCREEN and (
-            fullscreen or any(k in name or k in title for k in GAME_KEYWORDS)
+        is_game = bool(pid) and pid != os.getpid() and name not in NON_GAME_FULLSCREEN and (
+            fullscreen or any(k in name for k in GAME_KEYWORDS) or title_looks_like_game(title)
         )
         with self._lock:
             if is_game:

@@ -274,6 +274,8 @@ class LineBridge:
         except OSError as e:
             self._set_status("error", f"開通道失敗：{e}")
             return
+        from core.process_utils import DieWithMe
+        self._tunnel_guard = DieWithMe(self._tunnel)       # Syntra 被強制關閉時，對外通道也要立刻關掉
         deadline = time.time() + 60
         url = ""
         out = self._tunnel.stdout
