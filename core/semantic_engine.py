@@ -88,7 +88,7 @@ class NeuralOllamaEmbeddingProvider(EmbeddingProvider):
 
     @property
     def keep_alive(self) -> str:
-        return os.environ.get("SYNTRA_EMBED_KEEP_ALIVE", "30m")
+        return os.environ.get("SYNTRA_EMBED_KEEP_ALIVE", "2m")
 
     def resolve_model_name(self, force_refresh: bool = False) -> str:
         explicit = (os.environ.get("SYNTRA_EMBED_MODEL") or "").strip()

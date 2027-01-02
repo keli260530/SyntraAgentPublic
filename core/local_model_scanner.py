@@ -94,6 +94,9 @@ def _parse_models(kind: str, data: Any) -> List[str]:
     return result
 
 
+from core.error_reports import traced as _traced
+
+
 class LocalModelScanner:
     def __init__(self, data_dir: Optional[Path] = None, timeout: float = 1.5):
         from core import runtime_paths as _rp_user  # 使用者資料放「文件\Syntra」
@@ -115,6 +118,7 @@ class LocalModelScanner:
             return None
         return {**ep, "models": models}
 
+    @_traced("尋找本機模型服務", lambda r: {"找到": len(r)})
     async def scan(self) -> List[Dict[str, Any]]:
         """探測所有本地端點，回傳有在運作且有模型的服務清單"""
         async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, verify=False) as client:
