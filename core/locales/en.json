@@ -3531,5 +3531,8 @@
 "❌ 無法清洗：{0}": "❌ Could not clean the file: {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Removing dangerous content from the file (the original is not changed)…",
 "🧼 檔案清洗與沙箱": "🧼 File cleaning & sandbox",
-"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Less than 2 GB of disk space left. Recording stopped automatically and was saved."
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Less than 2 GB of disk space left. Recording stopped automatically and was saved.",
+"還沒接上 AI 模型": "No AI model connected yet",
+"去接模型": "Connect a model",
+"要先接上一個 AI 模型，Syntra 才能做事。\n\n到設定貼上任一家的 API 金鑰，或接上本機模型就可以了。你打的內容會留在輸入框。": "Syntra needs an AI model before it can do anything.\n\nPaste an API key from any provider in Settings, or connect a local model. What you typed stays in the input box."
 }

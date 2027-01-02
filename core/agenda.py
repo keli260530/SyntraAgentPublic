@@ -22,6 +22,7 @@ import threading
 import uuid
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Tuple
+from core import safe_io
 
 _LOCK = threading.RLock()
 _WEEKDAYS = ["一", "二", "三", "四", "五", "六", "日"]
@@ -138,25 +139,17 @@ def load_events() -> List[Dict[str, Any]]:
     p = _store_path()
     with _LOCK:
         try:
-            data = json.loads(p.read_text(encoding="utf-8"))
-            return data.get("events", []) if isinstance(data, dict) else []
-        except FileNotFoundError:
-            return []
-        except Exception:
-            # 壞掉的檔案留一份備份再從空的開始，別讓整個功能掛掉
-            try:
-                p.replace(p.with_suffix(".broken.json"))
-            except Exception:
-                pass
+            # 壞掉時用備份救回；救不回來也會把壞檔改名留著，再從空的開始
+            data = safe_io.load_json(p, lambda d: isinstance(d, dict))
+            return (data or {}).get("events", [])
+        except OSError:
             return []
 
 
 def save_events(events: List[Dict[str, Any]]) -> None:
     p = _store_path()
     with _LOCK:
-        tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"version": 1, "events": events}, ensure_ascii=False, indent=1), encoding="utf-8")
-        os.replace(tmp, p)
+        safe_io.write_json(p, {"version": 1, "events": events}, indent=1, backup=True)
 
 
 # ───────────────────────── 時間解析 ─────────────────────────
@@ -748,7 +741,7 @@ def due_reminders(now: Optional[_dt.datetime] = None, grace_minutes: int = 60) -
         if out:
             # 只留最近 500 筆，免得檔案越長越大
             tmp = state_p.with_suffix(".tmp")
-            tmp.write_text(json.dumps(sorted(sent)[-500:]), encoding="utf-8")
+            safe_io.write_text(tmp, json.dumps(sorted(sent)[-500:]), encoding="utf-8")
             os.replace(tmp, state_p)
         return out
 
@@ -884,7 +877,7 @@ def _do_delete(args: Dict[str, Any]) -> str:
             have = {e.get("id") for e in events}
             back = [e for e in last.get("events", []) if e.get("id") not in have]
             save_events(events + back)
-            _trash_path().write_text(json.dumps(batches[-20:], ensure_ascii=False), encoding="utf-8")
+            safe_io.write_text(_trash_path(), json.dumps(batches[-20:], ensure_ascii=False), encoding="utf-8")
         return f"已復原 {len(back)} 個行程：" + "、".join(f"「{e['title']}」" for e in back)
     ids = {str(x) for x in (args.get("ids") or ([args["id"]] if args.get("id") else []))}
     if not ids:
@@ -899,7 +892,7 @@ def _do_delete(args: Dict[str, Any]) -> str:
         except Exception:
             batches = []
         batches.append({"at": _now().strftime("%Y-%m-%dT%H:%M"), "events": gone})
-        _trash_path().write_text(json.dumps(batches[-20:], ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(_trash_path(), json.dumps(batches[-20:], ensure_ascii=False), encoding="utf-8")
         save_events([e for e in events if e.get("id") not in ids])
     return f"已刪除 {len(gone)} 個行程：" + "、".join(f"「{e['title']}」" for e in gone) + "（刪錯可用 undo=true 復原）"
 

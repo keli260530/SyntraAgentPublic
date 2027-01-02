@@ -33,6 +33,7 @@ from . import app_atlas, app_knowledge
 logger = logging.getLogger(__name__)
 
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 _LEARNING_DIR = _rp_user.writable_data_dir("app_learning")
 _SNAPSHOT_FILE = _LEARNING_DIR / "installed_snapshot.json"
 _PROFILES_FILE = _LEARNING_DIR / "app_profiles.json"
@@ -92,7 +93,7 @@ def _save_json(path: Path, data: Any) -> None:
     with _JSON_IO_LOCK:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(f".{os.getpid()}.{threading.get_ident()}.tmp")
-        tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, path)
 
 
@@ -1746,8 +1747,60 @@ def _model_config_signature(am) -> str:
     return hashlib.sha256("|".join(sorted(parts)).encode("utf-8")).hexdigest()
 
 
+def _local_get(base_url: str, path: str, timeout: float = 2.5) -> Optional[Dict[str, Any]]:
+    from . import local_model_profile as lmp
+    return lmp._get_json(f"{lmp._ollama_root(base_url)}{path}", timeout)
+
+
+def _local_model_listed(provider: Dict[str, Any]) -> bool:
+    """本機模型只問「服務有沒有開、模型在不在」，不送對話：一送對話就會把整個模型（常常 5～20 GB）
+    載進記憶體。以前每次開 Syntra 都會這樣，使用者什麼都沒做，記憶體就被吃到九成。"""
+    data = _local_get(str(provider.get("base_url") or ""), "/v1/models")
+    have = {str(m.get("id") or "") for m in (data or {}).get("data") or [] if isinstance(m, dict)}
+    want = [str(m) for m in provider.get("models") or []]
+    return bool(have) and (not want or any(m in have or f"{m}:latest" in have for m in want))
+
+
+def _enabled_providers(brain) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """（雲端, 本機）兩份啟用中的服務商。"""
+    from .api_manager import is_local_endpoint
+    am = getattr(brain, "api_manager", None) if brain is not None else None
+    cloud, local = [], []
+    for p in getattr(am, "providers", []) or []:
+        if not p.get("enabled", True):
+            continue
+        if is_local_endpoint(p.get("base_url", "")):
+            local.append(p)
+        elif str(p.get("api_key") or "").strip():
+            cloud.append(p)
+    return cloud, local
+
+
+def _local_model_wont_fit(brain) -> str:
+    """只接了本機模型、它還沒載入、而且剩下的記憶體放不下時，背景工作先不要叫醒它。回傳原因，空字串＝可以。"""
+    try:
+        import psutil
+        cloud, local = _enabled_providers(brain)
+        if cloud or not local:
+            return ""
+        sizes = []
+        for p in local:
+            names = {str(m) for m in p.get("models") or []}
+            base = str(p.get("base_url") or "")
+            hit = lambda m: {str(m.get("name") or ""), str(m.get("model") or "")} & names   # noqa: E731
+            if any(hit(m) for m in (_local_get(base, "/api/ps") or {}).get("models") or []):
+                return ""      # 使用者自己已經在用，不會再多吃
+            sizes += [int(m.get("size") or 0) for m in (_local_get(base, "/api/tags") or {}).get("models") or [] if hit(m)]
+        sizes = [s for s in sizes if s]
+        if sizes and psutil.virtual_memory().available < min(sizes) * 1.2 + 2 * 1024 ** 3:
+            return "剩下的記憶體放不下本機模型，等空出來再學。"
+    except Exception:
+        pass
+    return ""
+
+
 async def ensure_model_working(brain, timeout: float = 45.0) -> bool:
-    """有設定還不夠：實際送一次請求，至少一個模型真的有回應才算接好。結果依設定快取。"""
+    """有設定還不夠：雲端模型實際送一次請求，有回應才算接好；本機模型只確認服務有開、模型還在。結果依設定快取。"""
     if not model_ready(brain):
         return False
     am = getattr(brain, "api_manager", None) if brain is not None else None
@@ -1760,11 +1813,13 @@ async def ensure_model_working(brain, timeout: float = 45.0) -> bool:
         ttl = _MODEL_OK_TTL if _MODEL_CHECK["ok"] else _MODEL_FAIL_TTL
         if now - float(_MODEL_CHECK["ts"]) < ttl:
             return bool(_MODEL_CHECK["ok"])
-    from .api_manager import is_local_endpoint
-    candidates = [p for p in (getattr(am, "providers", []) or []) if p.get("enabled", True)
-                  and (str(p.get("api_key") or "").strip() or is_local_endpoint(p.get("base_url", "")))]
+    cloud, local = _enabled_providers(brain)
     ok = False
-    for p in candidates:
+    for p in local:
+        if await asyncio.to_thread(_local_model_listed, p):
+            ok = True
+            break
+    for p in ([] if ok else cloud):
         try:
             res = await asyncio.wait_for(tester(p["id"]), timeout=timeout)
             if isinstance(res, dict) and res.get("ok"):
@@ -2239,7 +2294,7 @@ def _disk_busy(sample_sec: float = 1.0) -> bool:
         return False
 
 
-def _live_test_budget(data_dir: Optional[Path] = None) -> Tuple[bool, str]:
+def _live_test_budget(data_dir: Optional[Path] = None, brain=None) -> Tuple[bool, str]:
     """背景實測什麼時候可以開始：使用者離開滿 2 分鐘，而且上次因使用者回來而暫停也已過 2 分鐘。"""
     wait = _learn_idle_wait()
     idle = _human_idle_seconds()
@@ -2248,19 +2303,32 @@ def _live_test_budget(data_dir: Optional[Path] = None) -> Tuple[bool, str]:
     paused_at = float(load_state(data_dir).get("user_pause_ts") or 0)
     if time.time() - paused_at < wait:
         return False, "剛才使用者回來用電腦而暫停，滿 2 分鐘後才繼續。"
-    hw = _hardware_not_ready()
+    hw = _hardware_not_ready() or _local_model_wont_fit(brain)
     if hw:
         return False, hw
     return True, ""
 
 
+LEARN_MAX_MEMORY_PERCENT = 85   # 記憶體已經很滿就不再開軟體
 LEARN_MAX_CPU_PERCENT = 50   # 整台電腦 CPU 超過這個就先不學（使用者可能在背景轉檔、算圖、跑更新）
+
+
+def _gaming_now() -> bool:
+    try:
+        from .process_event_hub import process_hub
+        return bool(process_hub.is_gaming())
+    except Exception:
+        return False
 
 
 def _hardware_not_ready() -> str:
     """筆電用電池時不學（長時間背景開軟體很耗電、會熱）；CPU 本來就很忙時不學。回傳原因，空字串＝可以。"""
+    if _gaming_now():
+        return "正在玩遊戲，結束後再學。"
     try:
         import psutil
+        if psutil.virtual_memory().percent > LEARN_MAX_MEMORY_PERCENT:
+            return "電腦的記憶體快滿了，等空出來再學。"
         bat = psutil.sensors_battery()
         if bat is not None and not bat.power_plugged:
             return "電腦正在用電池，插上電源後才學軟體。"
@@ -2307,7 +2375,7 @@ async def run_idle_test_worker(
     throttle=True（預設）：使用者離開滿 2 分鐘才開始、中途回來就暫停並再等 2 分鐘、硬碟忙就跳過；
     閒置期間一個接一個盡快做完，不限每天幾個。max_per_run=0 代表不限。"""
     if throttle and _learn_idle_wait() > 0 and not auto_learning_paused(data_dir) and not _IDLE_WORKER_STATE["busy"]:
-        ok_budget, why = _live_test_budget(data_dir)
+        ok_budget, why = await asyncio.to_thread(_live_test_budget, data_dir, brain)
         _LEARN_WAIT.update(reason=why, ts=time.time())
         if not ok_budget:
             return {"ok": True, "tested": 0, "remaining": has_pending_test_queue(data_dir), "throttled": why,
@@ -3414,8 +3482,9 @@ async def check_new_apps_on_startup_or_turn(
         return {"ok": False, "waiting_for_model": True, "message": NO_MODEL_MESSAGE}
     if auto_learning_paused(data_dir):
         return None   # 使用者暫停了自動學軟體：不掃描、不跳詢問
-    if not await ensure_model_working(brain):
-        return {"ok": False, "waiting_for_model": True, "model_broken": True, "message": MODEL_BROKEN_MESSAGE}
+    from .yield_resources import under_pressure
+    if _gaming_now() or under_pressure():
+        return None   # 正在玩遊戲或電腦吃緊：不掃描、不碰模型，下次開啟或下一輪對話再看
     state = load_state(data_dir)
     now = time.time()
     # 被動偵測：只有登錄檔／開始功能表／桌面真的有安裝、移除、更新的變動才重新比對；沒變動就一個檔案都不讀
@@ -3425,6 +3494,9 @@ async def check_new_apps_on_startup_or_turn(
             return None
         if not sig and now - float(state.get("last_scan_ts") or 0.0) < APP_RESCAN_INTERVAL_SEC:
             return None
+    # 真的有東西要比對才確認模型能用（以前每次開啟都先測，白白叫醒模型）
+    if not await ensure_model_working(brain):
+        return {"ok": False, "waiting_for_model": True, "model_broken": True, "message": MODEL_BROKEN_MESSAGE}
     diff = await asyncio.to_thread(_gently(detect_unmapped_or_new_apps), True, scanner, data_dir)
     declined = set(state.get("declined_keys") or [])
     state["last_scan_ts"] = now

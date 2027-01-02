@@ -25,6 +25,7 @@ from . import app_playbooks
 from .app_experience import similarity
 
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 _DATA_DIR = _rp_user.writable_data_dir("app_knowledge")
 MAX_NOTES_PER_APP = 60
 MAX_HELP_CHARS = 8_000
@@ -86,7 +87,7 @@ def load(app: str, data_dir: Optional[Path] = None) -> Dict[str, Any]:
 def _save(kb: Dict[str, Any], data_dir: Optional[Path]) -> None:
     p = _path(kb["app"], data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(kb, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(kb, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def save_help(app: str, source: str, text: str, data_dir: Optional[Path] = None) -> Dict[str, Any]:

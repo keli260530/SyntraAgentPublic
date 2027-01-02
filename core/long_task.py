@@ -14,6 +14,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional
+from core import safe_io
 
 TOOL_NAME = "declare_long_running_task"
 TOOL_SPEC: Dict[str, Any] = {
@@ -62,7 +63,7 @@ def mark_slow(tools: Iterable[str], idle_seconds: float = 0.0, data_dir: Optiona
             r["last"] = time.strftime("%Y-%m-%d %H:%M:%S")
         p = _path(data_dir)
         p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+        safe_io.write_text(p, json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
 def is_slow(tool: str, data_dir: Optional[Path] = None) -> bool:

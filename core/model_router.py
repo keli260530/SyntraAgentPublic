@@ -649,11 +649,18 @@ class ModelRouter:
         # ★ 使用者指定模型 → 嚴格鎖定
         if pref and pref not in ("auto", "auto_router", "default"):
             target = self._strict_target(catalog, pref)
+            if target is not None and not target.get("has_key", True) and not any(
+                    m.get("has_key", True) for m in catalog):
+                return []
             if target is not None:
                 return [make(target, f"🔒 使用者指定模型：{target['display_name']}", strict=True)]
 
         # ★ 自動模式 → 難度分工
-        pool = [m for m in catalog if m.get("has_key")] or list(catalog)
+        # 內建的模型名單沒有填金鑰就不能用：一個能用的都沒有時回空清單，由呼叫端說「還沒接模型」，
+        # 不要拿沒金鑰的逐一去連（全部失敗後還叫使用者「稍等再試」，會誤導人）
+        pool = [m for m in catalog if m.get("has_key", True)]
+        if not pool:
+            return []
         try:  # 額度用完、還沒到恢復時間的模型／服務商先不排（全部都在暫停時才保留當最後手段）
             from . import quota_cooldown as _qc
             pool = [m for m in pool if _qc.is_available(m["full_id"])] or pool

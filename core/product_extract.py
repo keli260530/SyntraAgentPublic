@@ -22,6 +22,7 @@ import subprocess
 import time
 import urllib.parse
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 TOOL_SPECS = [{
     "name": "extract_products",
@@ -848,7 +849,7 @@ def remember_search_template(page_url: str, tpl: str) -> None:
         if data.get(host) != tpl:
             data[host] = tpl
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+            safe_io.write_text(path, json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
     except Exception:  # noqa: BLE001
         pass
 

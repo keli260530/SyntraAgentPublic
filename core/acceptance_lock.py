@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
+from core import safe_io
 
 DEFAULT_CHECKS, MIN_CHECKS, MAX_CHECKS = 3, 1, 10
 MAX_TESTS = 20
@@ -76,7 +77,7 @@ def _save() -> None:
         d = _dir()
         d.mkdir(parents=True, exist_ok=True)
         tmp = d / "locks.tmp"
-        tmp.write_text(json.dumps(_locks or {}, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(_locks or {}, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, d / "locks.json")
     except OSError:
         pass

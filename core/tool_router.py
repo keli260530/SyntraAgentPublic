@@ -35,6 +35,7 @@ from . import semantic_intent as _si
 
 ROOT = Path(__file__).resolve().parent.parent
 from core import runtime_paths as _rp_user  # 使用者資料一律放「文件\Syntra」，不放程式資料夾
+from core import safe_io
 DATA_DIR = _rp_user.writable_data_dir("tool_router")  # 依使用者用法訓練出來的模型與使用紀錄
 MODEL_PATH = DATA_DIR / "model.npz"
 META_PATH = DATA_DIR / "model.json"
@@ -181,7 +182,7 @@ def save_model(W, b, mu, labels: List[str], meta: Dict[str, Any]) -> None:
     tmp = MODEL_PATH.with_suffix(".tmp.npz")
     np.savez_compressed(tmp, W=W.astype(np.float16), b=b.astype(np.float32), mu=mu.astype(np.float32))
     os.replace(tmp, MODEL_PATH)
-    META_PATH.write_text(json.dumps({**meta, "labels": labels, "embed_model": _active_embed_model()},
+    safe_io.write_text(META_PATH, json.dumps({**meta, "labels": labels, "embed_model": _active_embed_model()},
                                     ensure_ascii=False, indent=2), encoding="utf-8")
     _state["mtime"] = None
 
@@ -413,7 +414,7 @@ def load_examples(specs: List[Dict[str, Any]], include_usage: bool = True, usage
             out.append({"text": item["text"], "tools": tools, "weight": 1.0, "source": "seed"})
     if include_usage and USAGE_PATH.exists():
         rows = []
-        for line in USAGE_PATH.read_text(encoding="utf-8").splitlines():
+        for line in USAGE_PATH.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 rows.append(json.loads(line))
             except Exception:

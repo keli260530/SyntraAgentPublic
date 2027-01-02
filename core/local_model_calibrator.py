@@ -17,6 +17,7 @@ import json
 import re
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
+from core import safe_io
 
 
 _SMALL_PARAM_RE = re.compile(r"(?:^|[:\-_])(\d+(?:\.\d+)?)b(?:$|[:\-_])", re.IGNORECASE)
@@ -65,7 +66,7 @@ class LocalModelCalibrator:
     def _save(self, state: Dict[str, Any]) -> None:
         self.store_path.parent.mkdir(parents=True, exist_ok=True)
         tmp = self.store_path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
         tmp.replace(self.store_path)
 
     def get_record(self, model_id: str) -> Optional[Dict[str, Any]]:

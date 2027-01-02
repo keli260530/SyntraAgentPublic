@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 import httpx
+from core import safe_io
 
 # 固定探測清單：port 必須與 security_guard.validate_api_provider 放行的本地 port (11434 / 1234 / 8080) 一致
 LOCAL_ENDPOINTS: List[Dict[str, str]] = [
@@ -116,7 +117,7 @@ class LocalModelScanner:
 
     async def scan(self) -> List[Dict[str, Any]]:
         """探測所有本地端點，回傳有在運作且有模型的服務清單"""
-        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False) as client:
+        async with httpx.AsyncClient(timeout=self.timeout, trust_env=False, verify=False) as client:
             results = await asyncio.gather(*(self._probe(client, ep) for ep in LOCAL_ENDPOINTS))
         return [r for r in results if r]
 
@@ -185,6 +186,5 @@ class LocalModelScanner:
         dismissed = self._load_dismissed()
         ek = endpoint_key(service["base_url"])
         dismissed.update(f"{ek}|{m}" for m in models)
-        self.dismissed_path.write_text(
-            json.dumps(sorted(dismissed), ensure_ascii=False, indent=2), encoding="utf-8"
+        safe_io.write_text(self.dismissed_path, json.dumps(sorted(dismissed), ensure_ascii=False, indent=2), encoding="utf-8"
         )

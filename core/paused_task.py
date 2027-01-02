@@ -14,6 +14,7 @@ import time
 from contextvars import ContextVar
 from pathlib import Path
 from typing import Any, Callable, Dict, Optional, Tuple
+from core import safe_io
 
 KEEP_SECONDS = 2 * 3600
 _RESUME = "需要的設定已經打開了，請接著做剛才的任務："
@@ -40,7 +41,7 @@ def _write(session_id: str, d: Dict[str, Any]) -> None:
     try:
         p.parent.mkdir(parents=True, exist_ok=True)
         tmp = p.with_suffix(".tmp")
-        tmp.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+        safe_io.write_text(tmp, json.dumps(d, ensure_ascii=False), encoding="utf-8")
         tmp.replace(p)
     except OSError:
         pass

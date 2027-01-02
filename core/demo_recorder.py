@@ -23,6 +23,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
+from core import safe_io
 
 VK_LBUTTON, VK_RETURN, VK_TAB, VK_ESCAPE = 0x01, 0x0D, 0x09, 0x1B
 _KEYS = {VK_RETURN: "{Enter}", VK_TAB: "{Tab}", VK_ESCAPE: "{Esc}"}
@@ -234,7 +235,7 @@ def save_playbook(pb: Dict[str, Any], data_dir: Optional[Path] = None) -> Path:
     d = Path(data_dir or _data_dir())
     d.mkdir(parents=True, exist_ok=True)
     p = d / (_slug(pb["name"]) + ".json")
-    p.write_text(json.dumps(pb, ensure_ascii=False, indent=1), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(pb, ensure_ascii=False, indent=1), encoding="utf-8")
     return p
 
 

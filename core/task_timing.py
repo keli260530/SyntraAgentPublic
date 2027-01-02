@@ -20,6 +20,7 @@ import threading
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional
+from core import safe_io
 
 _LOCK = threading.Lock()
 _KEEP = 30                       # 每個工具／模型保留最近幾次
@@ -54,7 +55,7 @@ def load(data_dir: Optional[Path] = None) -> Dict[str, Any]:
 def _save(d: Dict[str, Any], data_dir: Optional[Path] = None) -> None:
     p = _path(data_dir)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
+    safe_io.write_text(p, json.dumps(d, ensure_ascii=False), encoding="utf-8")
 
 
 def _median(xs: List[float]) -> Optional[float]:

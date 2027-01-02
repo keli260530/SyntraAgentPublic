@@ -3531,5 +3531,8 @@
 "❌ 無法清洗：{0}": "❌ Impossible de nettoyer le fichier : {0}",
 "正在清除檔案裡的危險內容（原檔不會被改動）…": "Suppression du contenu dangereux du fichier (l’original n’est pas modifié)…",
 "🧼 檔案清洗與沙箱": "🧼 Nettoyage de fichiers et bac à sable",
-"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Moins de 2 Go d’espace disque. L’enregistrement a été arrêté et sauvegardé automatiquement."
+"硬碟剩不到 2 GB，已自動停止錄影並存檔。": "Moins de 2 Go d’espace disque. L’enregistrement a été arrêté et sauvegardé automatiquement.",
+"還沒接上 AI 模型": "Aucun modèle d’IA connecté",
+"去接模型": "Connecter un modèle",
+"要先接上一個 AI 模型，Syntra 才能做事。\n\n到設定貼上任一家的 API 金鑰，或接上本機模型就可以了。你打的內容會留在輸入框。": "Syntra a d’abord besoin d’un modèle d’IA.\n\nCollez la clé API du fournisseur de votre choix dans les paramètres ou connectez un modèle local. Votre texte reste dans le champ de saisie."
 }
