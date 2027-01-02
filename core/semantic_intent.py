@@ -30,7 +30,7 @@ OLLAMA_EMBED_URL = os.environ.get("SYNTRA_EMBED_URL") or f"{_rp.ollama_base_url(
 _EXPLICIT_EMBED_MODEL = (os.environ.get("SYNTRA_EMBED_MODEL") or "").strip()
 OLLAMA_EMBED_MODEL = _EXPLICIT_EMBED_MODEL or "bge-m3"
 _EMBED_TIMEOUT = float(os.environ.get("SYNTRA_EMBED_TIMEOUT", "15"))
-_EMBED_KEEP_ALIVE = os.environ.get("SYNTRA_EMBED_KEEP_ALIVE", "30m")
+_EMBED_KEEP_ALIVE = os.environ.get("SYNTRA_EMBED_KEEP_ALIVE", "2m")
 
 # 意圖類別原型描述（語意空間錨點）
 INTENT_PROTOTYPES: Dict[str, List[str]] = {

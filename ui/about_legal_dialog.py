@@ -66,7 +66,7 @@ class AboutLegalDialog(QDialog):
             "<b>圖形介面</b>：PySide6（Qt for Python）與 Qt 6，採 LGPL-3.0 授權；條款見 licenses 資料夾與「第三方授權聲明」。<br><br>"
             "<b>你的資料會去哪裡</b>：設定、記憶與紀錄存放在你電腦的「文件\\Syntra」。"
             "執行任務時，AI 需要看的畫面截圖、檔案內容與對話會傳給<b>你自己選用的模型服務商</b>"
-            "（依該服務商的隱私政策處理；使用本機模型則不會離開電腦）。Syntra 不內建任何遙測或廣告追蹤。"
+            "（依該服務商的隱私政策處理；使用本機模型則不會離開電腦）。Syntra 沒有廣告追蹤；只有你同意時，才會把去除個人資料的錯誤紀錄傳給開發者。"
             "兌換 DLC 時只會送出兌換碼與一組隨機的匿名安裝代號。"
             "檢查軟體更新、下載最新版條款時只會從官網和 GitHub 下載，不會送出你的任何資料。<br><br>"
             f"<b>年齡限制</b>：使用者須年滿 {MIN_AGE} 歲；未成年人須取得法定代理人（家長或監護人）同意後使用。"
@@ -80,6 +80,9 @@ class AboutLegalDialog(QDialog):
                        "請只在自己的或取得授權的環境進行。")
         rules.setWordWrap(True)
         lay.addWidget(rules)
+
+        from ui.error_report_ui import ErrorReportGroup
+        lay.addWidget(ErrorReportGroup(self))
 
         row = QHBoxLayout()
         # 直接在程式裡看（內建一份，背景自動抓官網最新版）；沒網路也看得到

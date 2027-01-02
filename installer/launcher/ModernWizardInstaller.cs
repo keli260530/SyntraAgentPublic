@@ -39,6 +39,8 @@ internal class ModernWizardForm : Form
     private CheckBox chkLaunchNow;
     private CheckBox chkAgreeTerms;
     private bool optAgreeTerms = false;
+    private bool optErrorReports = true;      // 另外一格，可以取消；選擇會帶進 Syntra
+    private CheckBox chkErrorReports;
     private const string SITE_URL = "https://syntraagent.keli260530.workers.dev";
 
     private string installPath;
@@ -58,7 +60,7 @@ internal class ModernWizardForm : Form
     private void InitializeComponents()
     {
         this.Text = "Syntra Agent 安裝程式 (V1.000 · MIT)";
-        this.Size = new Size(600, 540);
+        this.Size = new Size(600, 660);
         this.StartPosition = FormStartPosition.CenterScreen;
         this.FormBorderStyle = FormBorderStyle.FixedDialog;
         this.MaximizeBox = false;
@@ -365,6 +367,29 @@ internal class ModernWizardForm : Form
             };
             contentPanel.Controls.Add(chkAgreeTerms);
             contentPanel.Controls.Add(lnkLegal);
+
+            // 錯誤回報跟條款分開：不同意也能安裝
+            chkErrorReports = new CheckBox
+            {
+                Text = "同意自動回報錯誤，幫助我們更快修好（可以不勾，之後也能在設定更改）",
+                Checked = optErrorReports,
+                Location = new Point(24, 362),
+                AutoSize = true,
+                ForeColor = Color.White,
+                AccessibleName = "同意自動回報錯誤"
+            };
+            chkErrorReports.CheckedChanged += (s, e) => { optErrorReports = chkErrorReports.Checked; };
+            Label lblErrorReports = new Label
+            {
+                Text = "會傳送：錯誤類型、程式位置、出錯前的操作步驟（選了哪個模型、用了什麼工具）與當時的系統狀態（版本、CPU、記憶體）。\n"
+                     + "不會傳送：對話、檔案與檔名、網址、API 金鑰、帳號和電腦名稱。本機保存 30 天、伺服器 90 天後自動刪除。",
+                Location = new Point(42, 388),
+                Size = new Size(512, 84),
+                ForeColor = Color.FromArgb(203, 213, 225),
+                Font = new Font("Microsoft JhengHei UI", 8.5F)
+            };
+            contentPanel.Controls.Add(chkErrorReports);
+            contentPanel.Controls.Add(lblErrorReports);
             btnNext.Enabled = optAgreeTerms;
         }
         else if (step == 1)
@@ -554,6 +579,7 @@ internal class ModernWizardForm : Form
 
             UpdateProgress("正在寫入安裝組態...", 85);
             Installer.SaveConfiguration(installPath, optLicenseKey);
+            Installer.SaveErrorReportChoice(installPath, optErrorReports);
 
             // 不論有沒有勾開始功能表，一律註冊解除安裝（有安裝就要能卸乾淨）
             UpdateProgress("正在註冊解除安裝資訊...", 88);
@@ -861,6 +887,22 @@ internal static class Installer
             string safeKey = (licenseKey ?? "").Replace("\\", "").Replace("\"", "");
             string json = "{\r\n  \"install_version\": \"1.0.0\",\r\n  \"edition\": \"mit-core\",\r\n  \"license_token\": \"" + safeKey + "\"\r\n}\r\n";
             File.WriteAllText(configFile, json, Encoding.UTF8);
+        }
+        catch { }
+    }
+
+    // 要跟 core/error_reports.py 的 NOTICE_VERSION 一致（測試會檢查）
+    public const string ERROR_NOTICE_VERSION = "2027-01-02";
+
+    /// <summary>把使用者在安裝畫面的選擇留給 Syntra；靜默更新不會呼叫，所以不會改掉原本的選擇。</summary>
+    public static void SaveErrorReportChoice(string installPath, bool agreed)
+    {
+        try
+        {
+            string dir = Path.Combine(installPath, "data");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(Path.Combine(dir, "error_report_choice.json"),
+                "{\"agreed\": " + (agreed ? "true" : "false") + ", \"notice\": \"" + ERROR_NOTICE_VERSION + "\"}", new UTF8Encoding(false));
         }
         catch { }
     }

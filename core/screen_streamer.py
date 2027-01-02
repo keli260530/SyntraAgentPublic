@@ -154,6 +154,7 @@ class ScreenStreamer(QObject):
         self._gate_timer.timeout.connect(self._poll_capture_gate)
         self._capture_allowed = threading.Event()
         self._stop_evt = threading.Event()
+        self._release_evt = threading.Event()      # 沒人在看了：馬上關掉擷取通道
         self._state_lock = threading.Lock()
         self._worker_thread: Optional[threading.Thread] = None
         self._pinned_session: Optional[Any] = None
@@ -199,6 +200,11 @@ class ScreenStreamer(QObject):
         if t is not None and t.is_alive() and t is not threading.current_thread():
             t.join(timeout=1.5)
         self._release_pinned_session(stop_if_unused=True)
+
+    def release_when_idle(self) -> None:
+        """沒人在看預覽：請背景執行緒馬上關掉擷取通道（通道開著時，就算不取畫面也會用到顯示卡）。"""
+        if self._pinned_session is not None:
+            self._release_evt.set()
 
     def start_recording(self) -> Path:
         if not self.is_streaming:
@@ -316,6 +322,10 @@ class ScreenStreamer(QObject):
             is_rec = self.recorder.is_recording
             if not is_rec and not self._capture_allowed.is_set():
                 # 閒置超過 3 秒自動釋放釘選的 WGC Session（零 GPU 佔用）
+                if self._release_evt.is_set():
+                    self._release_evt.clear()
+                    self._release_pinned_session(stop_if_unused=True)
+                    idle_since = None
                 if self._pinned_session is not None:
                     now = time.monotonic()
                     if idle_since is None:
@@ -327,6 +337,7 @@ class ScreenStreamer(QObject):
                 continue
 
             idle_since = None
+            self._release_evt.clear()
             t0 = time.monotonic()
             with self._state_lock:
                 hwnd = self.target_hwnd

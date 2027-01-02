@@ -381,6 +381,7 @@ class AgentBrain:
         # 餘額只付得起較短回覆的模型：不先用（會截斷複雜任務），其他模型全部失敗才拿來當最後手段
         short_budget: List[Tuple[int, Dict[str, Any]]] = []
         hit_attempt_cap = False
+        local_stopped = ""             # 本機模型連續失敗，後面的本機模型都沒試
         partial = ""                   # 回答寫到一半斷掉時已經顯示出去的文字：交給下一個模型接著寫
         size_tokens = _rough_tokens(messages, tools)
         for idx, candidate in enumerate(candidates):
@@ -428,6 +429,15 @@ class AgentBrain:
                     and idx < len(candidates) - 1:
                 errors.append(f"[{full_id}]: 剛才太久沒回應，先跳過")
                 continue
+
+            # 本機模型剛才失敗過：不要把使用者裝的一個個全載入，會把記憶體塞爆
+            if not candidate.get("strict_locked") and self.model_router.is_local_item(candidate.get("item") or {}):
+                from . import local_model_release as _lmr
+                why_not = await asyncio.to_thread(_lmr.may_try, base_url, model_id)
+                if why_not:
+                    local_stopped = why_not
+                    errors.append(f"[{full_id}]: {why_not}，先跳過")
+                    continue
 
             # 這段對話放不進它的記憶容量：先跳過（最後一個候選和使用者指定的照試）
             _ctx = int(((candidate.get("item") or {}).get("meta") or {}).get("context") or 0)
@@ -671,6 +681,7 @@ class AgentBrain:
             "ok": False,
             "error": (f"❌ 模型路由分配失敗（實際試了 {attempts} 個模型都不能用：{summarize_route_failure(errors)}）。"
                       "失敗的模型已自動暫停，下次會先改用其他模型；也可以稍等一兩分鐘再試。\n"
+                      + (f"（{local_stopped}。可以在輸入框指定一個較小的本機模型再試。）\n" if local_stopped else "")
                       + "\n".join(e for e in errors if "先跳過" not in e and "額度暫停中" not in e)[:1500]),
             "model_used": primary_fid,
             "routing_reason": candidates[0].get("routing_reason") if candidates else None,
@@ -1194,8 +1205,11 @@ class AgentBrain:
         最外層工具結束就解除，平常不攔任何人的模擬輸入。"""
         from core import input_firewall
         self._system_tool_notice = ""
-        with input_firewall.tool_scope():
+        from core import error_reports as _er
+        with input_firewall.tool_scope(), _er.timed("使用工具", 工具=str(tool_name)) as _note:
             out, img = await self._execute_tool_impl(tool_name, args, model_full_id=model_full_id)
+            _head = str(out)[:400]
+            _note["結果"] = "失敗" if ('"ok": false' in _head.lower() or _head.lstrip().startswith(("❌", "🛑", "⛔"))) else "成功"
         notice = getattr(self, "_system_tool_notice", "")
         if notice and isinstance(out, str):
             name, kind, risk = notice if isinstance(notice, tuple) else (notice, "系統程式", "會動到系統設定")
@@ -2229,13 +2243,17 @@ class AgentBrain:
         drain_queued_input: Optional[Callable[[], List[str]]] = None,
     ) -> Dict[str, Any]:
         """P0 新版回合：串流輸出 + 原生 tool calling + 進度驅動（無寫死輪數上限，卡住超過 2 分鐘自動重試一次）。見 core/agent_turn.py"""
-        return await run_turn(
+        from core import error_reports as _er
+        _er.step("收到任務", 字數=len(user_message or ""), 有圖片=bool(attached_image_b64), 指定模型=bool(model_full_id))
+        res = await run_turn(
             self, session_id, user_message, model_full_id=model_full_id,
             attached_image_b64=attached_image_b64, step_callback=step_callback,
             token_callback=token_callback, max_steps=max_steps,
             stall_timeout_sec=stall_timeout_sec, max_stall_retries=max_stall_retries,
             drain_queued_input=drain_queued_input,
         )
+        _er.task_finished(res)
+        return res
 
     QUICK_NEEDS_FULL = "[NEEDS_FULL]"
 

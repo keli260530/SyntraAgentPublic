@@ -24,6 +24,7 @@ import asyncio
 import contextvars
 import json
 import re
+import time
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Set, Union
 
 import httpx
@@ -105,7 +106,9 @@ class LLMClient:
             async def call(*a):
                 return await self._openai(*a, max_tokens=max_tokens)
 
-        from . import local_model_release as _release
+        from . import error_reports as _er, local_model_release as _release
+        from .api_manager import is_local_endpoint as _is_local
+        _t0 = time.monotonic()
         async with _release.using(base_url, model_id):      # 記住叫起了哪個本機模型，開始玩遊戲時才能釋放
             res = await call(base_url, api_key, model_id,
                              messages if use_tools else flatten_tool_messages(messages),
@@ -117,6 +120,10 @@ class LLMClient:
                              None, temperature, on_text)
         res["native_tools"] = use_tools
         res["model_used"] = full_id
+        _release.note_result(base_url, model_id, bool(res.get("ok")), str(res.get("error") or ""))
+        _er.step("呼叫模型", 模型=full_id, 位置="本機" if _is_local(base_url) else "雲端", 結果="成功" if res.get("ok") else "失敗",
+                 狀態碼=res.get("status_code") or None, 錯誤="" if res.get("ok") else str(res.get("error") or "")[:300],
+                 秒=round(time.monotonic() - _t0, 2))
         try:  # 每日用量與剩餘額度（顯示在設定 → API）
             from . import api_usage as _usage
             _usage.observe(full_id, base_url, res)
